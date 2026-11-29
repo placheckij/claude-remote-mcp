@@ -12,7 +12,7 @@ import re
 import shlex
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from agent_bridge.context import RELAY, THEN, decode, encode
 from agent_bridge.trust import is_default_config
@@ -27,7 +27,7 @@ WRAPPED = re.compile(
 PLAIN = re.compile(r"[A-Za-z0-9_./:~-]+")
 
 
-def relay_word(relay: Path) -> str:
+def relay_word(relay: PurePath) -> str:
     """`relay` as the first word of a statusLine command. Raises ValueError for a Windows path
     neither shell would read as one word even in its short (8.3) form."""
     if sys.platform != "win32":
@@ -62,7 +62,7 @@ def unwrapped(command: str) -> tuple[bool, str | None]:
     return True, decode(then) if then else None
 
 
-def install(config_dir: Path, relay: Path) -> str:
+def install(config_dir: Path, relay: PurePath) -> str:
     """Wrap `config_dir`'s statusLine with the relay. Returns "written" or "already". Raises
     OSError, or ValueError for a settings.json that isn't JSON or a statusLine it can't wrap."""
     if is_default_config(config_dir):

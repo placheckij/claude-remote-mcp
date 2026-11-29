@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -182,7 +182,7 @@ def test_on_windows_without_git_bash_powershell_runs_it(monkeypatch: pytest.Monk
 # --- The relay in settings.json -------------------------------------------------------
 
 
-RELAY = Path("/opt/bin/agent-bridge-statusline")
+RELAY = PurePosixPath("/opt/bin/agent-bridge-statusline")
 WRAPPED = "bash ~/sl.sh 'x'"
 
 
@@ -231,7 +231,7 @@ def test_a_moved_relay_is_rewritten_keeping_the_wrapped_command(tmp_path: Path, 
     config = tmp_path / ".claude-agents"
     write_settings(config, {"statusLine": {"type": "command", "command": "echo hi"}})
     statusline.install(config, RELAY)
-    moved = Path("/new place/agent-bridge-statusline")
+    moved = PurePosixPath("/new place/agent-bridge-statusline")
     assert statusline.install(config, moved) == "written"
     assert settings(config)["statusLine"]["command"] == f"'{moved}' --then {encode('echo hi')}"
     assert statusline.unwrapped(settings(config)["statusLine"]["command"]) == (True, "echo hi")
