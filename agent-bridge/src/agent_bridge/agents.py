@@ -233,6 +233,9 @@ class AgentService:
                 if error.code == "agent_blocked":
                     raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE) from error
                 raise
+        # Shown as every reply shows an agent; looked up after typing, so the send isn't held up.
+        project = project_of(agent.cwd, self.settings.allowed_roots)
+        agent = agent.model_copy(update={"project": project, "account": await self._account_of(agent)})
         return PromptResult(
             agent=agent, output=Output(text="", truncated=False), delivery="queued" if busy else "sent"
         )

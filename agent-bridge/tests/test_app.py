@@ -1473,6 +1473,8 @@ def test_a_prompt_from_an_agent_to_a_working_agent_is_queued(root: Path) -> None
     body = response.json()
     assert body["delivery"] == "queued"
     assert body["agent"]["status"] == "working"
+    # As every reply shows the agent: the gateway names its project, not its folder.
+    assert body["agent"]["project"] == "project"
     assert runner.called("agent", "prompt") == [
         ["agent", "prompt", "w1:p1", "[from mac/w2:p1] status?"]
     ]
