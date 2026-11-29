@@ -1456,6 +1456,116 @@ def test_a_second_prompt_while_one_runs_is_refused(root: Path) -> None:
     asyncio.run(scenario())
 
 
+def test_a_prompt_from_an_agent_to_a_working_agent_is_queued(root: Path) -> None:
+    # Claude Code queues text typed while it works and takes it in at its next step, so an
+    # agent's message is handed over instead of refused; no --wait, which would report the
+    # turn already running.
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent(status="working", cwd=str(root / "project"))}),
+            ("agent", "prompt"): ok({"agent": agent(status="working")}),
+        }
+    )
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "status?", "sender": "mac/w2:p1"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["delivery"] == "queued"
+    assert body["agent"]["status"] == "working"
+    assert runner.called("agent", "prompt") == [
+        ["agent", "prompt", "w1:p1", "[from mac/w2:p1] status?"]
+    ]
+    assert runner.called("agent", "read") == []
+
+
+def test_a_prompt_from_an_agent_to_an_idle_agent_returns_once_sent(root: Path) -> None:
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent(status="idle", cwd=str(root / "project"))}),
+            ("agent", "prompt"): ok({}),
+        }
+    )
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "go", "sender": "w2:p1", "timeout_s": 30}
+    )
+    assert response.json()["delivery"] == "sent"
+    assert runner.called("agent", "prompt") == [["agent", "prompt", "w1:p1", "[from w2:p1] go"]]
+
+
+def test_a_prompt_from_an_agent_to_a_blocked_agent_is_refused_without_typing(root: Path) -> None:
+    runner = FakeRunner(
+        {("agent", "get"): ok({"agent": agent(status="blocked", cwd=str(root / "project"))})}
+    )
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi", "sender": "w2:p1"}
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "agent_blocked"
+    assert runner.called("agent", "prompt") == []
+
+
+def test_an_agent_that_becomes_blocked_before_the_prompt_is_refused_as_blocked(root: Path) -> None:
+    # herdr checks again and refuses before typing; that is the caller's to handle, not a 502.
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent(status="working", cwd=str(root / "project"))}),
+            ("agent", "prompt"): err("agent_blocked"),
+        }
+    )
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi", "sender": "w2:p1"}
+    )
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "agent_blocked"
+    assert "answer_agent" in error["message"]
+
+
+@pytest.mark.parametrize("sender", ["owner", "", "--help", "w1", "mac/w1:p1/x", "Mac/w1:p1"])
+def test_a_sender_that_is_not_an_agent_id_is_refused(root: Path, sender: str) -> None:
+    runner = FakeRunner({})
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi", "sender": sender}
+    )
+    assert response.status_code == 422
+    assert runner.calls == []
+
+
+def test_a_prompt_from_an_agent_while_the_owners_prompt_runs_is_queued(root: Path) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+    statuses = iter(["idle", "working"])
+
+    async def runner(argv) -> tuple[int, str, str]:
+        args = list(argv[1:])
+        if args[:2] == ["agent", "get"]:
+            return ok({"agent": agent(status=next(statuses), cwd=str(root / "project"))})
+        if args[:2] == ["agent", "prompt"] and "--wait" in args:
+            started.set()
+            await release.wait()
+            return ok({"agent": agent(status="done")})
+        if args[:2] == ["agent", "prompt"]:
+            return ok({})
+        if args[:2] == ["agent", "read"]:
+            return 0, "OK\n", ""
+        raise AssertionError(f"unexpected herdr call: {args}")
+
+    settings = Settings(token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none")
+    service = AgentService(settings, Herdr(runner=runner))
+
+    async def scenario() -> None:
+        owners = asyncio.create_task(service.prompt("w1:p1", "one", 30, 5))
+        await started.wait()
+        try:
+            queued = await asyncio.wait_for(service.prompt("w1:p1", "two", 30, 5, sender="w2:p1"), timeout=2)
+            assert queued.delivery == "queued"
+        finally:
+            release.set()
+        assert (await owners).agent.status == "done"
+
+    asyncio.run(scenario())
+
+
 def waits(runner: FakeRunner) -> list[int]:
     return [int(call[call.index("--timeout") + 1]) for call in runner.called("agent", "wait")]
 

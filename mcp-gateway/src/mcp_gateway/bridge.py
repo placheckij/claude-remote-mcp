@@ -108,12 +108,15 @@ class AgentBridge:
     async def read_output(self, agent_id: str, lines: int) -> dict:
         return await self._request("GET", f"/agents/{agent_id}/output", params={"lines": lines})
 
-    async def prompt(self, agent_id: str, text: str, timeout_s: int, lines: int) -> dict:
+    async def prompt(
+        self, agent_id: str, text: str, timeout_s: int, lines: int, sender: str | None = None
+    ) -> dict:
+        """`sender`: the sending agent's id, as the user sees it; None for the owner."""
+        body = {"text": text, "timeout_s": timeout_s, "lines": lines}
+        if sender is not None:
+            body["sender"] = sender
         return await self._request(
-            "POST",
-            f"/agents/{agent_id}/prompt",
-            json={"text": text, "timeout_s": timeout_s, "lines": lines},
-            timeout=timeout_s + WAIT_MARGIN_S,
+            "POST", f"/agents/{agent_id}/prompt", json=body, timeout=timeout_s + WAIT_MARGIN_S
         )
 
     async def wait(self, agent_id: str, timeout_s: int, lines: int, expect_change: bool = False) -> dict:

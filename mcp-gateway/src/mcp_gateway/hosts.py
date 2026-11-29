@@ -92,6 +92,12 @@ class Hosts:
     async def route(self, agent_id: str) -> tuple[Host, str]:
         """The host an agent id names and the id the bridge knows it by. A bare id is
         taken while one host is set up, as before there were several."""
+        host, bare = self.host_of(agent_id)
+        await self.usable(host)
+        return host, bare
+
+    def host_of(self, agent_id: str) -> tuple[Host, str]:
+        """route() without asking whether the host's bridge can be called."""
         name, _, bare = agent_id.rpartition("/")
         hosts = self.all()
         if name:
@@ -105,7 +111,6 @@ class Hosts:
                 f'Several hosts are set up; give the agent id with its host, like "{hosts[0].name}/{bare}". '
                 f"Hosts: {', '.join(host.name for host in hosts)}."
             )
-        await self.usable(host)
         return host, bare
 
     def show(self, host: Host, agent_id: str) -> str:

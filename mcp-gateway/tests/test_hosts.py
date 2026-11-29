@@ -451,6 +451,96 @@ def test_an_outdated_host_that_is_down_says_so(make) -> None:
     assert is_error and text.endswith("The agent host is not reachable (ConnectError). It may be asleep or offline.")
 
 
+# --- Prompts from agents --------------------------------------------------------------
+
+
+def handed_over(delivery: str, status: str = "working") -> httpx.Response:
+    return httpx.Response(200, json={
+        "agent": {**AGENT, "status": status}, "output": {"text": "", "truncated": False}, "timed_out": False,
+        "delivery": delivery,
+    })
+
+
+def prompt_bodies(gateway: Gateway, name: str) -> list[dict]:
+    return [json.loads(r.content) for r in gateway.fakes[name].requests if r.url.path.endswith("/prompt")]
+
+
+def test_an_agents_prompt_to_a_busy_agent_is_queued(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("linux", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    is_error, text = gateway.call("send_prompt", agent_id="linux/w1:p1", text="status?", sender="mac/w2:p1")
+    assert not is_error
+    assert text.startswith("Queued: the agent is busy and takes the message in at its next step.")
+    assert "\nlinux/w1:p1 · webapp · working · webapp" in text
+    assert prompt_bodies(gateway, "linux") == [{"text": "status?", "timeout_s": 20, "lines": 20, "sender": "mac/w2:p1"}]
+
+
+def test_an_agents_prompt_to_an_idle_agent_is_not_waited_for(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("linux", "POST", "/agents/w1:p1/prompt", handed_over("sent", "idle"))
+    text = gateway.call("send_prompt", agent_id="linux/w1:p1", text="go", sender="mac/w2:p1")[1]
+    assert text.startswith("Sent: the agent was idle and is starting on it.")
+    assert "wait_for_agent" in text
+
+
+def test_the_owners_prompt_is_sent_without_a_sender(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("linux", "POST", "/agents/w1:p1/prompt", httpx.Response(200, json={
+        "agent": AGENT, "output": {"text": "OK", "truncated": False}, "timed_out": False,
+    }))
+    assert gateway.call("send_prompt", agent_id="linux/w1:p1", text="hi", sender="owner")[1].startswith("Agent is idle.")
+    assert prompt_bodies(gateway, "linux") == [{"text": "hi", "timeout_s": 20, "lines": 20}]
+
+
+def test_a_sender_on_an_unknown_host_lists_the_hosts(make) -> None:
+    gateway = make(["mac", "linux"])
+    is_error, text = gateway.call("send_prompt", agent_id="linux/w1:p1", text="hi", sender="pi/w2:p1")
+    assert is_error and text.endswith("No host named pi; hosts: mac, linux.")
+    assert prompt_bodies(gateway, "linux") == []
+
+
+def test_a_bare_sender_needs_its_host_when_there_are_several(make) -> None:
+    gateway = make(["mac", "linux"])
+    is_error, text = gateway.call("send_prompt", agent_id="linux/w1:p1", text="hi", sender="w2:p1")
+    assert is_error and 'like "mac/w2:p1"' in text
+    assert prompt_bodies(gateway, "linux") == []
+
+
+def test_with_one_host_a_sender_is_passed_on_as_shown(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="mac/w2:p1")
+    assert prompt_bodies(gateway, "mac")[0]["sender"] == "w2:p1"
+
+
+@pytest.mark.parametrize("sender", ["", "me", "Owner", "w2", "Mac/w2:p1", "mac/w2:p1/x"])
+def test_a_malformed_sender_is_refused(make, sender: str) -> None:
+    gateway = make(["mac"])
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender=sender)
+    assert is_error and text.endswith('sender must be "owner" or your own agent id, like "mac/w1:p1".')
+    assert prompt_bodies(gateway, "mac") == []
+
+
+def test_send_prompt_needs_a_sender(make) -> None:
+    is_error, text = make(["mac"]).call("send_prompt", agent_id="w1:p1", text="hi")
+    assert is_error and text.endswith("sender is missing.")
+
+
+def test_an_agents_prompt_to_a_bridge_that_cant_queue_is_reported_as_waited_for(make) -> None:
+    # A bridge from before senders ignores the field and waits, as for the owner.
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.Response(200, json={
+        "agent": {**AGENT, "status": "done"}, "output": {"text": "OK", "truncated": False}, "timed_out": False,
+    }))
+    assert gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")[1].startswith("Agent is done.")
+
+
+def test_send_prompt_tells_agents_how_to_name_themselves(make) -> None:
+    tools_listed = rpc(make(["mac"]).client, "tools/list", {}).json()["result"]["tools"]
+    sender = next(t for t in tools_listed if t["name"] == "send_prompt")["inputSchema"]["properties"]["sender"]
+    assert "owner" in sender["description"] and "HERDR_PANE_ID" in sender["description"]
+
+
 # --- start_agent ----------------------------------------------------------------------
 
 

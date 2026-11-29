@@ -18,7 +18,16 @@ from mcp_gateway.config import Settings
 from mcp_gateway.hosts import NO_HOSTS, Host, Hosts, gather_hosts, version_problem
 from mcp_gateway.oauth import LOGIN_PATH, GatewayOAuth
 from mcp_gateway.registry import NAME_PATTERN
-from mcp_gateway.replies import context_line, count, describe, folder, invalid, report, with_truncation_note
+from mcp_gateway.replies import (
+    context_line,
+    count,
+    describe,
+    folder,
+    handed_over,
+    invalid,
+    report,
+    with_truncation_note,
+)
 
 INSTRUCTIONS = """\
 Controls the user's Claude Code agents running on their agent hosts (via herdr). The user is
@@ -35,7 +44,9 @@ user, and answer with answer_agent (with wait_seconds to wait for the result) on
 the user decides. Each wait lasts at most 20 seconds; for longer work call
 wait_for_agent again. If a call fails without saying why, it may still have gone through:
 check with read_output before sending the same prompt again. Agent ids look like "w1:p1",
-or "mac/w1:p1" with the host in front when several hosts are set up.
+or "mac/w1:p1" with the host in front when several hosts are set up. send_prompt needs a
+sender: "owner" for the user in the Claude app; a Claude Code agent gives its own agent id,
+and its prompt is not waited for but queued if the other agent is busy.
 """
 
 
@@ -86,6 +97,20 @@ WaitSeconds = Annotated[
         ge=5,
         le=MAX_WAIT_SECONDS,
         description=f"How long to wait for the agent to finish, at most {MAX_WAIT_SECONDS} s.",
+    ),
+]
+OWNER = "owner"
+# Who sends a prompt, as the caller says: nothing checks it. The owner's prompts are waited
+# for; agents' are handed over at once (queued if the agent is busy) and prefixed with this.
+Sender = Annotated[
+    str,
+    Field(
+        pattern=rf"^(?:{OWNER}|(?:{NAME_PATTERN}/)?w[0-9A-Za-z]+:p[0-9A-Za-z]+)$",
+        description=(
+            f'"{OWNER}" when a person asked for this in the Claude app. If you are a Claude '
+            "Code agent, your own agent id instead: <host>/$HERDR_PANE_ID, the host as "
+            "list_agents names yours (usually your short lowercase hostname)."
+        ),
     ),
 ]
 # Output is read aloud: a few dozen lines is already more than anyone listens to.
@@ -245,15 +270,22 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             Field(min_length=1, max_length=MAX_PROMPT_CHARS, description="The prompt, as the user said it."),
             AfterValidator(_no_nul),
         ],
+        sender: Sender,
         wait_seconds: WaitSeconds = MAX_WAIT_SECONDS,
         lines: Lines = 20,
     ) -> str:
-        """Send a prompt to an agent and wait until it finishes, then return its status and
-        latest output. If it is still working when the wait ends, use wait_for_agent. A
-        blocked agent refuses prompts: answer its question with answer_agent first."""
+        """Send a prompt to an agent. For the owner, wait until it finishes, then return its
+        status and latest output; a busy agent refuses it, and if it is still working when
+        the wait ends, use wait_for_agent. An agent's prompt is never waited for: a busy
+        agent gets it queued and takes it in at its next step, prefixed with the sender's
+        id. A blocked agent refuses prompts: answer its question with answer_agent first."""
+        shown_sender = None
+        if sender != OWNER:
+            sender_host, sender_bare = hosts.host_of(sender)
+            shown_sender = hosts.show(sender_host, sender_bare)
         host, bare = await hosts.route(agent_id)
         try:
-            result = await host.bridge.prompt(bare, text, wait_seconds, lines)
+            result = await host.bridge.prompt(bare, text, wait_seconds, lines, sender=shown_sender)
         except BridgeTimeout as error:
             # Not a tool error: the prompt may well have been typed, and sending it again
             # would make the agent do the work twice.
@@ -263,6 +295,9 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             )
         except BridgeError as error:
             raise ToolError(str(error)) from error
+        if result.get("delivery") in ("queued", "sent"):
+            agent = {**result["agent"], "id": hosts.show(host, result["agent"]["id"])}
+            return handed_over(result["delivery"], agent, root)
         return reported(host, result, wait_seconds)
 
     @mcp.tool(annotations=READ_ONLY)
