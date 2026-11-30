@@ -7,6 +7,8 @@ last N raw lines would return mostly padding and chrome, so drop those first.
 
 import re
 
+from agent_bridge.schemas import Approval, ApprovalOption
+
 # The most read at once: a full screen plus some scrollback; trimmed down afterwards.
 SNAPSHOT_LINES = 500
 
@@ -81,3 +83,69 @@ def last_question(snapshot: str) -> str | None:
         asked = [sentence for sentence in sentences if "?" in sentence]
         paragraph = asked[-1][-MAX_QUESTION_CHARS:]
     return paragraph
+
+
+# A numbered choice; the highlighted one starts with the cursor.
+_OPTION = re.compile(r"^\s*(?:[❯>›]\s*)?(\d+)\.\s+(\S.*)$")
+# A full-width line of any box-drawing dashes: the solid rule above a prompt, the dashed ones
+# around its command.
+_ANY_RULE = re.compile(r"^\s*[─╌━-]{10,}\s*$")
+# Lines above the options that may explain them: tool, command, question.
+APPROVAL_CONTEXT_LINES = 6
+# The screen's tail returned when no options can be read.
+APPROVAL_FALLBACK_LINES = 15
+
+
+def read_approval(snapshot: str) -> Approval:
+    """What a blocked agent asks: a permission prompt or a question picker, read from its
+    screen. The options are the last numbered block (1, 2, …); the lines above it, up to
+    the prompt's rule, are its question. Without such a block, the screen's last lines."""
+    rules = [len(line.strip()) for line in snapshot.splitlines() if _RULE.match(line)]
+    width = max(rules, default=None)
+    lines = [line.rstrip() for line in snapshot.splitlines() if line.strip()]
+    block = _option_block(lines, width)
+    if block is None:
+        return Approval(question="\n".join(line.strip() for line in lines[-APPROVAL_FALLBACK_LINES:]), options=[])
+    start, options = block
+    question: list[str] = []
+    for line in reversed(lines[:start]):
+        if _RULE.match(line) or line.startswith(MESSAGE_MARKS):
+            break
+        if _ANY_RULE.match(line) or line.strip().startswith("Tip:"):
+            continue
+        question.insert(0, line.strip())
+        if len(question) == APPROVAL_CONTEXT_LINES:
+            break
+    text = "\n".join(question)[-MAX_QUESTION_CHARS * 2 :]
+    return Approval(question=text, options=[ApprovalOption(key=key, label=label) for key, label in options])
+
+
+def _option_block(lines: list[str], width: int | None) -> tuple[int, list[tuple[str, str]]] | None:
+    """Where the last numbered block starts, and its options, if it counts 1, 2, … up."""
+    last = next((i for i in range(len(lines) - 1, -1, -1) if _OPTION.match(lines[i])), None)
+    if last is None:
+        return None
+    # Walk up from the last option over options, the lines under them and rules.
+    start = last
+    for i in range(last - 1, -1, -1):
+        if _OPTION.match(lines[i]):
+            start = i
+        elif not (_ANY_RULE.match(lines[i]) or lines[i].startswith((" ", "\t"))):
+            break
+        if _OPTION.match(lines[start]).group(1) == "1":
+            break
+    options: list[tuple[str, str]] = []
+    previous = None
+    for line in lines[start : last + 1]:
+        match = _OPTION.match(line)
+        if match:
+            options.append((match.group(1), match.group(2).strip()))
+        elif previous is not None and not _ANY_RULE.match(line) and width and len(previous) >= width - WRAP_SLACK:
+            # The label filled the screen's width and goes on here; otherwise it's a description.
+            key, label = options[-1]
+            options[-1] = (key, f"{label} {line.strip()}")
+            continue
+        previous = line if match else None
+    if [key for key, _ in options] != [str(n) for n in range(1, len(options) + 1)]:
+        return None
+    return start, options

@@ -80,6 +80,20 @@ class WaitRequest(BaseModel):
     expect_change: bool = False
 
 
+class ApprovalOption(BaseModel):
+    # The digit that picks it, as answer_agent sends it.
+    key: str
+    label: str
+
+
+class Approval(BaseModel):
+    """What a blocked agent shows: the tool and command and the question, one per line, and
+    the options to pick from. No options: `question` is the screen's last lines instead."""
+
+    question: str
+    options: list[ApprovalOption]
+
+
 class PromptResult(BaseModel):
     agent: AgentSummary
     output: Output
