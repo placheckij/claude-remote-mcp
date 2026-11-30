@@ -109,7 +109,8 @@ Sender = Annotated[
         description=(
             f'"{OWNER}" when a person asked for this in the Claude app. If you are a Claude '
             "Code agent, your own agent id instead: <host>/$HERDR_PANE_ID, the host as "
-            "list_agents names yours (usually your short lowercase hostname)."
+            "list_agents names yours (usually your short lowercase hostname); "
+            "$HERDR_PANE_ID alone while list_agents shows ids without hosts."
         ),
     ),
 ]

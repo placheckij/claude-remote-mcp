@@ -578,6 +578,15 @@ def test_send_prompt_tells_agents_how_to_name_themselves(make) -> None:
     tools_listed = rpc(make(["mac"]).client, "tools/list", {}).json()["result"]["tools"]
     sender = next(t for t in tools_listed if t["name"] == "send_prompt")["inputSchema"]["properties"]["sender"]
     assert "owner" in sender["description"] and "HERDR_PANE_ID" in sender["description"]
+    # With one host, list_agents shows no host name to copy; a bare id is taken then.
+    assert "$HERDR_PANE_ID alone" in sender["description"]
+
+
+def test_with_one_host_a_bare_sender_is_taken(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    assert not gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")[0]
+    assert prompt_bodies(gateway, "mac")[0]["sender"] == "w2:p1"
 
 
 # --- start_agent ----------------------------------------------------------------------
