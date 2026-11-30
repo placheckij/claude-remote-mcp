@@ -31,7 +31,7 @@ from agent_bridge.schemas import (
     cap,
     summarize,
 )
-from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question
+from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question, read_approval
 from agent_bridge.trust import CONFIG_FILE, TrustError, trust_folder
 
 log = logging.getLogger(__name__)
@@ -208,13 +208,19 @@ class AgentService:
             # the highlighted answer (often "Yes") and the text is lost. The agent could still
             # change state between this check and the prompt; that window is accepted.
             if status == "blocked":
-                raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE)
+                raise await self._blocked(agent_id)
             # herdr's --wait can't tell turns apart, so it would report the turn already
             # running as this prompt's result.
             if status == "working":
                 raise BridgeError(409, "agent_busy", BUSY_MESSAGE)
             waiting = self.herdr.prompt(agent_id, text, self._timeout_ms(timeout_s))
-            return await self._settle(agent_id, waiting, lines)
+            try:
+                return await self._settle(agent_id, waiting, lines)
+            except HerdrError as error:
+                # herdr checks again before typing; blocked since the check above.
+                if error.code == "agent_blocked":
+                    raise await self._blocked(agent_id) from error
+                raise
 
     async def _send(self, agent_id: str, text: str, sender: str) -> PromptResult:
         """Hand an agent's prompt over without waiting: typed into a busy agent, Claude Code
@@ -223,7 +229,7 @@ class AgentService:
         async with self._send_locks.setdefault(agent_id, asyncio.Lock()):
             agent = await self._controllable(agent_id)
             if agent.status == "blocked":
-                raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE)
+                raise await self._blocked(agent_id)
             busy = agent.status == "working"
             if not busy and self._locked(self._prompt_locks, agent_id):
                 # The owner's prompt may still be being typed: typing now would interleave
@@ -233,14 +239,14 @@ class AgentService:
                 started = await self._until_started(agent_id)
                 # Straight to an approval: the Enter would answer it.
                 if started == "blocked":
-                    raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE)
+                    raise await self._blocked(agent_id)
                 busy = started is not None
             try:
                 await self.herdr.prompt(agent_id, f"[from {sender}] {text}", None)
             except HerdrError as error:
                 # herdr checks again before typing; blocked since the check above.
                 if error.code == "agent_blocked":
-                    raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE) from error
+                    raise await self._blocked(agent_id) from error
                 raise
             # Held until the agent shows it works: an owner's prompt sent before that would
             # pass its busy check and wait on this turn as its own, and the next sender would
@@ -254,15 +260,28 @@ class AgentService:
                 started = None
         # Shown as every reply shows an agent; looked up after typing, so the send isn't held up.
         update = {"project": project_of(agent.cwd, self.settings.allowed_roots), "account": await self._account_of(agent)}
+        approval = None
         if started == "blocked":
             update["status"] = "blocked"
+            approval = (await self._blocked(agent_id)).approval
         return PromptResult(
             agent=agent.model_copy(update=update),
             output=Output(text="", truncated=False),
             # Not seen to start, as on the owner's path: it must not be sent again.
             unconfirmed=started is None,
             delivery="queued" if busy else "sent",
+            approval=approval,
         )
+
+    async def _blocked(self, agent_id: str) -> BridgeError:
+        """The refusal for a blocked agent, with what it asks when its screen can be read."""
+        try:
+            # Only the visible screen can be read while blocked; it holds the prompt.
+            approval = read_approval(await self.herdr.read(agent_id, QUESTION_LINES, "visible"))
+        except HerdrError:
+            log.warning("Couldn't read what blocked agent %s asks", agent_id, exc_info=True)
+            approval = None
+        return BridgeError(409, "agent_blocked", BLOCKED_MESSAGE, approval)
 
     async def _until_started(self, agent_id: str) -> str | None:
         """Wait up to herdr's own 5 s window for the agent to start on a prompt: "working",

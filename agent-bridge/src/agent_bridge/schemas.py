@@ -107,6 +107,8 @@ class PromptResult(BaseModel):
     # step), "sent" when it was idle. Then `agent` is as it was before sending, and `output`
     # is empty.
     delivery: Literal["waited", "queued", "sent"] = "waited"
+    # An agent's prompt that led straight to an approval: what the agent now asks.
+    approval: Approval | None = None
 
 
 class KeysRequest(BaseModel):
