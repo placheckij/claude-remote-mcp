@@ -526,13 +526,52 @@ def test_send_prompt_needs_a_sender(make) -> None:
     assert is_error and text.endswith("sender is missing.")
 
 
-def test_an_agents_prompt_to_a_bridge_that_cant_queue_is_reported_as_waited_for(make) -> None:
-    # A bridge from before senders ignores the field and waits, as for the owner.
+def test_an_agents_prompt_to_a_bridge_that_cant_queue_says_so(make) -> None:
+    # A bridge from before senders ignores the field: it waits, as for the owner, and types
+    # the text without the sender's id.
     gateway = make(["mac"])
     gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.Response(200, json={
         "agent": {**AGENT, "status": "done"}, "output": {"text": "OK", "truncated": False}, "timed_out": False,
     }))
-    assert gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")[1].startswith("Agent is done.")
+    text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")[1]
+    assert text.startswith("Agent is done.")
+    assert text.endswith(OLD_BRIDGE_NOTE.format(host="mac"))
+
+
+def test_a_busy_agent_on_a_bridge_that_cant_queue_says_so(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.Response(409, json={
+        "error": {"code": "agent_busy", "message": "The agent is still working on an earlier request."},
+    }))
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")
+    assert is_error and text.endswith(
+        "earlier request. mac's agent-bridge is too old to queue prompts from agents or say who "
+        "sent them. Update its agent-bridge."
+    )
+
+
+def test_the_owners_busy_agent_says_nothing_about_the_bridge(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.Response(409, json={
+        "error": {"code": "agent_busy", "message": "The agent is still working on an earlier request."},
+    }))
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="owner")
+    assert is_error and "update" not in text
+
+
+def test_an_agents_prompt_gets_the_longest_wait_whatever_it_asks(make) -> None:
+    # Not waited for, but the bridge may take a while: behind another sender's prompt, and
+    # until the agent starts on it.
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1", wait_seconds=5)
+    assert prompt_bodies(gateway, "mac")[0]["timeout_s"] == tools.MAX_WAIT_SECONDS
+
+
+OLD_BRIDGE_NOTE = (
+    "{host}'s agent-bridge is too old to queue prompts from agents or say who sent them: the "
+    "agent got the text without your id. Update its agent-bridge."
+)
 
 
 def test_send_prompt_tells_agents_how_to_name_themselves(make) -> None:
