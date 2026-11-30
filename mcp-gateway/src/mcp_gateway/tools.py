@@ -109,7 +109,8 @@ Sender = Annotated[
         description=(
             f'"{OWNER}" when a person asked for this in the Claude app. If you are a Claude '
             "Code agent, your own agent id instead: <host>/$HERDR_PANE_ID, the host as "
-            "list_agents names yours (usually your short lowercase hostname)."
+            "list_agents names yours (usually your short lowercase hostname); "
+            "$HERDR_PANE_ID alone while list_agents shows ids without hosts."
         ),
     ),
 ]
@@ -284,8 +285,14 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             sender_host, sender_bare = hosts.host_of(sender)
             shown_sender = hosts.show(sender_host, sender_bare)
         host, bare = await hosts.route(agent_id)
+        # An agent's prompt isn't waited for, but the bridge may take a while (behind another
+        # agent's prompt, then until the agent starts on it), so it gets the longest wait.
+        timeout_s = wait_seconds if shown_sender is None else MAX_WAIT_SECONDS
+        # A bridge from before senders ignores the field: it waits, refuses a busy agent, and
+        # types the text without the sender's id. It never says agent_busy to a sender.
+        old_bridge = f"{host.name}'s agent-bridge is too old to queue prompts from agents or say who sent them"
         try:
-            result = await host.bridge.prompt(bare, text, wait_seconds, lines, sender=shown_sender)
+            result = await host.bridge.prompt(bare, text, timeout_s, lines, sender=shown_sender)
         except BridgeTimeout as error:
             # Not a tool error: the prompt may well have been typed, and sending it again
             # would make the agent do the work twice.
@@ -294,10 +301,17 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
                 "wait_for_agent before sending it again."
             )
         except BridgeError as error:
+            if shown_sender is not None and error.code == "agent_busy":
+                raise ToolError(f"{str(error).rstrip('.')}. {old_bridge}. Update its agent-bridge.") from error
             raise ToolError(str(error)) from error
         if result.get("delivery") in ("queued", "sent"):
             agent = {**result["agent"], "id": hosts.show(host, result["agent"]["id"])}
-            return handed_over(result["delivery"], agent, root)
+            return handed_over(result, agent, root)
+        if shown_sender is not None:
+            return (
+                f"{reported(host, result, timeout_s)}\n{old_bridge}: the agent got the text without "
+                "your id. Update its agent-bridge."
+            )
         return reported(host, result, wait_seconds)
 
     @mcp.tool(annotations=READ_ONLY)

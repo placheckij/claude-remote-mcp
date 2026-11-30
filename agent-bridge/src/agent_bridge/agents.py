@@ -199,7 +199,8 @@ class AgentService:
         if sender is not None:
             return await self._send(agent_id, text, sender)
         lock = self._prompt_locks.setdefault(agent_id, asyncio.Lock())
-        if lock.locked():
+        # An agent's prompt being typed, or just typed and not yet seen working (_send).
+        if lock.locked() or self._locked(self._send_locks, agent_id):
             raise BridgeError(409, "agent_busy", BUSY_MESSAGE)
         async with lock:
             status = (await self._controllable(agent_id)).status
@@ -223,9 +224,17 @@ class AgentService:
             agent = await self._controllable(agent_id)
             if agent.status == "blocked":
                 raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE)
-            # An owner's prompt still being waited for counts as busy too: the agent may not
-            # show it as working yet.
-            busy = agent.status == "working" or self._prompt_locks.get(agent_id, asyncio.Lock()).locked()
+            busy = agent.status == "working"
+            if not busy and self._locked(self._prompt_locks, agent_id):
+                # The owner's prompt may still be being typed: typing now would interleave
+                # the two texts. Once the agent works on it, this one is queued behind it. If
+                # it never starts (the owner's turn is over, its output still being read),
+                # this one starts a turn of its own.
+                started = await self._until_started(agent_id)
+                # Straight to an approval: the Enter would answer it.
+                if started == "blocked":
+                    raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE)
+                busy = started is not None
             try:
                 await self.herdr.prompt(agent_id, f"[from {sender}] {text}", None)
             except HerdrError as error:
@@ -233,12 +242,43 @@ class AgentService:
                 if error.code == "agent_blocked":
                     raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE) from error
                 raise
+            # Held until the agent shows it works: an owner's prompt sent before that would
+            # pass its busy check and wait on this turn as its own, and the next sender would
+            # be told "sent" too. At once if it still works; needed too if it finished just
+            # before the text came, which then starts a turn of its own.
+            try:
+                started = await self._until_started(agent_id)
+            except HerdrError:
+                # Typed all the same: reported as failed, it would be sent again.
+                log.warning("Sent a prompt to %s but couldn't see it start", agent_id, exc_info=True)
+                started = None
         # Shown as every reply shows an agent; looked up after typing, so the send isn't held up.
-        project = project_of(agent.cwd, self.settings.allowed_roots)
-        agent = agent.model_copy(update={"project": project, "account": await self._account_of(agent)})
+        update = {"project": project_of(agent.cwd, self.settings.allowed_roots), "account": await self._account_of(agent)}
+        if started == "blocked":
+            update["status"] = "blocked"
         return PromptResult(
-            agent=agent, output=Output(text="", truncated=False), delivery="queued" if busy else "sent"
+            agent=agent.model_copy(update=update),
+            output=Output(text="", truncated=False),
+            # Not seen to start, as on the owner's path: it must not be sent again.
+            unconfirmed=started is None,
+            delivery="queued" if busy else "sent",
         )
+
+    async def _until_started(self, agent_id: str) -> str | None:
+        """Wait up to herdr's own 5 s window for the agent to start on a prompt: "working",
+        "blocked" (on an approval right away), or None if it didn't."""
+        try:
+            agent = await self.herdr.wait(agent_id, STATE_CHANGE_WINDOW_MS, until=("working", "blocked"))
+        except HerdrError as error:
+            if error.code != "timeout":
+                raise
+            return None
+        return "blocked" if agent.get("agent_status") == "blocked" else "working"
+
+    @staticmethod
+    def _locked(locks: dict[str, asyncio.Lock], agent_id: str) -> bool:
+        lock = locks.get(agent_id)
+        return lock is not None and lock.locked()
 
     async def wait(
         self, agent_id: str, timeout_s: int | None, lines: int, expect_change: bool
