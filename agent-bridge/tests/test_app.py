@@ -1502,6 +1502,7 @@ def test_an_agents_prompt_typed_is_reported_delivered_even_if_herdr_then_fails(r
     )
     assert response.status_code == 200
     assert response.json()["delivery"] == ("queued" if status == "working" else "sent")
+    assert response.json()["unconfirmed"] is True
 
 
 def test_two_agents_prompts_to_one_agent_are_typed_one_after_the_other(root: Path) -> None:
@@ -1563,7 +1564,8 @@ def test_a_prompt_from_an_agent_to_an_idle_agent_returns_once_it_starts(root: Pa
     ]
 
 
-def test_an_idle_agent_that_doesnt_start_on_an_agents_prompt_is_still_reported_sent(root: Path) -> None:
+def test_an_idle_agent_that_doesnt_start_on_an_agents_prompt_is_reported_unconfirmed(root: Path) -> None:
+    # As on the owner's path: typed but not started on, so it must not be sent again.
     runner = FakeRunner(
         {
             ("agent", "get"): ok({"agent": agent(status="idle", cwd=str(root / "project"))}),
@@ -1574,7 +1576,23 @@ def test_an_idle_agent_that_doesnt_start_on_an_agents_prompt_is_still_reported_s
     response = client(runner, root).post(
         "/agents/w1:p1/prompt", headers=AUTH, json={"text": "go", "sender": "w2:p1"}
     )
-    assert response.status_code == 200 and response.json()["delivery"] == "sent"
+    assert response.status_code == 200
+    body = response.json()
+    assert body["delivery"] == "sent" and body["unconfirmed"] is True
+
+
+def test_an_agent_that_goes_straight_to_an_approval_on_an_agents_prompt_says_so(root: Path) -> None:
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent(status="idle", cwd=str(root / "project"))}),
+            ("agent", "prompt"): ok({}),
+            ("agent", "wait"): ok({"agent": agent(status="blocked")}),
+        }
+    )
+    body = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "go", "sender": "w2:p1"}
+    ).json()
+    assert body["agent"]["status"] == "blocked" and body["unconfirmed"] is False
 
 
 def test_an_owners_prompt_while_an_agents_prompt_is_typed_is_refused(root: Path) -> None:

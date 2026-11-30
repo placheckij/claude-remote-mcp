@@ -73,13 +73,19 @@ def report(result: dict, wait_seconds: int, projects_root: str | None) -> str:
     return f"{head}\n{describe(agent, projects_root)}\n---\n{with_truncation_note(result['output'])}"
 
 
-def handed_over(delivery: str, agent: dict, projects_root: str | None) -> str:
-    """An agent's prompt, sent without waiting: how it went, and the agent as it was."""
-    if delivery == "queued":
+def handed_over(result: dict, agent: dict, projects_root: str | None) -> str:
+    """An agent's prompt, sent without waiting: how it went, and the agent."""
+    if result.get("unconfirmed"):
+        head = "Typed, but the agent hasn't started on it yet. Don't send it again: check later with wait_for_agent."
+    elif agent["status"] == "blocked":
+        head = "Sent, and the agent now waits for an approval: read it with read_output."
+    elif result["delivery"] == "queued":
         head = "Queued: the agent is busy and takes the message in at its next step."
     else:
         head = "Sent: the agent was idle and is starting on it."
-    return f"{head} Not waited for: use wait_for_agent to see its answer.\n{describe(agent, projects_root)}"
+    if not result.get("unconfirmed") and agent["status"] != "blocked":
+        head += " Not waited for: use wait_for_agent to see its answer."
+    return f"{head}\n{describe(agent, projects_root)}"
 
 
 def with_truncation_note(output: dict) -> str:

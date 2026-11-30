@@ -247,15 +247,21 @@ class AgentService:
             # be told "sent" too. At once if it still works; needed too if it finished just
             # before the text came, which then starts a turn of its own.
             try:
-                await self._until_started(agent_id)
+                started = await self._until_started(agent_id)
             except HerdrError:
                 # Typed all the same: reported as failed, it would be sent again.
                 log.warning("Sent a prompt to %s but couldn't see it start", agent_id, exc_info=True)
+                started = None
         # Shown as every reply shows an agent; looked up after typing, so the send isn't held up.
-        project = project_of(agent.cwd, self.settings.allowed_roots)
-        agent = agent.model_copy(update={"project": project, "account": await self._account_of(agent)})
+        update = {"project": project_of(agent.cwd, self.settings.allowed_roots), "account": await self._account_of(agent)}
+        if started == "blocked":
+            update["status"] = "blocked"
         return PromptResult(
-            agent=agent, output=Output(text="", truncated=False), delivery="queued" if busy else "sent"
+            agent=agent.model_copy(update=update),
+            output=Output(text="", truncated=False),
+            # Not seen to start, as on the owner's path: it must not be sent again.
+            unconfirmed=started is None,
+            delivery="queued" if busy else "sent",
         )
 
     async def _until_started(self, agent_id: str) -> str | None:

@@ -306,7 +306,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             raise ToolError(str(error)) from error
         if result.get("delivery") in ("queued", "sent"):
             agent = {**result["agent"], "id": hosts.show(host, result["agent"]["id"])}
-            return handed_over(result["delivery"], agent, root)
+            return handed_over(result, agent, root)
         if shown_sender is not None:
             return (
                 f"{reported(host, result, timeout_s)}\n{old_bridge}: the agent got the text without "

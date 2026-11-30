@@ -483,6 +483,23 @@ def test_an_agents_prompt_to_an_idle_agent_is_not_waited_for(make) -> None:
     assert "wait_for_agent" in text
 
 
+def test_an_agents_prompt_not_seen_to_start_says_not_to_send_it_again(make) -> None:
+    gateway = make(["mac"])
+    response = handed_over("sent", "idle")
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.Response(200, json={**response.json(), "unconfirmed": True}))
+    text = gateway.call("send_prompt", agent_id="w1:p1", text="go", sender="w2:p1")[1]
+    assert text.startswith(
+        "Typed, but the agent hasn't started on it yet. Don't send it again: check later with wait_for_agent."
+    )
+
+
+def test_an_agents_prompt_that_leads_to_an_approval_says_so(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("sent", "blocked"))
+    text = gateway.call("send_prompt", agent_id="w1:p1", text="go", sender="w2:p1")[1]
+    assert text.startswith("Sent, and the agent now waits for an approval: read it with read_output.")
+
+
 def test_the_owners_prompt_is_sent_without_a_sender(make) -> None:
     gateway = make(["mac", "linux"])
     gateway.route("linux", "POST", "/agents/w1:p1/prompt", httpx.Response(200, json={
