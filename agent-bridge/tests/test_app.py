@@ -2278,7 +2278,7 @@ def test_a_blocked_agent_refuses_the_owner_with_its_approval(root: Path) -> None
     assert response.status_code == 409
     approval = response.json()["error"]["approval"]
     assert approval["options"][0] == {"key": "1", "label": "Yes"}
-    assert "curl -sI https://example.com" in approval["question"]
+    assert "curl -sI https://example.com" in approval["question"].splitlines()
     assert runner.called("agent", "read")[0][-4:] == ["--source", "visible", "--format", "text"]
 
 

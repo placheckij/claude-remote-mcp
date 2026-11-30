@@ -188,7 +188,8 @@ def test_reads_a_permission_prompt(platform: str) -> None:
     assert [option.key for option in approval.options] == [str(n) for n in range(1, len(approval.options) + 1)]
     assert approval.question.endswith("This command requires approval\nDo you want to proceed?")
     assert "command\n" in approval.question
-    assert "curl" in approval.question and "https://example.com" in approval.question
+    # The command shown, as a line of its own.
+    assert {"curl -sI https://example.com", "curl.exe -sI https://example.com"} & set(approval.question.splitlines())
     assert "Tip:" not in approval.question and "╌" not in approval.question
 
 
