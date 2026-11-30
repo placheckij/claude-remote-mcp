@@ -73,12 +73,35 @@ def report(result: dict, wait_seconds: int, projects_root: str | None) -> str:
     return f"{head}\n{describe(agent, projects_root)}\n---\n{with_truncation_note(result['output'])}"
 
 
+# Said to an agent that met a blocked agent; the skill, not the gateway, says what to do.
+SKILL_NOTE = "Handle it as the agent-fleet skill says for a blocked agent."
+BLOCKED = "the agent is waiting for an approval"
+
+
+def approval_text(approval: dict) -> str:
+    """A blocked agent's question, then its options one per line, as agent-bridge read them."""
+    options = approval.get("options") or []
+    if not options:
+        return f"Its screen shows:\n{approval.get('question', '')}"
+    return "\n".join([approval.get("question", ""), *(f"{o['key']}. {o['label']}" for o in options)])
+
+
+def not_sent_blocked(approval: dict | None) -> str:
+    """send_prompt refused at a blocked agent: what it asks, or where to read it."""
+    if approval:
+        return f"Not sent: {BLOCKED}.\n{approval_text(approval)}"
+    return f"Not sent: {BLOCKED}; read it with read_output."
+
+
 def handed_over(result: dict, agent: dict, projects_root: str | None) -> str:
     """An agent's prompt, sent without waiting: how it went, and the agent."""
     if result.get("unconfirmed"):
         head = "Typed, but the agent hasn't started on it yet. Don't send it again: check later with wait_for_agent."
     elif agent["status"] == "blocked":
-        head = "Sent, and the agent now waits for an approval: read it with read_output."
+        approval = result.get("approval")
+        head = "Sent, and the agent now waits for an approval"
+        head = f"{head}.\n{approval_text(approval)}" if approval else f"{head}: read it with read_output."
+        head += f"\n{SKILL_NOTE}"
     elif result["delivery"] == "queued":
         head = "Queued: the agent is busy and takes the message in at its next step."
     else:

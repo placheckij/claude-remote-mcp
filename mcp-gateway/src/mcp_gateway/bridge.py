@@ -28,11 +28,15 @@ class BridgeError(Exception):
     """A refusal or failure reported by agent-bridge, with its human-readable message and,
     if it answered, the HTTP status."""
 
-    def __init__(self, message: str, status: int | None = None, code: str | None = None):
+    def __init__(
+        self, message: str, status: int | None = None, code: str | None = None, approval: dict | None = None
+    ):
         super().__init__(message)
         self.status = status
         # agent-bridge's error code (e.g. "agent_busy"), when it gave one.
         self.code = code
+        # agent_blocked: what the agent asks ({question, options}), from an agent-bridge that reads it.
+        self.approval = approval
 
 
 class BridgeTimeout(BridgeError):
@@ -74,7 +78,7 @@ class AgentBridge:
                 return response.json() if response.content else None
             except ValueError:
                 raise BridgeError("The agent host answered with something other than JSON.") from None
-        raise BridgeError(_message(response), response.status_code, _code(response))
+        raise BridgeError(_message(response), response.status_code, _code(response), _approval(response))
 
     async def info(self) -> dict | None:
         """What the agent host says about itself; None from an agent-bridge before /info."""
@@ -168,6 +172,15 @@ def _code(response: httpx.Response) -> str | None:
     except (ValueError, AttributeError):
         return None
     return error.get("code") if isinstance(error, dict) and isinstance(error.get("code"), str) else None
+
+
+def _approval(response: httpx.Response) -> dict | None:
+    try:
+        error = response.json().get("error")
+    except (ValueError, AttributeError):
+        return None
+    approval = error.get("approval") if isinstance(error, dict) else None
+    return approval if isinstance(approval, dict) else None
 
 
 def _message(response: httpx.Response) -> str:
