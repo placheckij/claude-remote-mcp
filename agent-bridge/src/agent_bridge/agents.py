@@ -199,7 +199,8 @@ class AgentService:
         if sender is not None:
             return await self._send(agent_id, text, sender)
         lock = self._prompt_locks.setdefault(agent_id, asyncio.Lock())
-        if lock.locked():
+        # An agent's prompt being typed, or just typed and not yet seen working (_send).
+        if lock.locked() or self._locked(self._send_locks, agent_id):
             raise BridgeError(409, "agent_busy", BUSY_MESSAGE)
         async with lock:
             status = (await self._controllable(agent_id)).status
@@ -223,9 +224,12 @@ class AgentService:
             agent = await self._controllable(agent_id)
             if agent.status == "blocked":
                 raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE)
-            # An owner's prompt still being waited for counts as busy too: the agent may not
-            # show it as working yet.
-            busy = agent.status == "working" or self._prompt_locks.get(agent_id, asyncio.Lock()).locked()
+            owners = self._locked(self._prompt_locks, agent_id)
+            busy = agent.status == "working" or owners
+            if owners and agent.status != "working":
+                # The owner's prompt may still be being typed: typing now would interleave
+                # the two texts. Once the agent works on it, this one is queued behind it.
+                await self._until_started(agent_id)
             try:
                 await self.herdr.prompt(agent_id, f"[from {sender}] {text}", None)
             except HerdrError as error:
@@ -233,12 +237,31 @@ class AgentService:
                 if error.code == "agent_blocked":
                     raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE) from error
                 raise
+            if not busy:
+                # Held until the agent shows it started: an owner's prompt sent before that
+                # would pass its busy check and wait on this turn as its own, and the next
+                # sender would be told "sent" too.
+                await self._until_started(agent_id)
         # Shown as every reply shows an agent; looked up after typing, so the send isn't held up.
         project = project_of(agent.cwd, self.settings.allowed_roots)
         agent = agent.model_copy(update={"project": project, "account": await self._account_of(agent)})
         return PromptResult(
             agent=agent, output=Output(text="", truncated=False), delivery="queued" if busy else "sent"
         )
+
+    async def _until_started(self, agent_id: str) -> None:
+        """Wait up to herdr's own 5 s window for the agent to start on a prompt (working, or
+        blocked on an approval right away); one that doesn't is left as it is."""
+        try:
+            await self.herdr.wait(agent_id, STATE_CHANGE_WINDOW_MS, until=("working", "blocked"))
+        except HerdrError as error:
+            if error.code != "timeout":
+                raise
+
+    @staticmethod
+    def _locked(locks: dict[str, asyncio.Lock], agent_id: str) -> bool:
+        lock = locks.get(agent_id)
+        return lock is not None and lock.locked()
 
     async def wait(
         self, agent_id: str, timeout_s: int | None, lines: int, expect_change: bool
