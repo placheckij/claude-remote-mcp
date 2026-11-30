@@ -1551,6 +1551,48 @@ def test_an_owners_prompt_while_an_agents_prompt_is_typed_is_refused(root: Path)
     asyncio.run(scenario())
 
 
+def test_an_agents_prompt_after_the_owners_turn_ended_is_sent_not_queued(root: Path) -> None:
+    # The owner's prompt still holds its lock while its output is read after the turn: the
+    # agent never starts, so this prompt starts a turn of its own and is held until it does.
+    turn_over, release = asyncio.Event(), asyncio.Event()
+    calls: list[list[str]] = []
+    starts = iter([err("timeout"), ok({"agent": agent(status="working")})])
+
+    async def runner(argv) -> tuple[int, str, str]:
+        args = list(argv[1:])
+        calls.append(args[:2] + (["--wait"] if "--wait" in args else []))
+        if args[:2] == ["agent", "get"]:
+            return ok({"agent": agent(status="done", cwd=str(root / "project"))})
+        if args[:2] == ["agent", "prompt"] and "--wait" in args:
+            return ok({"agent": agent(status="done")})
+        if args[:2] == ["agent", "read"]:
+            turn_over.set()
+            await release.wait()
+            return 0, "OK\n", ""
+        if args[:2] == ["agent", "prompt"]:
+            return ok({})
+        if args[:2] == ["agent", "wait"]:
+            return next(starts)
+        raise AssertionError(f"unexpected herdr call: {args}")
+
+    settings = Settings(token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none")
+    service = AgentService(settings, Herdr(runner=runner))
+
+    async def scenario() -> None:
+        owners = asyncio.create_task(service.prompt("w1:p1", "one", 30, 5))
+        await turn_over.wait()
+        try:
+            sent = await asyncio.wait_for(service.prompt("w1:p1", "two", 30, 5, sender="w2:p1"), timeout=2)
+            assert sent.delivery == "sent"
+        finally:
+            release.set()
+        await owners
+        send = calls.index(["agent", "prompt"])
+        assert calls[send - 1] == calls[send + 1] == ["agent", "wait"]
+
+    asyncio.run(scenario())
+
+
 def test_an_agents_prompt_waits_for_the_owners_prompt_to_start_before_typing(root: Path) -> None:
     # The owner's prompt holds its lock while its status check and typing run, before the
     # agent shows it is working: typing then would interleave the two texts.
