@@ -237,3 +237,41 @@ def test_falls_back_to_the_screen_without_options() -> None:
 def test_options_that_dont_count_from_one_fall_back() -> None:
     snapshot = "\n".join(["Notes:", "  3. Third", "  4. Fourth"])
     assert read_approval(snapshot).options == []
+
+
+def test_a_description_under_a_wrapped_label_is_not_part_of_it() -> None:
+    rule = "─" * 60
+    snapshot = "\n".join(
+        [rule, "Which database?", "❯ 1. Use the PostgreSQL database with the pgvector extension for",
+         "     embeddings", "     Keeps everything in one place", "  2. SQLite"]
+    )
+    labels = [option.label for option in read_approval(snapshot).options]
+    assert labels == ["Use the PostgreSQL database with the pgvector extension for embeddings", "SQLite"]
+
+
+def test_a_description_under_a_long_label_that_fit_is_not_part_of_it() -> None:
+    rule = "─" * 60
+    snapshot = "\n".join(
+        [rule, "Which database?", "❯ 1. Use the PostgreSQL database with pgvector",
+         "     Description text for one", "  2. SQLite"]
+    )
+    labels = [option.label for option in read_approval(snapshot).options]
+    assert labels == ["Use the PostgreSQL database with pgvector", "SQLite"]
+
+
+def test_a_numbered_list_in_a_message_is_not_a_prompt() -> None:
+    # Blocked on a dialog without numbers: the list is the agent's, not something to pick.
+    snapshot = "\n".join(["● Here are the steps:", "  1. Build", "  2. Test", " Trust this folder? (y/n)"])
+    approval = read_approval(snapshot)
+    assert approval.options == []
+    assert approval.question.endswith("Trust this folder? (y/n)")
+
+
+def test_a_windows_cursor_and_message_mark_read_the_same() -> None:
+    snapshot = "\n".join(
+        ["● Running it now.", "─" * 60, " PowerShell command", " Get-Date", " Do you want to proceed?",
+         " > 1. Yes", "   2. No"]
+    )
+    approval = read_approval(snapshot)
+    assert [option.label for option in approval.options] == ["Yes", "No"]
+    assert approval.question == "PowerShell command\nGet-Date\nDo you want to proceed?"

@@ -103,14 +103,18 @@ def read_approval(snapshot: str) -> Approval:
     rules = [len(line.strip()) for line in snapshot.splitlines() if _RULE.match(line)]
     width = max(rules, default=None)
     lines = [line.rstrip() for line in snapshot.splitlines() if line.strip()]
+    fallback = Approval(question="\n".join(line.strip() for line in lines[-APPROVAL_FALLBACK_LINES:]), options=[])
     block = _option_block(lines, width)
     if block is None:
-        return Approval(question="\n".join(line.strip() for line in lines[-APPROVAL_FALLBACK_LINES:]), options=[])
+        return fallback
     start, options = block
     question: list[str] = []
     for line in reversed(lines[:start]):
-        if _RULE.match(line) or line.startswith(MESSAGE_MARKS):
+        if _RULE.match(line):
             break
+        # A prompt sits under its own rule; a list inside a message is not one.
+        if line.startswith(MESSAGE_MARKS):
+            return fallback
         if _ANY_RULE.match(line) or line.strip().startswith("Tip:"):
             continue
         question.insert(0, line.strip())
@@ -140,12 +144,19 @@ def _option_block(lines: list[str], width: int | None) -> tuple[int, list[tuple[
         match = _OPTION.match(line)
         if match:
             options.append((match.group(1), match.group(2).strip()))
-        elif previous is not None and not _ANY_RULE.match(line) and width and len(previous) >= width - WRAP_SLACK:
-            # The label filled the screen's width and goes on here; otherwise it's a description.
+        elif previous is not None and not _ANY_RULE.match(line) and width and _wraps(previous, line, width):
+            # The label goes on here; otherwise this is a description.
             key, label = options[-1]
             options[-1] = (key, f"{label} {line.strip()}")
+            previous = line
             continue
         previous = line if match else None
     if [key for key, _ in options] != [str(n) for n in range(1, len(options) + 1)]:
         return None
     return start, options
+
+
+def _wraps(previous: str, line: str, width: int) -> bool:
+    """Whether `line` goes on with `previous`: Claude Code wraps at a word, so the first word
+    here didn't fit on the line before."""
+    return len(previous) + 1 + len(line.split()[0]) > width
