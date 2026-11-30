@@ -238,11 +238,15 @@ class AgentService:
                 if error.code == "agent_blocked":
                     raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE) from error
                 raise
-            if not busy:
-                # Held until the agent shows it started: an owner's prompt sent before that
-                # would pass its busy check and wait on this turn as its own, and the next
-                # sender would be told "sent" too.
+            # Held until the agent shows it works: an owner's prompt sent before that would
+            # pass its busy check and wait on this turn as its own, and the next sender would
+            # be told "sent" too. At once if it still works; needed too if it finished just
+            # before the text came, which then starts a turn of its own.
+            try:
                 await self._until_started(agent_id)
+            except HerdrError:
+                # Typed all the same: reported as failed, it would be sent again.
+                log.warning("Sent a prompt to %s but couldn't see it start", agent_id, exc_info=True)
         # Shown as every reply shows an agent; looked up after typing, so the send isn't held up.
         project = project_of(agent.cwd, self.settings.allowed_roots)
         agent = agent.model_copy(update={"project": project, "account": await self._account_of(agent)})

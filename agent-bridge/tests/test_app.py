@@ -1464,6 +1464,9 @@ def test_a_prompt_from_an_agent_to_a_working_agent_is_queued(root: Path) -> None
         {
             ("agent", "get"): ok({"agent": agent(status="working", cwd=str(root / "project"))}),
             ("agent", "prompt"): ok({"agent": agent(status="working")}),
+            # Still working: returns at once. Had it just finished, this holds the agent busy
+            # until the prompt's own turn starts.
+            ("agent", "wait"): ok({"agent": agent(status="working")}),
         }
     )
     response = client(runner, root).post(
@@ -1479,6 +1482,62 @@ def test_a_prompt_from_an_agent_to_a_working_agent_is_queued(root: Path) -> None
         ["agent", "prompt", "w1:p1", "[from mac/w2:p1] status?"]
     ]
     assert runner.called("agent", "read") == []
+    assert [call[:2] for call in runner.calls if call[:2] != ["agent", "get"]] == [
+        ["agent", "prompt"], ["agent", "wait"],
+    ]
+
+
+@pytest.mark.parametrize("status", ["working", "idle"])
+def test_an_agents_prompt_typed_is_reported_delivered_even_if_herdr_then_fails(root: Path, status: str) -> None:
+    # Reported as a failure, it would be sent again and reach the agent twice.
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent(status=status, cwd=str(root / "project"))}),
+            ("agent", "prompt"): ok({}),
+            ("agent", "wait"): err("cli_failed"),
+        }
+    )
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi", "sender": "w2:p1"}
+    )
+    assert response.status_code == 200
+    assert response.json()["delivery"] == ("queued" if status == "working" else "sent")
+
+
+def test_two_agents_prompts_to_one_agent_are_typed_one_after_the_other(root: Path) -> None:
+    first_typing, release = asyncio.Event(), asyncio.Event()
+    typed: list[str] = []
+    statuses = iter(["idle", "working"])
+
+    async def runner(argv) -> tuple[int, str, str]:
+        args = list(argv[1:])
+        if args[:2] == ["agent", "get"]:
+            return ok({"agent": agent(status=next(statuses), cwd=str(root / "project"))})
+        if args[:2] == ["agent", "prompt"]:
+            typed.append(args[3])
+            if len(typed) == 1:
+                first_typing.set()
+                await release.wait()
+            return ok({})
+        if args[:2] == ["agent", "wait"]:
+            return ok({"agent": agent(status="working")})
+        raise AssertionError(f"unexpected herdr call: {args}")
+
+    settings = Settings(token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none")
+    service = AgentService(settings, Herdr(runner=runner))
+
+    async def scenario() -> None:
+        first = asyncio.create_task(service.prompt("w1:p1", "one", 30, 5, sender="w2:p1"))
+        await first_typing.wait()
+        second = asyncio.create_task(service.prompt("w1:p1", "two", 30, 5, sender="w3:p1"))
+        await asyncio.sleep(0.05)
+        assert typed == ["[from w2:p1] one"], "the second was typed while the first still was"
+        release.set()
+        assert (await first).delivery == "sent"
+        assert (await second).delivery == "queued"
+        assert typed == ["[from w2:p1] one", "[from w3:p1] two"]
+
+    asyncio.run(scenario())
 
 
 def test_a_prompt_from_an_agent_to_an_idle_agent_returns_once_it_starts(root: Path) -> None:
@@ -1687,6 +1746,8 @@ def test_a_prompt_from_an_agent_while_the_owners_prompt_runs_is_queued(root: Pat
             return ok({"agent": agent(status="done")})
         if args[:2] == ["agent", "prompt"]:
             return ok({})
+        if args[:2] == ["agent", "wait"]:
+            return ok({"agent": agent(status="working")})
         if args[:2] == ["agent", "read"]:
             return 0, "OK\n", ""
         raise AssertionError(f"unexpected herdr call: {args}")
