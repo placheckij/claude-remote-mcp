@@ -66,6 +66,10 @@ class PromptRequest(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=MAX_PROMPT_CHARS), AfterValidator(_no_nul)]
     timeout_s: int | None = Field(default=None, ge=1, le=3600)
     lines: int = Field(default=40, ge=1, le=500)
+    # The id of the agent sending this, as the gateway shows it (e.g. "mac/w2:p1"); None for
+    # the owner, and from gateways before it. An agent's prompt is handed over without
+    # waiting, and queued if the agent is busy.
+    sender: str | None = Field(default=None, pattern=r"^(?:[a-z][a-z0-9-]{0,31}/)?w[0-9A-Za-z]+:p[0-9A-Za-z]+$")
 
 
 class WaitRequest(BaseModel):
@@ -84,6 +88,11 @@ class PromptResult(BaseModel):
     # True when herdr typed the prompt but saw no reaction within its 5 s window
     # (agent_prompt_stalled): it may still run, so it must not be sent again.
     unconfirmed: bool = False
+    # "waited": an owner's prompt, waited for as above. For an agent's prompt, handed over
+    # without waiting: "queued" when the agent was busy (Claude Code takes it in at its next
+    # step), "sent" when it was idle. Then `agent` is as it was before sending, and `output`
+    # is empty.
+    delivery: Literal["waited", "queued", "sent"] = "waited"
 
 
 class KeysRequest(BaseModel):

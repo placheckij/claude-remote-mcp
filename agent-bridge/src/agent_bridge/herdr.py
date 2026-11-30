@@ -186,9 +186,12 @@ class Herdr:
             "agent", "read", target, "--lines", str(lines), "--source", source, "--format", "text"
         )
 
-    async def prompt(self, target: str, text: str, timeout_ms: int) -> dict:
-        """Submit a prompt and wait until the agent settles (idle, done or blocked)."""
-        args = ("agent", "prompt", target, text, "--wait", "--timeout", str(timeout_ms))
+    async def prompt(self, target: str, text: str, timeout_ms: int | None) -> dict:
+        """Submit a prompt and wait until the agent settles (idle, done or blocked). With no
+        timeout, only submit it and return at once; then the result may be empty."""
+        args: tuple[str, ...] = ("agent", "prompt", target, text)
+        if timeout_ms is not None:
+            args += ("--wait", "--timeout", str(timeout_ms))
         if WINDOWS:
             length = command_line_length([self.binary, *args])
             if length > WINDOWS_COMMAND_LINE_MAX:
@@ -200,7 +203,7 @@ class Herdr:
                     "emoji count twice. "
                     "Send it in shorter parts.",
                 )
-        return (await self._json(*args))["agent"]
+        return (await self._json(*args)).get("agent") or {}
 
     async def wait(self, target: str, timeout_ms: int, until: Sequence[str] = ()) -> dict:
         """Wait for one of `until`, or by default until the agent settles (idle, done, blocked)."""

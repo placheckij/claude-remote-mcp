@@ -214,8 +214,8 @@ def test_two_bridges_enroll_and_serve_through_one_gateway(
     tool(gateway, "start_agent", project="beta-app")
     listed = tool(gateway, "list_agents")
     assert "alpha/w1:p1" in listed and "beta/w1:p1" in listed
-    assert "Hello from beta." in tool(gateway, "send_prompt", agent_id="beta/w1:p1", text="hi", wait_seconds=5)
-    assert "Hello from alpha." in tool(gateway, "send_prompt", agent_id="alpha/w1:p1", text="hi", wait_seconds=5)
+    assert "Hello from beta." in tool(gateway, "send_prompt", sender="owner", agent_id="beta/w1:p1", text="hi", wait_seconds=5)
+    assert "Hello from alpha." in tool(gateway, "send_prompt", sender="owner", agent_id="alpha/w1:p1", text="hi", wait_seconds=5)
 
 
 def test_the_tunnel_gets_through_with_the_callers_address(hosts: tuple[Gateway, Bridge, Bridge]) -> None:

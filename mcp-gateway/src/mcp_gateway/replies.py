@@ -73,6 +73,15 @@ def report(result: dict, wait_seconds: int, projects_root: str | None) -> str:
     return f"{head}\n{describe(agent, projects_root)}\n---\n{with_truncation_note(result['output'])}"
 
 
+def handed_over(delivery: str, agent: dict, projects_root: str | None) -> str:
+    """An agent's prompt, sent without waiting: how it went, and the agent as it was."""
+    if delivery == "queued":
+        head = "Queued: the agent is busy and takes the message in at its next step."
+    else:
+        head = "Sent: the agent was idle and is starting on it."
+    return f"{head} Not waited for: use wait_for_agent to see its answer.\n{describe(agent, projects_root)}"
+
+
 def with_truncation_note(output: dict) -> str:
     text = output["text"] or "(no output)"
     return f"(earlier output cut)\n{text}" if output["truncated"] else text
@@ -94,6 +103,8 @@ def _problem(error: dict) -> str:
     if kind == "string_pattern_mismatch":
         if loc[-1:] == ["agent_id"]:
             return f'{field} must be an id from list_agents, like "w1:p1"'
+        if loc[-1:] == ["sender"]:
+            return f'{field} must be "owner" or your own agent id, like "mac/w1:p1"'
         return f"{field} has the wrong form"
     if kind == "value_error":
         return f"{field} {message.removeprefix('Value error, ')}"

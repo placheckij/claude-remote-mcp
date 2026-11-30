@@ -40,6 +40,10 @@ BUSY_MESSAGE = (
     "The agent is still working on an earlier request, so the prompt was not sent. Wait for "
     "it with wait_for_agent, then send the prompt again."
 )
+BLOCKED_MESSAGE = (
+    "The agent is waiting for an answer to a question, so the prompt was not sent. Read the "
+    "question with read_output and answer it with answer_agent first."
+)
 
 # How long a wait with expect_change gives the agent to leave its old state; herdr's own
 # `agent prompt --wait` uses the same window.
@@ -73,6 +77,9 @@ class AgentService:
         self._start_lock = asyncio.Lock()
         # One prompt at a time per agent; a second one is refused rather than typed in.
         self._prompt_locks: dict[str, asyncio.Lock] = {}
+        # Agents' prompts to an agent are typed one at a time, so two senders' text can't
+        # interleave; they wait for each other rather than fail.
+        self._send_locks: dict[str, asyncio.Lock] = {}
 
     async def info(self) -> HostInfo:
         try:
@@ -187,8 +194,10 @@ class AgentService:
         return last_lines(await self.herdr.read(agent_id, min(rows, SNAPSHOT_LINES), source), lines)
 
     async def prompt(
-        self, agent_id: str, text: str, timeout_s: int | None, lines: int
+        self, agent_id: str, text: str, timeout_s: int | None, lines: int, sender: str | None = None
     ) -> PromptResult:
+        if sender is not None:
+            return await self._send(agent_id, text, sender)
         lock = self._prompt_locks.setdefault(agent_id, asyncio.Lock())
         if lock.locked():
             raise BridgeError(409, "agent_busy", BUSY_MESSAGE)
@@ -198,19 +207,38 @@ class AgentService:
             # the highlighted answer (often "Yes") and the text is lost. The agent could still
             # change state between this check and the prompt; that window is accepted.
             if status == "blocked":
-                raise BridgeError(
-                    409,
-                    "agent_blocked",
-                    "The agent is waiting for an answer to a question, so the prompt was not "
-                    "sent. Read the question with read_output and answer it with answer_agent "
-                    "first.",
-                )
+                raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE)
             # herdr's --wait can't tell turns apart, so it would report the turn already
             # running as this prompt's result.
             if status == "working":
                 raise BridgeError(409, "agent_busy", BUSY_MESSAGE)
             waiting = self.herdr.prompt(agent_id, text, self._timeout_ms(timeout_s))
             return await self._settle(agent_id, waiting, lines)
+
+    async def _send(self, agent_id: str, text: str, sender: str) -> PromptResult:
+        """Hand an agent's prompt over without waiting: typed into a busy agent, Claude Code
+        queues it and takes it in at its next step. Prefixed with the sender, so the agent
+        knows who wrote and where to reply."""
+        async with self._send_locks.setdefault(agent_id, asyncio.Lock()):
+            agent = await self._controllable(agent_id)
+            if agent.status == "blocked":
+                raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE)
+            # An owner's prompt still being waited for counts as busy too: the agent may not
+            # show it as working yet.
+            busy = agent.status == "working" or self._prompt_locks.get(agent_id, asyncio.Lock()).locked()
+            try:
+                await self.herdr.prompt(agent_id, f"[from {sender}] {text}", None)
+            except HerdrError as error:
+                # herdr checks again before typing; blocked since the check above.
+                if error.code == "agent_blocked":
+                    raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE) from error
+                raise
+        # Shown as every reply shows an agent; looked up after typing, so the send isn't held up.
+        project = project_of(agent.cwd, self.settings.allowed_roots)
+        agent = agent.model_copy(update={"project": project, "account": await self._account_of(agent)})
+        return PromptResult(
+            agent=agent, output=Output(text="", truncated=False), delivery="queued" if busy else "sent"
+        )
 
     async def wait(
         self, agent_id: str, timeout_s: int | None, lines: int, expect_change: bool

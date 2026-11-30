@@ -321,7 +321,7 @@ def test_send_prompt_says_the_agents_account(client: TestClient, fake: FakeAgent
         200, json={"agent": {**AGENT, "status": "done", "account": "work"},
                    "output": {"text": "⏺ PONG", "truncated": False}, "timed_out": False},
     )
-    text = call_tool(client, "send_prompt", agent_id="w1:p1", text="say pong")[1]
+    text = call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="say pong")[1]
     assert text.startswith("Agent is done.\nw1:p1 · webapp · done · webapp · work account\n---\n")
 
 
@@ -386,7 +386,7 @@ def test_a_prompt_that_ends_in_a_question_says_to_relay_it(client: TestClient, f
     fake.routes[("POST", "/agents/w1:p1/prompt")] = httpx.Response(
         200, json={"agent": ASKING, "output": {"text": "⏺ Fixed.", "truncated": False}, "timed_out": False}
     )
-    is_error, text = call_tool(client, "send_prompt", agent_id="w1:p1", text="fix it")
+    is_error, text = call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="fix it")
     assert not is_error
     assert text.startswith(
         "The agent asked a question. Tell the user, then send their answer with send_prompt.\n"
@@ -400,7 +400,7 @@ def test_send_prompt_reports_status_and_output(client: TestClient, fake: FakeAge
         json={"agent": {**AGENT, "status": "done"}, "output": {"text": "⏺ PONG", "truncated": False},
               "timed_out": False},
     )
-    is_error, text = call_tool(client, "send_prompt", agent_id="w1:p1", text="say pong", wait_seconds=15)
+    is_error, text = call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="say pong", wait_seconds=15)
     assert not is_error
     assert text.startswith("Agent is done.")
     assert text.endswith("⏺ PONG")
@@ -413,11 +413,11 @@ def test_send_prompt_flags_blocked_and_timed_out(client: TestClient, fake: FakeA
     fake.routes[route] = httpx.Response(
         200, json={"agent": {**AGENT, "status": "blocked"}, "output": output, "timed_out": False}
     )
-    assert "waiting for an approval" in call_tool(client, "send_prompt", agent_id="w1:p1", text="x")[1]
+    assert "waiting for an approval" in call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="x")[1]
     fake.routes[route] = httpx.Response(
         200, json={"agent": {**AGENT, "status": "working"}, "output": output, "timed_out": True}
     )
-    text = call_tool(client, "send_prompt", agent_id="w1:p1", text="x")[1]
+    text = call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="x")[1]
     assert text.startswith("Still working after 20s. Keep waiting with wait_for_agent.")
     assert "(earlier output cut)" in text
 
@@ -512,7 +512,7 @@ def test_stop_agent_doesnt_call_a_late_stop_a_failure(client: TestClient, fake: 
 @pytest.mark.parametrize("wait_seconds", [0, 4, 21, 45, 100, 600])
 @pytest.mark.parametrize(
     ("tool", "arguments"),
-    [("wait_for_agent", {}), ("send_prompt", {"text": "hi"}), ("answer_agent", {"keys": ["1"]})],
+    [("wait_for_agent", {}), ("send_prompt", {"text": "hi", "sender": "owner"}), ("answer_agent", {"keys": ["1"]})],
 )
 def test_waits_are_capped_below_the_client_timeout(
     client: TestClient, fake: FakeAgentBridge, tool: str, arguments: dict, wait_seconds: int
@@ -528,7 +528,7 @@ CLIENT_PATIENCE_S = 25
 
 @pytest.mark.parametrize(
     ("tool", "arguments", "path"),
-    [("wait_for_agent", {}, "/agents/w1:p1/wait"), ("send_prompt", {"text": "hi"}, "/agents/w1:p1/prompt"),
+    [("wait_for_agent", {}, "/agents/w1:p1/wait"), ("send_prompt", {"text": "hi", "sender": "owner"}, "/agents/w1:p1/prompt"),
      ("answer_agent", {"keys": ["1"]}, "/agents/w1:p1/wait")],
 )
 def test_the_longest_wait_ends_before_claude_gives_up(
@@ -552,14 +552,14 @@ def test_waits_default_to_the_longest_one_that_comes_back(client: TestClient, fa
         200, json={"agent": {**AGENT, "status": "working"}, "output": {"text": "", "truncated": False},
                    "timed_out": True}
     )
-    is_error, text = call_tool(client, "send_prompt", agent_id="w1:p1", text="hi")
+    is_error, text = call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="hi")
     assert not is_error and text.startswith("Still working after 20s.")
     assert json.loads(fake.requests[0].content)["timeout_s"] == 20
 
 
 def test_a_prompt_whose_answer_is_late_is_not_sent_again(client: TestClient, fake: FakeAgentBridge) -> None:
     fake.routes[("POST", "/agents/w1:p1/prompt")] = httpx.ReadTimeout("read timed out")
-    is_error, text = call_tool(client, "send_prompt", agent_id="w1:p1", text="hi")
+    is_error, text = call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="hi")
     # Not an error: the model must not retry, the prompt was most likely typed.
     assert not is_error
     assert text == (
@@ -1056,7 +1056,7 @@ def test_without_a_projects_root_old_agents_show_their_folder(fake: FakeAgentBri
 
 @pytest.mark.parametrize(
     ("tool", "arguments"),
-    [("read_output", {}), ("send_prompt", {"text": "hi"}), ("wait_for_agent", {}),
+    [("read_output", {}), ("send_prompt", {"text": "hi", "sender": "owner"}), ("wait_for_agent", {}),
      ("answer_agent", {"keys": ["1"], "wait_seconds": 30})],
 )
 def test_output_is_capped_at_60_lines(client: TestClient, fake: FakeAgentBridge, tool: str, arguments: dict) -> None:
@@ -1074,7 +1074,7 @@ def test_a_sleeping_agent_host_is_reported_within_seconds(client: TestClient, fa
         200, json={"agent": AGENT, "output": {"text": "", "truncated": False}, "timed_out": False}
     )
     fake.routes[("GET", "/agents")] = httpx.Response(200, json=[])
-    call_tool(client, "send_prompt", agent_id="w1:p1", text="hi", wait_seconds=20)
+    call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="hi", wait_seconds=20)
     call_tool(client, "list_agents")
     timeouts = {request.url.path: request.extensions["timeout"] for request in fake.requests}
     prompt_timeout, list_timeout = timeouts["/agents/w1:p1/prompt"], timeouts["/agents"]
@@ -1102,7 +1102,7 @@ def test_an_unconfirmed_prompt_tells_the_model_not_to_send_it_again(
         json={"agent": {**AGENT, "status": "idle"}, "output": {"text": "> hi", "truncated": False},
               "timed_out": False, "unconfirmed": True},
     )
-    is_error, text = call_tool(client, "send_prompt", agent_id="w1:p1", text="hi")
+    is_error, text = call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="hi")
     assert not is_error
     assert "hasn't started" in text and "don't send it again" in text.lower()
 
@@ -1112,9 +1112,9 @@ def test_an_unconfirmed_prompt_tells_the_model_not_to_send_it_again(
     [
         ("read_output", {"agent_id": "--help"}, 'agent_id must be an id from list_agents, like "w1:p1".'),
         ("read_output", {"agent_id": "w1:p1", "lines": 0}, "lines: input should be greater than or equal to 1."),
-        ("send_prompt", {"agent_id": "w1:p1"}, "text is missing."),
-        ("send_prompt", {"agent_id": "w1:p1", "text": "a\x00b"}, "text must not contain NUL characters."),
-        ("send_prompt", {"agent_id": "w1", "text": ""},
+        ("send_prompt", {"sender": "owner", "agent_id": "w1:p1"}, "text is missing."),
+        ("send_prompt", {"sender": "owner", "agent_id": "w1:p1", "text": "a\x00b"}, "text must not contain NUL characters."),
+        ("send_prompt", {"sender": "owner", "agent_id": "w1", "text": ""},
          'agent_id must be an id from list_agents, like "w1:p1"; text: string should have at least 1 character.'),
     ],
 )
@@ -1132,8 +1132,8 @@ def test_prompt_text_is_capped_at_20000_characters(client: TestClient, fake: Fak
     fake.routes[("POST", "/agents/w1:p1/prompt")] = httpx.Response(
         200, json={"agent": AGENT, "output": {"text": "", "truncated": False}, "timed_out": False}
     )
-    assert not call_tool(client, "send_prompt", agent_id="w1:p1", text="x" * 20_000)[0]
-    is_error, text = call_tool(client, "send_prompt", agent_id="w1:p1", text="x" * 20_001)
+    assert not call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="x" * 20_000)[0]
+    is_error, text = call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="x" * 20_001)
     assert is_error and text.endswith("text: string should have at most 20000 characters.")
     assert len(fake.requests) == 1
 
