@@ -230,7 +230,11 @@ class AgentService:
                 # the two texts. Once the agent works on it, this one is queued behind it. If
                 # it never starts (the owner's turn is over, its output still being read),
                 # this one starts a turn of its own.
-                busy = await self._until_started(agent_id)
+                started = await self._until_started(agent_id)
+                # Straight to an approval: the Enter would answer it.
+                if started == "blocked":
+                    raise BridgeError(409, "agent_blocked", BLOCKED_MESSAGE)
+                busy = started is not None
             try:
                 await self.herdr.prompt(agent_id, f"[from {sender}] {text}", None)
             except HerdrError as error:
@@ -254,16 +258,16 @@ class AgentService:
             agent=agent, output=Output(text="", truncated=False), delivery="queued" if busy else "sent"
         )
 
-    async def _until_started(self, agent_id: str) -> bool:
-        """Wait up to herdr's own 5 s window for the agent to start on a prompt (working, or
-        blocked on an approval right away); whether it did."""
+    async def _until_started(self, agent_id: str) -> str | None:
+        """Wait up to herdr's own 5 s window for the agent to start on a prompt: "working",
+        "blocked" (on an approval right away), or None if it didn't."""
         try:
-            await self.herdr.wait(agent_id, STATE_CHANGE_WINDOW_MS, until=("working", "blocked"))
+            agent = await self.herdr.wait(agent_id, STATE_CHANGE_WINDOW_MS, until=("working", "blocked"))
         except HerdrError as error:
             if error.code != "timeout":
                 raise
-            return False
-        return True
+            return None
+        return "blocked" if agent.get("agent_status") == "blocked" else "working"
 
     @staticmethod
     def _locked(locks: dict[str, asyncio.Lock], agent_id: str) -> bool:

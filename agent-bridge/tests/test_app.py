@@ -1652,6 +1652,46 @@ def test_an_agents_prompt_after_the_owners_turn_ended_is_sent_not_queued(root: P
     asyncio.run(scenario())
 
 
+def test_an_agents_prompt_is_refused_when_the_owners_prompt_blocks_the_agent(root: Path) -> None:
+    # The owner's prompt led straight to an approval: typing now would answer it.
+    owner_typing, release = asyncio.Event(), asyncio.Event()
+    typed: list[list[str]] = []
+
+    async def runner(argv) -> tuple[int, str, str]:
+        args = list(argv[1:])
+        if args[:2] == ["agent", "get"]:
+            return ok({"agent": agent(status="idle", cwd=str(root / "project"))})
+        if args[:2] == ["agent", "prompt"] and "--wait" in args:
+            owner_typing.set()
+            await release.wait()
+            return ok({"agent": agent(status="blocked")})
+        if args[:2] == ["agent", "prompt"]:
+            typed.append(args)
+            return ok({})
+        if args[:2] == ["agent", "wait"]:
+            return ok({"agent": agent(status="blocked")})
+        if args[:2] == ["agent", "read"]:
+            return 0, "Allow?\n", ""
+        raise AssertionError(f"unexpected herdr call: {args}")
+
+    settings = Settings(token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none")
+    service = AgentService(settings, Herdr(runner=runner))
+
+    async def scenario() -> None:
+        owners = asyncio.create_task(service.prompt("w1:p1", "one", 30, 5))
+        await owner_typing.wait()
+        try:
+            with pytest.raises(BridgeError) as refused:
+                await asyncio.wait_for(service.prompt("w1:p1", "two", 30, 5, sender="w2:p1"), timeout=2)
+            assert refused.value.code == "agent_blocked"
+        finally:
+            release.set()
+        await owners
+        assert typed == []
+
+    asyncio.run(scenario())
+
+
 def test_an_agents_prompt_waits_for_the_owners_prompt_to_start_before_typing(root: Path) -> None:
     # The owner's prompt holds its lock while its status check and typing run, before the
     # agent shows it is working: typing then would interleave the two texts.
