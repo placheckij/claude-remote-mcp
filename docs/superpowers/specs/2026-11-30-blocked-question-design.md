@@ -13,11 +13,10 @@ its options, so the caller can get it decided without a separate `read_output`.
   Fixtures are real screens from macOS, Linux and Windows: a permission prompt and the
   AskUserQuestion picker.
 - **Gateway reports facts only.** "Not sent: the agent is waiting for an approval", the
-  question and the options.
-  - Owner: nothing more; the server instructions already cover answering.
-  - Agent sender: plus "Handle it as the agent-fleet skill says for a blocked agent." The
-    skill (maintained by the owner, landing before the release) owns what to do; the gateway
-    neither repeats nor overrides it.
+  question and the options, the same for the owner and an agent sender. What to do with it
+  is the caller's instructions' to say (the server instructions for the owner, the agent's
+  own skills for an agent); the gateway neither repeats nor overrides them, nor names a
+  skill.
 - **Caller resends.** The gateway holds no message and sends nothing after the answer.
 
 ## Non-goals
@@ -28,4 +27,6 @@ its options, so the caller can get it decided without a separate `read_output`.
 ## Compatibility
 
 An older gateway ignores the new field and shows today's message. An older bridge sends no
-approval; the gateway then shows today's message.
+approval; the gateway then shows the owner today's message, and an agent sender "Not sent:
+the agent is waiting for an approval; read it with read_output." (today's message tells it to
+answer with answer_agent, which is not an agent's call).

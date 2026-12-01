@@ -73,8 +73,6 @@ def report(result: dict, wait_seconds: int, projects_root: str | None) -> str:
     return f"{head}\n{describe(agent, projects_root)}\n---\n{with_truncation_note(result['output'])}"
 
 
-# Said to an agent that met a blocked agent; the skill, not the gateway, says what to do.
-SKILL_NOTE = "Handle it as the agent-fleet skill says for a blocked agent."
 BLOCKED = "the agent is waiting for an approval"
 
 
@@ -101,7 +99,6 @@ def handed_over(result: dict, agent: dict, projects_root: str | None) -> str:
         approval = result.get("approval")
         head = "Sent, and the agent now waits for an approval"
         head = f"{head}.\n{approval_text(approval)}" if approval else f"{head}: read it with read_output."
-        head += f"\n{SKILL_NOTE}"
     elif result["delivery"] == "queued":
         head = "Queued: the agent is busy and takes the message in at its next step."
     else:

@@ -19,7 +19,6 @@ from mcp_gateway.hosts import NO_HOSTS, Host, Hosts, gather_hosts, version_probl
 from mcp_gateway.oauth import LOGIN_PATH, GatewayOAuth
 from mcp_gateway.registry import NAME_PATTERN
 from mcp_gateway.replies import (
-    SKILL_NOTE,
     context_line,
     count,
     describe,
@@ -303,9 +302,9 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
                 "wait_for_agent before sending it again."
             )
         except BridgeError as error:
-            if error.code == "agent_blocked" and shown_sender is not None:
-                raise ToolError(f"{not_sent_blocked(error.approval)}\n{SKILL_NOTE}") from error
-            if error.code == "agent_blocked" and error.approval:
+            # Facts only. The owner keeps an older agent-bridge's text; an agent doesn't get its
+            # "answer it with answer_agent", which is not an agent's call.
+            if error.code == "agent_blocked" and (error.approval or shown_sender is not None):
                 raise ToolError(not_sent_blocked(error.approval)) from error
             if shown_sender is not None and error.code == "agent_busy":
                 raise ToolError(f"{str(error).rstrip('.')}. {old_bridge}. Update its agent-bridge.") from error
