@@ -220,3 +220,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local docs (specs, plans, notes). The READMEs use docs/assets/.
+/docs/*
+!/docs/assets/
