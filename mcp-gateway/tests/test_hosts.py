@@ -454,6 +454,21 @@ def test_an_outdated_host_that_is_down_says_so(make) -> None:
 # --- Prompts from agents --------------------------------------------------------------
 
 
+APPROVAL = {
+    "question": "Bash command\ncurl -sI https://example.com\nDo you want to proceed?",
+    "options": [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}],
+}
+BLOCKED_MESSAGE = (
+    "The agent is waiting for an answer to a question, so the prompt was not sent. Read the "
+    "question with read_output and answer it with answer_agent first."
+)
+
+
+def blocked(approval: dict | None = APPROVAL) -> httpx.Response:
+    error = {"code": "agent_blocked", "message": BLOCKED_MESSAGE}
+    return httpx.Response(409, json={"error": {**error, "approval": approval} if approval else error})
+
+
 def handed_over(delivery: str, status: str = "working") -> httpx.Response:
     return httpx.Response(200, json={
         "agent": {**AGENT, "status": status}, "output": {"text": "", "truncated": False}, "timed_out": False,
@@ -498,6 +513,19 @@ def test_an_agents_prompt_that_leads_to_an_approval_says_so(make) -> None:
     gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("sent", "blocked"))
     text = gateway.call("send_prompt", agent_id="w1:p1", text="go", sender="w2:p1")[1]
     assert text.startswith("Sent, and the agent now waits for an approval: read it with read_output.")
+    assert "skill" not in text
+
+
+def test_an_agents_prompt_that_leads_to_an_approval_says_what_it_asks(make) -> None:
+    gateway = make(["mac"])
+    response = handed_over("sent", "blocked")
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.Response(200, json={**response.json(), "approval": APPROVAL}))
+    text = gateway.call("send_prompt", agent_id="w1:p1", text="go", sender="w2:p1")[1]
+    assert text.startswith(
+        "Sent, and the agent now waits for an approval.\nBash command\ncurl -sI https://example.com\n"
+        "Do you want to proceed?\n1. Yes\n2. No"
+    )
+    assert "skill" not in text and "read_output" not in text
 
 
 def test_the_owners_prompt_is_sent_without_a_sender(make) -> None:
@@ -1020,3 +1048,47 @@ def test_an_info_without_api_version_or_json_is_a_host_failing(make) -> None:
         "odd didn't answer: The agent host answered /info without an API version.\n"
         "garbled didn't answer: The agent host answered with something other than JSON."
     )
+
+
+def test_a_blocked_agent_tells_the_owner_what_it_asks(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", blocked())
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="owner")
+    assert is_error
+    assert text.endswith(
+        "Not sent: the agent is waiting for an approval.\nBash command\ncurl -sI https://example.com\n"
+        "Do you want to proceed?\n1. Yes\n2. No"
+    )
+
+
+def test_a_blocked_agent_tells_a_sender_only_what_it_asks(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", blocked())
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")
+    assert is_error
+    assert "Not sent: the agent is waiting for an approval.\nBash command" in text
+    assert text.endswith("Do you want to proceed?\n1. Yes\n2. No")
+    assert "answer_agent" not in text and "read_output" not in text
+
+
+def test_a_blocked_agent_whose_screen_wasnt_read_says_so(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", blocked({"question": "line 1\nline 2", "options": []}))
+    text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="owner")[1]
+    assert text.endswith("Not sent: the agent is waiting for an approval.\nIts screen shows:\nline 1\nline 2")
+
+
+def test_an_old_bridges_refusal_to_a_sender_says_where_to_read_it(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", blocked(None))
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")
+    assert is_error
+    assert text.endswith("Not sent: the agent is waiting for an approval; read it with read_output.")
+    assert "answer_agent" not in text
+
+
+def test_an_old_bridges_refusal_to_the_owner_is_unchanged(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", blocked(None))
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="owner")
+    assert is_error and text.endswith(BLOCKED_MESSAGE)

@@ -28,6 +28,8 @@ from fakes import FakeRunner, err, ok
 
 TOKEN = "t" * 32
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
+# A real permission prompt, as herdr reads a blocked agent's screen.
+PERMISSION = (Path(__file__).parent / "screens" / "macos-permission.txt").read_text(encoding="utf-8")
 
 
 def agent(pane_id: str = "w1:p1", status: str = "idle", cwd: str = "/tmp/project") -> dict:
@@ -231,7 +233,10 @@ def test_prompt_to_a_blocked_agent_is_refused_without_typing(root: Path) -> None
     # herdr types the text and presses Enter, which would pick the highlighted answer
     # (often "Yes") of the pending question.
     runner = FakeRunner(
-        {("agent", "get"): ok({"agent": agent(status="blocked", cwd=str(root / "project"))})}
+        {
+            ("agent", "get"): ok({"agent": agent(status="blocked", cwd=str(root / "project"))}),
+            ("agent", "read"): (0, PERMISSION, ""),
+        }
     )
     response = client(runner, root).post("/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi"})
     assert response.status_code == 409
@@ -1587,12 +1592,15 @@ def test_an_agent_that_goes_straight_to_an_approval_on_an_agents_prompt_says_so(
             ("agent", "get"): ok({"agent": agent(status="idle", cwd=str(root / "project"))}),
             ("agent", "prompt"): ok({}),
             ("agent", "wait"): ok({"agent": agent(status="blocked")}),
+            ("agent", "read"): (0, PERMISSION, ""),
         }
     )
     body = client(runner, root).post(
         "/agents/w1:p1/prompt", headers=AUTH, json={"text": "go", "sender": "w2:p1"}
     ).json()
     assert body["agent"]["status"] == "blocked" and body["unconfirmed"] is False
+    assert body["approval"]["question"].endswith("Do you want to proceed?")
+    assert body["approval"]["options"][-1] == {"key": "4", "label": "No"}
 
 
 def test_an_owners_prompt_while_an_agents_prompt_is_typed_is_refused(root: Path) -> None:
@@ -1753,7 +1761,10 @@ def test_an_agents_prompt_waits_for_the_owners_prompt_to_start_before_typing(roo
 
 def test_a_prompt_from_an_agent_to_a_blocked_agent_is_refused_without_typing(root: Path) -> None:
     runner = FakeRunner(
-        {("agent", "get"): ok({"agent": agent(status="blocked", cwd=str(root / "project"))})}
+        {
+            ("agent", "get"): ok({"agent": agent(status="blocked", cwd=str(root / "project"))}),
+            ("agent", "read"): (0, PERMISSION, ""),
+        }
     )
     response = client(runner, root).post(
         "/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi", "sender": "w2:p1"}
@@ -1769,6 +1780,7 @@ def test_an_agent_that_becomes_blocked_before_the_prompt_is_refused_as_blocked(r
         {
             ("agent", "get"): ok({"agent": agent(status="working", cwd=str(root / "project"))}),
             ("agent", "prompt"): err("agent_blocked"),
+            ("agent", "read"): (0, PERMISSION, ""),
         }
     )
     response = client(runner, root).post(
@@ -1778,6 +1790,7 @@ def test_an_agent_that_becomes_blocked_before_the_prompt_is_refused_as_blocked(r
     error = response.json()["error"]
     assert error["code"] == "agent_blocked"
     assert "answer_agent" in error["message"]
+    assert error["approval"]["options"][0] == {"key": "1", "label": "Yes"}
 
 
 @pytest.mark.parametrize("sender", ["owner", "", "--help", "w1", "mac/w1:p1/x", "Mac/w1:p1"])
@@ -2252,3 +2265,61 @@ def test_projects_of_windows_folders(cwd: str, project: str | None) -> None:
 def test_project_names_are_one_folder_on_any_platform(name: str, valid: bool) -> None:
     # Separators and drive letters of both kinds are refused, whatever the bridge runs on.
     assert is_project_name(name) is valid
+
+
+def test_a_blocked_agent_refuses_the_owner_with_its_approval(root: Path) -> None:
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent(status="blocked", cwd=str(root / "project"))}),
+            ("agent", "read"): (0, PERMISSION, ""),
+        }
+    )
+    response = client(runner, root).post("/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi"})
+    assert response.status_code == 409
+    approval = response.json()["error"]["approval"]
+    assert approval["options"][0] == {"key": "1", "label": "Yes"}
+    assert "curl -sI https://example.com" in approval["question"].splitlines()
+    assert runner.called("agent", "read")[0][-4:] == ["--source", "visible", "--format", "text"]
+
+
+def test_a_blocked_agent_refuses_a_sender_with_its_approval(root: Path) -> None:
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent(status="blocked", cwd=str(root / "project"))}),
+            ("agent", "read"): (0, PERMISSION, ""),
+        }
+    )
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi", "sender": "w2:p1"}
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["approval"]["options"][0] == {"key": "1", "label": "Yes"}
+
+
+def test_herdr_refusing_the_owners_prompt_is_agent_blocked(root: Path) -> None:
+    # Blocked between the status check and the typing: herdr refuses, not a 502.
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent(status="idle", cwd=str(root / "project"))}),
+            ("agent", "prompt"): err("agent_blocked"),
+            ("agent", "read"): (0, PERMISSION, ""),
+        }
+    )
+    response = client(runner, root).post("/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi"})
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "agent_blocked"
+    assert error["approval"]["options"][0] == {"key": "1", "label": "Yes"}
+
+
+def test_a_refusal_whose_screen_cant_be_read_has_no_approval(root: Path) -> None:
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent(status="blocked", cwd=str(root / "project"))}),
+            ("agent", "read"): err("pane_not_found"),
+        }
+    )
+    response = client(runner, root).post("/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi"})
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "agent_blocked" and "approval" not in error

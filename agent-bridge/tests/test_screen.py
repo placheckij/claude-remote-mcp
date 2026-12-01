@@ -1,6 +1,10 @@
+
+from pathlib import Path
+
 import pytest
 
-from agent_bridge.screen import last_lines, last_question
+from agent_bridge.schemas import ApprovalOption
+from agent_bridge.screen import last_lines, last_question, read_approval
 
 RULE = "─" * 40
 SNAPSHOT = "\n".join(
@@ -166,3 +170,109 @@ def test_a_question_in_windows_tool_output_is_not_the_agents() -> None:
 
 def test_trims_a_windows_screen_like_any_other() -> None:
     assert last_lines(CONPTY, 2) == "  here?\n✻ Churned for 23s · done 14:46"
+
+
+# Approvals, from real screens: a permission prompt and the AskUserQuestion picker on each
+# platform. macOS's are raw herdr reads; Linux's and Windows' were read through the API, so
+# their blank lines are gone.
+def screen(name: str) -> str:
+    return (Path(__file__).parent / "screens" / f"{name}.txt").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("platform", ["macos", "linux", "windows"])
+def test_reads_a_permission_prompt(platform: str) -> None:
+    approval = read_approval(screen(f"{platform}-permission"))
+    assert approval.options[0] == ApprovalOption(key="1", label="Yes")
+    assert approval.options[1].label.startswith("Yes, and don’t ask again for: curl")
+    assert approval.options[-1].label == "No"
+    assert [option.key for option in approval.options] == [str(n) for n in range(1, len(approval.options) + 1)]
+    assert approval.question.endswith("This command requires approval\nDo you want to proceed?")
+    assert "command\n" in approval.question
+    # The command shown, as a line of its own.
+    assert {"curl -sI https://example.com", "curl.exe -sI https://example.com"} & set(approval.question.splitlines())
+    assert "Tip:" not in approval.question and "╌" not in approval.question
+
+
+@pytest.mark.parametrize("platform", ["macos", "linux", "windows"])
+def test_reads_a_question_picker(platform: str) -> None:
+    approval = read_approval(screen(f"{platform}-picker"))
+    assert [(option.key, option.label) for option in approval.options] == [
+        ("1", "Red"), ("2", "Green"), ("3", "Blue"), ("4", "Type something."), ("5", "Chat about this"),
+    ]
+    assert approval.question.endswith("Which colour should the test banner be?")
+
+
+def test_a_wrapped_option_label_comes_back_whole() -> None:
+    rule = "─" * 60
+    label = "Yes, and don't ask again for this command in any folder of"
+    snapshot = "\n".join(
+        [rule, " Bash command", " rm -rf build", " Do you want to proceed?", " ❯ 1. Yes",
+         f"   2. {label}", "   this project", "   3. No", " Esc to cancel"]
+    )
+    assert len(f"   2. {label}") >= 60 - 25
+    assert read_approval(snapshot).options[1].label == f"{label} this project"
+
+
+def test_a_description_under_a_short_label_is_not_part_of_it() -> None:
+    snapshot = "\n".join(["─" * 200, "Which one?", "❯ 1. Red", "     A warm colour", "  2. Blue"])
+    assert [option.label for option in read_approval(snapshot).options] == ["Red", "Blue"]
+
+
+def test_a_numbered_list_above_the_prompt_is_not_an_option() -> None:
+    snapshot = "\n".join(
+        ["⏺ Plan:", "  1. Build", "  2. Test", "─" * 60, " Bash command", " make", " Do you want to proceed?",
+         " ❯ 1. Yes", "   2. No", " Esc to cancel"]
+    )
+    approval = read_approval(snapshot)
+    assert [option.label for option in approval.options] == ["Yes", "No"]
+    assert approval.question == "Bash command\nmake\nDo you want to proceed?"
+
+
+def test_falls_back_to_the_screen_without_options() -> None:
+    lines = [f"line {n}" for n in range(30)]
+    approval = read_approval("\n\n".join(lines))
+    assert approval.options == []
+    assert approval.question == "\n".join(lines[-15:])
+
+
+def test_options_that_dont_count_from_one_fall_back() -> None:
+    snapshot = "\n".join(["Notes:", "  3. Third", "  4. Fourth"])
+    assert read_approval(snapshot).options == []
+
+
+def test_a_description_under_a_wrapped_label_is_not_part_of_it() -> None:
+    rule = "─" * 60
+    snapshot = "\n".join(
+        [rule, "Which database?", "❯ 1. Use the PostgreSQL database with the pgvector extension for",
+         "     embeddings", "     Keeps everything in one place", "  2. SQLite"]
+    )
+    labels = [option.label for option in read_approval(snapshot).options]
+    assert labels == ["Use the PostgreSQL database with the pgvector extension for embeddings", "SQLite"]
+
+
+def test_a_description_under_a_long_label_that_fit_is_not_part_of_it() -> None:
+    rule = "─" * 60
+    snapshot = "\n".join(
+        [rule, "Which database?", "❯ 1. Use the PostgreSQL database with pgvector",
+         "     Description text for one", "  2. SQLite"]
+    )
+    labels = [option.label for option in read_approval(snapshot).options]
+    assert labels == ["Use the PostgreSQL database with pgvector", "SQLite"]
+
+
+def test_a_numbered_list_in_a_message_is_not_a_prompt() -> None:
+    # Blocked on a dialog without numbers: the list is the agent's, not something to pick.
+    snapshot = "\n".join(["● Here are the steps:", "  1. Build", "  2. Test", " Trust this folder? (y/n)"])
+    approval = read_approval(snapshot)
+    assert approval.options == []
+    assert approval.question.endswith("Trust this folder? (y/n)")
+
+
+def test_a_windows_cursor_and_message_mark_read_the_same() -> None:
+    snapshot = "\n".join(
+        ["● Running it now.", "─" * 60, " PowerShell command", " Get-Date", " Do you want to proceed?",
+         " > 1. Yes", "   2. No"]
+    )
+    approval = read_approval(snapshot)
+    assert [option.label for option in approval.options] == ["Yes", "No"]
+    assert approval.question == "PowerShell command\nGet-Date\nDo you want to proceed?"
