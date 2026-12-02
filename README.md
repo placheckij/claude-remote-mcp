@@ -105,9 +105,16 @@ restarts the service on the new version.
   resume unless you set it yourself, so agents don't come back twice (see
   [After a restart](agent-bridge/README.md#after-a-restart)). `--no-agent-restore` turns
   the restore off and keeps herdr's.
+- **Claude Code sessions that use the connector:** restart or reconnect them after the
+  gateway update so they load its current tool definitions. A session that kept the old
+  ones sends send_prompt without its required `sender`, and the call fails. `sender` separates
+  the owner's voice prompts, which a working agent refuses so they don't interrupt its
+  task, from agents' prompts, which are queued so a team of agents can talk without
+  waiting (see [send_prompt](mcp-gateway/README.md#tools)).
 
 Update the gateway first: it calls agent-bridges at its own API version and one behind, but
-not newer ones. The agent hosts can then follow one at a time.
+not newer ones. The agent hosts can then follow one at a time. A gateway and an
+agent-bridge with the same major version work together as designed.
 
 ## Development
 
@@ -128,6 +135,9 @@ Each package has its own version, tag and release workflow:
 |---|---|---|
 | `claude-remote-mcp-gateway` | `mcp-gateway-vX.Y.Z` | [release-mcp-gateway.yml](.github/workflows/release-mcp-gateway.yml) |
 | `claude-remote-mcp-agent-bridge` | `agent-bridge-vX.Y.Z` | [release.yml](.github/workflows/release.yml) |
+
+The two packages share a major version. When a change breaks the MCP tools, or how a
+gateway and an agent-bridge work together, bump both majors and release both.
 
 1. Set the version, e.g. `uv version --package claude-remote-mcp-agent-bridge 0.3.0`, and
    merge that to main.
