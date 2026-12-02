@@ -107,7 +107,10 @@ restarts the service on the new version.
   the restore off and keeps herdr's.
 - **Claude Code sessions that use the connector:** restart or reconnect them after the
   gateway update so they load its current tool definitions. A session that kept the old
-  ones sends send_prompt without its required `sender`, and the call fails.
+  ones sends send_prompt without its required `sender`, and the call fails. `sender` separates
+  the owner's voice prompts, which a working agent refuses so they don't interrupt its
+  task, from agents' prompts, which are queued so a team of agents can talk without
+  waiting (see [send_prompt](mcp-gateway/README.md#tools)).
 
 Update the gateway first: it calls agent-bridges at its own API version and one behind, but
 not newer ones. The agent hosts can then follow one at a time. A gateway and an

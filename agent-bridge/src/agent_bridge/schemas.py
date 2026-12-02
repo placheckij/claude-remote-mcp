@@ -68,7 +68,7 @@ class PromptRequest(BaseModel):
     lines: int = Field(default=40, ge=1, le=500)
     # The id of the agent sending this, as the gateway shows it (e.g. "mac/w2:p1"); None for
     # the owner, and from gateways before it. An agent's prompt is handed over without
-    # waiting, and queued if the agent is busy.
+    # waiting, and queued if the agent is busy. Becomes required in the next release.
     sender: str | None = Field(default=None, pattern=r"^(?:[a-z][a-z0-9-]{0,31}/)?w[0-9A-Za-z]+:p[0-9A-Za-z]+$")
 
 
