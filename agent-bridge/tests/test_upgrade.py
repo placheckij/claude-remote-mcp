@@ -677,7 +677,7 @@ def test_on_windows_a_status_line_running_another_installs_relay_is_left_alone(
 def test_on_windows_the_upgrade_waits_for_the_running_relays_before_stopping(
     windows_host: tuple[FakeHost, Path, dict], capsys
 ) -> None:
-    host, config, before = windows_host
+    host, _config, _before = windows_host
     host.relay_polls = [
         ["agent-bridge-statusline.exe (PID 7)"],
         ["agent-bridge-statusline.exe (PID 7)"],
@@ -769,7 +769,7 @@ def test_on_windows_ctrl_c_while_waiting_for_the_relays_leaves_agent_bridge_runn
 def test_on_windows_settings_that_cant_be_read_are_skipped(
     windows_host: tuple[FakeHost, Path, dict], tmp_path: Path, capsys
 ) -> None:
-    host, config, before = windows_host
+    host, _config, _before = windows_host
     broken = tmp_path / "home" / ".claude-broken"
     broken.mkdir()
     (broken / "settings.json").write_text("{broken", encoding="utf-8")
@@ -809,7 +809,7 @@ def test_on_windows_a_status_line_that_cant_be_taken_out_stops_the_upgrade_with_
 def test_on_windows_a_status_line_changed_meanwhile_is_left_as_it_is(
     windows_host: tuple[FakeHost, Path, dict], monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    host, config, before = windows_host
+    host, _config, _before = windows_host
     monkeypatch.setattr(upgrade.statusline, "resume", lambda paused: False)
 
     assert upgrade.run(host) == 0
@@ -820,7 +820,7 @@ def test_on_windows_a_status_line_changed_meanwhile_is_left_as_it_is(
 def test_on_windows_a_status_line_that_cant_be_put_back_says_what_it_was(
     windows_host: tuple[FakeHost, Path, dict], monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    host, config, before = windows_host
+    host, _config, before = windows_host
 
     def failing(paused):
         raise PermissionError(13, "Permission denied")
