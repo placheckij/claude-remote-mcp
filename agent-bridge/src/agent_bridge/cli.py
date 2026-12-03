@@ -332,6 +332,8 @@ def _open_log(path: Path, starting: str = "agent-bridge") -> logging.Handler:
         )
     except OSError as error:
         raise _Refused(f"Can't write {path} ({error.strerror}).") from None
+    # Open already: the handler isn't delayed.
+    assert handler.stream is not None
     handler.stream.write(
         f"==== {datetime.now():%Y-%m-%d %H:%M:%S} starting {starting}\n"
     )
@@ -602,7 +604,7 @@ def _uninstall() -> int:
     return platform.uninstall(platform.system())
 
 
-def _platform(command: str):  # noqa: ANN202 - the platform's install module
+def _platform(command: str):  # The platform's install module.
     if sys.platform == "darwin":
         from agent_bridge.install import macos
 

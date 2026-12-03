@@ -99,7 +99,7 @@ restarts the service on the new version.
   `PORT` and `TUNNEL_NAME` again if you changed them, as they aren't kept (see
   [Update and rotate](mcp-gateway/README.md#update-and-rotate)).
 - **Agent hosts:** `uv tool upgrade claude-remote-mcp-agent-bridge` (on a Mac with the
-  Homebrew install, `brew upgrade agent-bridge`), then `agent-bridge setup`. On Windows, stop agent-bridge first: the upgrade fails while it
+  Homebrew install, `brew upgrade placheckij/tap/agent-bridge`), then `agent-bridge setup`. On Windows, stop agent-bridge first: the upgrade fails while it
   runs (see [Windows](agent-bridge/README.md#as-a-service-on-windows-task-scheduler)).
   From 0.3.0, agent-bridge restores agents after herdr restarts; setup turns off herdr's own
   resume unless you set it yourself, so agents don't come back twice (see
@@ -127,6 +127,8 @@ uv run --frozen --package claude-remote-mcp-gateway pytest mcp-gateway
 uv run --frozen --exact pytest   # both packages plus tests/ (enrollment end to end)
 uv run --frozen ruff check       # lint; `--fix` sorts imports
 uv run --frozen ruff format      # format
+uv run --frozen mypy --platform linux   # type-check, as CI does
+uv run --frozen mypy --platform win32 agent-bridge/src   # the agent-bridge for Windows
 git config blame.ignoreRevsFile .git-blame-ignore-revs   # once: blame skips the reformat
 ```
 
@@ -146,7 +148,8 @@ gateway and an agent-bridge work together, bump both majors and release both.
    merge that to main.
 2. Tag that commit on main and push the tag:
    `git tag agent-bridge-v0.3.0 && git push origin agent-bridge-v0.3.0`.
-3. The workflow runs CI, checks that the tag is the package's version, builds it, and waits
+3. The workflow runs CI and `pip-audit` on `uv.lock` (a known vulnerability stops the
+   release), checks that the tag is the package's version, builds it, and waits
    for approval in the `pypi` environment. Approve it in the run; it then publishes to PyPI
    through Trusted Publishing and creates the GitHub Release. For agent-bridge, it then
    updates the formula in [placheckij/homebrew-tap](https://github.com/placheckij/homebrew-tap)

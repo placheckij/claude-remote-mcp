@@ -1510,7 +1510,7 @@ def test_pe_subsystem(tmp_path: Path, data: bytes, subsystem: int) -> None:
 def test_windows_own_programs_run_by_their_full_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    monkeypatch.setenv("SYSTEMROOT", str(tmp_path))
     ran: list[list[str]] = []
 
     def run(argv: list[str], **_: object) -> object:
@@ -1518,7 +1518,6 @@ def test_windows_own_programs_run_by_their_full_path(
         return type("Result", (), {"returncode": 0, "stdout": b""})()
 
     monkeypatch.setattr(windows.subprocess, "run", run)
-    monkeypatch.setattr(windows.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
     monkeypatch.setattr(windows, "_oem", lambda: "ascii")
     system = windows.WindowsSystem()
 
@@ -1604,7 +1603,6 @@ def test_herdr_running_is_read_from_its_status(
         return type("Result", (), {"returncode": 0, "stdout": outcome})()
 
     monkeypatch.setattr(windows.subprocess, "run", run)
-    monkeypatch.setattr(windows.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
 
     assert windows.WindowsSystem().herdr_running(r"C:\Herdr\herdr.exe") is running
     assert ran == [[r"C:\Herdr\herdr.exe", "status", "server", "--json"]]
@@ -1774,6 +1772,39 @@ def upgrade_paths(host: FakeWindows) -> tuple[Path, list[str]]:
     return host.home / "uv" / "tools" / "claude-remote-mcp-agent-bridge", [
         str(host.bin / "agent-bridge.exe"),
         str(host.bin / "agent-bridgew.exe"),
+    ]
+
+
+def test_upgrade_finds_the_status_line_relays_running_from_the_install(
+    host: FakeWindows,
+) -> None:
+    environment, programs = upgrade_paths(host)
+    relay = str(host.bin / "agent-bridge-statusline.exe")
+    python = str(environment / "Scripts" / "python.exe")
+    host.processes_ += [
+        (
+            Listener(
+                6000, "agent-bridge-statusline.exe", f"{relay} --then eA==", relay
+            ),
+            0,
+        ),
+        (Listener(6001, "python.exe", f'"{python}" "{relay}" --then eA==', python), 0),
+        # Not relays: another program from the install, and another install's relay.
+        (Listener(6002, "python.exe", f'"{python}" -c pass', python), 0),
+        (
+            Listener(
+                6003,
+                "agent-bridge-statusline.exe",
+                "x",
+                r"C:\other\agent-bridge-statusline.exe",
+            ),
+            0,
+        ),
+    ]
+
+    assert windows.relays(host, environment, [*programs, relay]) == [
+        "agent-bridge-statusline.exe (PID 6000)",
+        "python.exe (PID 6001)",
     ]
 
 

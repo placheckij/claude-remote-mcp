@@ -232,8 +232,11 @@ class Service(Protocol):
     name_fallback: str
     # How often a bridge that can't listen yet tries again, as in "retries every 10 s".
     retries: str
-    env_file: Path
-    state_file: Path
+
+    @property
+    def env_file(self) -> Path: ...
+    @property
+    def state_file(self) -> Path: ...
 
     # Refuses what this platform can't install; nothing has changed yet.
     def check(self, plan: Plan, options: Options) -> None: ...
@@ -717,6 +720,7 @@ def executable(path: str) -> bool:
 
 def _herdr(passed: str | None, installed: str, system: System) -> str:
     """Passed in, else the installed one, else the one found."""
+    herdr: str | None
     if passed is not None:
         herdr = passed
     else:
@@ -1102,6 +1106,8 @@ class PosixSystem:
         self.home = Path.home()
 
     def is_root(self) -> bool:
+        if sys.platform == "win32":
+            raise NotImplementedError("a Mac or Linux host's")
         return os.geteuid() == 0
 
     def in_checkout(self) -> bool:
@@ -1140,13 +1146,13 @@ class PosixSystem:
         sys.stderr.flush()
         try:
             # Captured, its errors (e.g. an unreadable state file) stay in what is shown.
-            captured = (
-                {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
-                if capture
-                else {}
-            )
             result = subprocess.run(
-                [self.command(), *args], env=environment, cwd="/", text=True, **captured
+                [self.command(), *args],
+                env=environment,
+                cwd="/",
+                text=True,
+                stdout=subprocess.PIPE if capture else None,
+                stderr=subprocess.STDOUT if capture else None,
             )
         except OSError as error:
             raise Refused(f"can't run {self.command()} ({error.strerror})") from None

@@ -24,6 +24,10 @@ jobs:
   tests:
     name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    # Each job's limit is about 2.5 times its slowest recent run (2.7 minutes here), and at
+    # least 3 minutes for the installs from PyPI, so a hung test fails the job instead of
+    # running for GitHub's 6 hours.
+    timeout-minutes: 7
     strategy:
       fail-fast: false
       matrix:
@@ -49,14 +53,19 @@ jobs:
         run: uv run --frozen --package claude-remote-mcp-gateway pytest mcp-gateway
       # Exact, so packages the steps above installed from member dev groups are gone and the
       # root dev group alone has to cover this run. Keep it last for the same reason.
+      # The coverage report goes to the run's summary only: no external coverage service.
       - name: root tests (both packages in one run)
-        run: uv run --frozen --exact pytest
+        run: >-
+          uv run --frozen --exact pytest
+          --cov=agent_bridge --cov=mcp_gateway --cov-fail-under=92
+          --cov-report=term --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
 
   # Native Windows, for the agent-bridge only: the gateway runs on Linux.
   windows:
     name: agent-bridge tests (windows-latest, Python ${{ matrix.python }})
     if: inputs.component != 'mcp-gateway'
     runs-on: windows-latest
+    timeout-minutes: 4
     strategy:
       fail-fast: false
       matrix:
@@ -77,6 +86,7 @@ jobs:
   ruff:
     name: ruff
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,10 +101,31 @@ jobs:
         if: ${{ !cancelled() }}
         run: uv run --frozen --only-group dev ruff format --check
 
+  mypy:
+    name: mypy
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        run: pipx install uv==0.13.9
+      # Both packages: mypy reads their dependencies' types.
+      - name: Install dependencies
+        run: uv sync --all-packages --frozen
+      - name: Type-check for Linux
+        run: uv run --frozen mypy --platform linux
+      # The agent-bridge only: the gateway runs on Linux. Runs even when the first fails.
+      - name: Type-check the agent-bridge for Windows
+        if: ${{ !cancelled() }}
+        run: uv run --frozen mypy --platform win32 agent-bridge/src
+
   shellcheck:
     name: shellcheck
     if: inputs.component != 'agent-bridge'
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -5,6 +5,7 @@ parses its JSON envelopes (`{"result": ...}` or `{"error": {"code", "message"}}`
 """
 
 import asyncio
+import contextlib
 import json
 import subprocess
 import sys
@@ -30,7 +31,10 @@ WINDOWS_COMMAND_LINE_MAX = 32_766
 ERROR_FILENAME_EXCED_RANGE = 206
 # Run without a console of its own (agent-bridgew), agent-bridge would otherwise give each
 # herdr a new console window on the desktop.
-NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
+if sys.platform == "win32":
+    NO_WINDOW = subprocess.CREATE_NO_WINDOW
+else:
+    NO_WINDOW = 0
 
 
 def spawn_server(binary: str, cwd: str) -> None:
@@ -39,7 +43,7 @@ def spawn_server(binary: str, cwd: str) -> None:
     of the job of whatever started this (uv's launcher, a scheduled task), so it outlives it.
     herdr refuses to start a second server, so a race costs nothing."""
 
-    def start(**options: object) -> None:
+    def start(*, creationflags: int = 0, start_new_session: bool = False) -> None:
         subprocess.Popen(
             [binary, "server"],
             cwd=cwd,
@@ -47,10 +51,11 @@ def spawn_server(binary: str, cwd: str) -> None:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            **options,
+            creationflags=creationflags,
+            start_new_session=start_new_session,
         )
 
-    if not WINDOWS:
+    if sys.platform != "win32":
         start(start_new_session=True)
         return
     # No CREATE_NEW_PROCESS_GROUP: it turns off Ctrl+C for the server and, inherited, for
@@ -91,7 +96,7 @@ async def subprocess_runner(argv: Sequence[str]) -> tuple[int, str, str]:
         *argv,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        **NO_WINDOW,
+        creationflags=NO_WINDOW,
     )
     try:
         stdout, stderr = await proc.communicate()
@@ -310,10 +315,8 @@ class Herdr:
         except BaseException:
             # Also on cancellation; shielded so the close itself isn't cancelled, and a
             # failing close must not replace the reason the start failed.
-            try:
+            with contextlib.suppress(Exception):
                 await asyncio.shield(self._json("workspace", "close", workspace_id))
-            except Exception:
-                pass
             raise
         return Started(started["agent"], notice is not None and shown == notice)
 

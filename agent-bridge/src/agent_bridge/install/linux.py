@@ -12,6 +12,7 @@ import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from importlib import resources
+from itertools import pairwise
 from pathlib import Path
 from typing import Protocol
 
@@ -303,7 +304,7 @@ class LinuxSystem(PosixSystem):
             return True
         for line in output("ip", "-o", "addr", "show").splitlines():
             words = line.split()
-            for kind, value in zip(words, words[1:], strict=False):
+            for kind, value in pairwise(words):
                 if (
                     kind in ("inet", "inet6")
                     and flow.canonical(value.split("/")[0]) == address
@@ -382,7 +383,10 @@ class LinuxSystem(PosixSystem):
         )
 
     def user(self) -> str:
-        import pwd  # not on Windows, where the tests import this module too
+        # Not on Windows, where the tests import this module too.
+        if sys.platform == "win32":
+            raise NotImplementedError("a Linux host's")
+        import pwd
 
         return pwd.getpwuid(os.getuid()).pw_name
 

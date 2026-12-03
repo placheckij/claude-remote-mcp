@@ -13,10 +13,15 @@ dependencies = ["claude-remote-mcp-agent-bridge", "claude-remote-mcp-gateway"]
 dev = [
     "httpx>=0.28.1",
     "markdown-it-py>=4.3.0",
+    "mypy>=2.4.1",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
+    "pytest-cov>=7.1.0",
     "ruff==0.17.6",
+    "types-psutil>=7.2.2.20261122",
 ]
+# Not a default group, so `uv export` leaves it out of what audit.yml audits.
+audit = ["pip-audit>=2.10.1"]
 
 # Root runs only: each member keeps its own config for `pytest <member>`. Both members have
 # a tests/test_config.py, which clash under the default import mode.
@@ -32,10 +37,43 @@ pythonpath = ["agent-bridge/tests"]
 src = ["agent-bridge/src", "mcp-gateway/src", "agent-bridge/tests"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "B"]
+select = [
+    "E4",
+    "E7",
+    "E9",
+    "F",
+    "I",
+    "B",
+    "UP",
+    "C4",
+    "PERF",
+    "W",
+    "PIE",
+    "RET",
+    "FURB",
+    "LOG",
+    "G",
+    "TC",
+    "TID",
+    "ERA",
+    "RUF",
+    "BLE",
+    "SIM",
+    "PT011",
+]
+# Characters Claude Code and herdr draw on screen, in screen fixtures.
+allowed-confusables = ["❯", "›", "’", " "]
 
 [tool.ruff.lint.isort]
 combine-as-imports = true
+
+# Not strict. CI runs it twice: for Linux, and for Windows on the agent-bridge only.
+[tool.mypy]
+files = ["agent-bridge/src", "mcp-gateway/src"]
+# The oldest Python both packages support.
+python_version = "3.11"
+# Knows pydantic-settings' _env_file and pydantic's field types.
+plugins = ["pydantic.mypy"]
 
 [tool.uv]
 package = false

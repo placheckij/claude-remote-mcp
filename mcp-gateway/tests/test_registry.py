@@ -123,7 +123,7 @@ def test_renames_and_removes(tmp_path: Path, clock: Clock) -> None:
     registry.add("linux", "http://linux:8765", "t", INFO)
     with pytest.raises(RegistryError, match="already a host named linux"):
         registry.rename("mac", "linux")
-    with pytest.raises(RegistryError, match="No host named pi; hosts: mac, linux."):
+    with pytest.raises(RegistryError, match=r"No host named pi; hosts: mac, linux\."):
         registry.rename("pi", "pc")
     registry.rename("mac", "studio")
     registry.remove("linux")
@@ -163,7 +163,7 @@ def test_a_broken_file_stops_startup_but_not_a_running_gateway(
     (tmp_path / "bridges.json").write_text(
         '{"version": 1, "bridges": [{"name": "mac", "token": "secret-token"}]}'
     )
-    with pytest.raises(RegistryError, match="bridges.json") as error:
+    with pytest.raises(RegistryError, match=r"bridges\.json") as error:
         open_registry(tmp_path, clock)
     assert "secret-token" not in str(error.value)
     # Reloading keeps the bridges it had: a hand edit half done shouldn't cut every host off.
@@ -183,7 +183,7 @@ def test_a_file_it_cant_even_look_at_stops_startup_but_not_a_running_gateway(
     registry.add("mac", "http://mac:8765", "t", INFO)
     os.chmod(state, 0o000)
     try:
-        with pytest.raises(RegistryError, match="Can't read .*Permission denied"):
+        with pytest.raises(RegistryError, match=r"Can't read .*Permission denied"):
             Registry(state / "bridges.json", clock)
         # Kept, and logged once rather than on every request.
         assert not registry.reload() and not registry.reload()
@@ -409,7 +409,7 @@ def test_a_change_that_cant_be_saved_keeps_info_kept_in_memory(
     try:
         registry.update_info(bridge.bridge_id, newer)
         clock.now += 1
-        with pytest.raises(OSError):
+        with pytest.raises(PermissionError):
             registry.enroll("1" * 32, "mac", "http://mac:8765", "t", INFO)
     finally:
         os.chmod(tmp_path, 0o700)

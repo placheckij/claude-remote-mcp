@@ -37,7 +37,8 @@ class AgentBridge < Formula
       To set up the service (its settings, the launch agent, and enrolling this Mac with
       your gateway), run:
         agent-bridge setup
-      After brew upgrade agent-bridge, run it again to restart the service on the new version.
+      After brew upgrade placheckij/tap/agent-bridge, run it again to restart the service
+      on the new version.
     EOS
   end
 

@@ -92,6 +92,18 @@ def test_odd_numbers_never_make_a_percentage() -> None:
     assert context_use(status(used_percentage=250)) == (100, 340_012, 1_000_000)
 
 
+def test_counts_written_as_decimals_come_out_whole() -> None:
+    saved = status(
+        context_window_size=1_000_000.0,
+        current_usage=None,
+        total_input_tokens=50_000.0,
+        used_percentage=None,
+    )
+    used = context_use(saved)
+    assert used == (5, 50_000, 1_000_000)
+    assert [type(number) for number in used] == [int, int, int]
+
+
 # --- Saving and reading ---------------------------------------------------------------
 
 
@@ -368,7 +380,7 @@ def test_windows_paths_are_one_word_in_git_bash_and_powershell(
         Path("C:/Users/Jan Kowalski/.local/bin/agent-bridge-statusline.exe")
     ) == ("C:/Users/JANKOW~1/.local/bin/AGENT-~1.EXE")
     monkeypatch.setattr(statusline, "_short_path", lambda path: path)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="can't hold unquoted"):
         statusline.relay_word(
             Path("C:/Users/Jan Kowalski/.local/bin/agent-bridge-statusline.exe")
         )
@@ -401,3 +413,147 @@ def test_the_default_config_is_never_wrapped(
     with pytest.raises(ValueError, match="default Claude config"):
         statusline.install(tmp_path / ".claude", RELAY)
     assert not (tmp_path / ".claude").exists()
+
+
+# --- Out of the way of an upgrade (Windows) ---------------------------------------------
+
+
+def ours(word: str) -> bool:
+    return word == str(RELAY)
+
+
+def test_pause_runs_the_wrapped_command_and_resume_puts_back_exactly_what_was_there(
+    set_home: Callable[[Path], None], tmp_path: Path
+) -> None:
+    # Also the default config, where the relay was put by hand: what was there goes back as it was.
+    set_home(tmp_path)
+    config = tmp_path / ".claude"
+    before = {
+        "statusLine": {
+            "type": "command",
+            "command": f"{RELAY} --then {encode(WRAPPED)}",
+            "padding": 0,
+        },
+        "model": "opus",
+    }
+    write_settings(config, before)
+
+    paused = statusline.pause(config, ours)
+
+    assert paused is not None
+    assert settings(config) == {
+        "statusLine": {"type": "command", "command": WRAPPED, "padding": 0},
+        "model": "opus",
+    }
+    assert statusline.resume(paused)
+    assert settings(config) == before
+
+
+def test_pause_of_a_relay_that_wraps_nothing_leaves_no_status_line_until_resume(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / ".claude-agents"
+    write_settings(
+        config,
+        {"statusLine": {"type": "command", "command": str(RELAY)}, "model": "opus"},
+    )
+
+    paused = statusline.pause(config, ours)
+
+    assert paused is not None
+    assert settings(config) == {"model": "opus"}
+    assert statusline.resume(paused)
+    assert settings(config) == {
+        "statusLine": {"type": "command", "command": str(RELAY)},
+        "model": "opus",
+    }
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"statusLine": {"type": "command", "command": WRAPPED}},
+        {
+            "statusLine": {
+                "type": "command",
+                "command": f"/other/install/agent-bridge-statusline --then {encode(WRAPPED)}",
+            }
+        },
+        {"model": "opus"},
+    ],
+)
+def test_pause_leaves_a_status_line_that_doesnt_run_this_relay_alone(
+    tmp_path: Path, value: dict
+) -> None:
+    config = tmp_path / ".claude-agents"
+    write_settings(config, value)
+    written = (config / "settings.json").read_text(encoding="utf-8")
+
+    assert statusline.pause(config, ours) is None
+    assert (config / "settings.json").read_text(encoding="utf-8") == written
+
+
+def test_pause_without_settings_changes_nothing(tmp_path: Path) -> None:
+    assert statusline.pause(tmp_path / ".claude-agents", ours) is None
+    assert not (tmp_path / ".claude-agents").exists()
+
+
+def test_pause_asks_about_the_relay_path_without_its_quotes(tmp_path: Path) -> None:
+    config = tmp_path / ".claude-agents"
+    write_settings(
+        config,
+        {
+            "statusLine": {
+                "type": "command",
+                "command": f"'/new place/agent-bridge-statusline' --then {encode('x')}",
+            }
+        },
+    )
+    asked = []
+
+    statusline.pause(config, lambda word: asked.append(word) or False)
+
+    assert asked == ["/new place/agent-bridge-statusline"]
+
+
+def test_resume_leaves_a_status_line_changed_meanwhile_alone(tmp_path: Path) -> None:
+    config = tmp_path / ".claude-agents"
+    write_settings(
+        config,
+        {
+            "statusLine": {
+                "type": "command",
+                "command": f"{RELAY} --then {encode(WRAPPED)}",
+            }
+        },
+    )
+    paused = statusline.pause(config, ours)
+    assert paused is not None
+    write_settings(config, {"statusLine": {"type": "command", "command": "echo mine"}})
+
+    assert not statusline.resume(paused)
+    assert settings(config) == {
+        "statusLine": {"type": "command", "command": "echo mine"}
+    }
+
+
+def test_resume_of_a_status_line_already_back_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Setup wraps the agents' configs again, as they were.
+    config = tmp_path / ".claude-agents"
+    before = {
+        "statusLine": {
+            "type": "command",
+            "command": f"{RELAY} --then {encode(WRAPPED)}",
+        }
+    }
+    write_settings(config, before)
+    paused = statusline.pause(config, ours)
+    assert paused is not None
+    write_settings(config, before)
+    written = []
+    monkeypatch.setattr(statusline, "_write", lambda path, value: written.append(path))
+
+    assert statusline.resume(paused)
+    assert written == []

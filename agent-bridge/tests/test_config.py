@@ -71,7 +71,7 @@ def test_refuses_the_default_config_as_the_separate_one(
     (home / config_dir).mkdir(parents=True, exist_ok=True)
     env.setenv("AGENT_BRIDGE_CLAUDE_CONFIG_DIR", str(home / config_dir))
     with pytest.raises(
-        RuntimeError, match="AGENT_BRIDGE_CLAUDE_CONFIG_DIR.*default Claude config"
+        RuntimeError, match=r"AGENT_BRIDGE_CLAUDE_CONFIG_DIR.*default Claude config"
     ):
         Settings.from_env()
 

@@ -1074,7 +1074,7 @@ def test_a_revocation_is_at_risk_until_one_is_fully_on_disk(
     # So does deleting the file, once that is on disk: a restart then has no tokens at all.
     with monkeypatch.context() as patch:
         patch.setattr(os, "replace", full_disk)
-        with pytest.raises(OSError):
+        with pytest.raises(OSError, match="No space left"):
             store.revoke(grants[3].refresh_token)
     assert not store.revocation_at_risk
 
@@ -1087,7 +1087,7 @@ def test_a_sign_in_that_cant_be_saved_changes_nothing(
     tokens, clients = dict(store.tokens), dict(store.clients)
     with monkeypatch.context() as patch:
         patch.setattr(os, "replace", full_disk)
-        with pytest.raises(OSError):
+        with pytest.raises(OSError, match="No space left"):
             store.issue(CLAUDE, ["agents"])
     assert (store.tokens, store.clients) == (tokens, clients)
 

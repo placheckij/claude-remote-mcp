@@ -146,7 +146,9 @@ def _option_block(
             start = i
         elif not (_ANY_RULE.match(lines[i]) or lines[i].startswith((" ", "\t"))):
             break
-        if _OPTION.match(lines[start]).group(1) == "1":
+        # Always a match: start is only ever moved onto an option.
+        first = _OPTION.match(lines[start])
+        if first and first.group(1) == "1":
             break
     options: list[tuple[str, str]] = []
     previous = None

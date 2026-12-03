@@ -34,6 +34,8 @@ def create_app(
     state: State | None = None,
     state_path: Path | None = None,
 ) -> FastAPI:
+    cli = herdr or Herdr(binary=settings.herdr_bin)
+
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # In the background: serving never waits for the gateway, which may be down.
@@ -43,7 +45,7 @@ def create_app(
         keep_saved = None
         if settings.restore_agents:
             keep_saved = asyncio.create_task(
-                watch(app.state.agents, herdr, agents_file())
+                watch(app.state.agents, cli, agents_file())
             )
         else:
             # Also when restore was turned off in the env file rather than by setup.
@@ -63,11 +65,10 @@ def create_app(
         lifespan=lifespan,
     )
     bridge_id = state.bridge_id if state is not None else None
-    herdr = herdr or Herdr(binary=settings.herdr_bin)
     # With restore off, agents.json is neither made nor kept: a stale one would bring back
     # agents long gone once restore is on again.
     saved_path = agents_file() if settings.restore_agents else None
-    app.state.agents = AgentService(settings, herdr, bridge_id, saved_path=saved_path)
+    app.state.agents = AgentService(settings, cli, bridge_id, saved_path=saved_path)
     install_error_handlers(app)
     app.include_router(router)
     return app
