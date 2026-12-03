@@ -18,6 +18,7 @@ from mcp_gateway.config import Settings
 from mcp_gateway.hosts import Hosts
 from mcp_gateway.registry import Registry
 from mcp_gateway.server import create_app
+from mcp_gateway.tools import listing
 
 # Test modules can't import each other under the root run's importlib mode, so these
 # repeat test_server.py's.
@@ -184,7 +185,7 @@ async def too_slow(request: httpx.Request) -> httpx.Response:
 def test_list_agents_groups_by_host_and_names_the_ones_that_failed(
     make, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(tools, "LIST_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(listing, "LIST_TIMEOUT_S", 0.5)
     gateway = make(["mac", "linux", "pc", "slow", "down", "broken"])
     gateway.route("mac", "GET", "/agents", agents("w1:p1", "w2:p1"))
     gateway.route("linux", "GET", "/agents", agents("w1:p1"))
@@ -228,7 +229,7 @@ def test_list_agents_on_one_host_that_is_down_fails(
     make, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Named by the user: waited for past the several-host limit, and an error if it's down.
-    monkeypatch.setattr(tools, "LIST_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(listing, "LIST_TIMEOUT_S", 0.1)
 
     async def slow(request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0.3)
@@ -323,7 +324,7 @@ def test_list_agents_by_platform_names_the_one_host_left_when_it_is_down(
     make, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Not named by the user: it's waited for as among several, and named as down.
-    monkeypatch.setattr(tools, "LIST_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(listing, "LIST_TIMEOUT_S", 0.5)
     gateway = make(["mac", "linux"])
     says(gateway, "linux", {**info("linux"), "platform": "linux"})
     gateway.route("linux", "GET", "/info", too_slow)
@@ -497,7 +498,7 @@ def test_list_agents_with_one_host_waits_past_the_several_host_limit(
     make, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Nothing else to list, so it waits as long as before there were several hosts.
-    monkeypatch.setattr(tools, "LIST_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(listing, "LIST_TIMEOUT_S", 0.1)
 
     async def slow(request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0.3)

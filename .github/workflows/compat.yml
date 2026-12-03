@@ -14,7 +14,7 @@ on:
       - mcp-gateway/src/mcp_gateway/hosts.py
       - mcp-gateway/src/mcp_gateway/registry.py
       - mcp-gateway/src/mcp_gateway/server.py
-      - mcp-gateway/src/mcp_gateway/tools.py
+      - mcp-gateway/src/mcp_gateway/tools/**
       - mcp-gateway/src/mcp_gateway/replies.py
       - .github/compat/**
       - .github/workflows/compat.yml
