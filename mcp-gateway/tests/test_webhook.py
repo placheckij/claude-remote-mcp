@@ -1,13 +1,19 @@
 """The webhook's state: the gateway key and the registration."""
 
+import asyncio
 import hashlib
+import hmac
+import json
+import logging
 import stat
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+import httpx
 import pytest
 
 from mcp_gateway.enrollment import Refused
-from mcp_gateway.webhook import Registration, WebhookState
+from mcp_gateway.webhook import SEQ_MAX, Deliverer, Registration, WebhookState
 
 SECRET = "s" * 32
 
@@ -104,3 +110,176 @@ def test_an_unreadable_file_starts_over(tmp_path: Path, caplog: pytest.LogCaptur
     with pytest.raises(Refused) as refused:
         state.check_key("x" * 64, "192.168.1.20")
     assert refused.value.code == "no_key"
+
+
+URL = "http://192.168.1.20:9000/events"
+
+
+def make_deliverer(
+    tmp_path: Path,
+    tools: dict,
+    now: float = 1_700_000_000.0,
+    first_seq: int = 0,
+    handler: Callable[[httpx.Request], Awaitable[httpx.Response]] | None = None,
+    clock: Callable[[], float] | None = None,
+    **options,
+) -> tuple[Deliverer, list[httpx.Request]]:
+    state = WebhookState(tmp_path / "webhook.json")
+    state.register(Registration(url=URL, secret=SECRET, tools=tools))
+    posts: list[httpx.Request] = []
+
+    async def record(request: httpx.Request) -> httpx.Response:
+        posts.append(request)
+        return await handler(request) if handler else httpx.Response(204)
+
+    deliverer = Deliverer(
+        state, transport=httpx.MockTransport(record), clock=clock or (lambda: now), first_seq=first_seq, **options
+    )
+    return deliverer, posts
+
+
+@pytest.mark.asyncio
+async def test_an_event_is_signed_with_the_consumers_secret(tmp_path: Path) -> None:
+    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "both"}, now=1_700_000_000.0)
+    call_id = deliverer.request("list_agents", {"sender": "owner"})
+    await deliverer.drain()
+    await deliverer.aclose()
+    (post,) = posts
+    t, v1 = post.headers["x-gateway-signature"].split(",")
+    assert t == "t=1700000000"
+    assert v1 == "v1=" + hmac.new(SECRET.encode(), b"1700000000." + post.content, "sha256").hexdigest()
+    body = json.loads(post.content)
+    assert body["type"] == "request" and body["call_id"] == call_id and body["arguments"] == {"sender": "owner"}
+    assert body["tool"] == "list_agents" and body["at"] == "2023-11-14T22:13:20.000Z"
+    assert body["gateway_run"] == deliverer.gateway_run
+    assert post.headers["x-gateway-event"] == "request"
+    assert post.headers["content-type"] == "application/json"
+    assert str(post.url) == URL
+
+
+@pytest.mark.asyncio
+async def test_modes_choose_which_events_go_out(tmp_path: Path) -> None:
+    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "request", "read_output": "response"})
+    first = deliverer.request("list_agents", {})
+    deliverer.response(first, "list_agents", True, "ok")
+    second = deliverer.request("read_output", {})
+    deliverer.response(second, "read_output", True, "text")
+    assert deliverer.request("stop_agent", {}) is None
+    await deliverer.drain()
+    await deliverer.aclose()
+    assert first and second
+    sent = sorted((json.loads(p.content)["tool"], json.loads(p.content)["type"]) for p in posts)
+    assert sent == [("list_agents", "request"), ("read_output", "response")]
+
+
+@pytest.mark.asyncio
+async def test_a_calls_two_events_share_its_id_and_seq_counts_up(tmp_path: Path) -> None:
+    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "both"})
+    call_id = deliverer.request("list_agents", {})
+    deliverer.response(call_id, "list_agents", True, "No agents are running.")
+    deliverer.response("other", "list_agents", False, "Host is down")
+    await deliverer.drain()
+    await deliverer.aclose()
+    bodies = sorted((json.loads(p.content) for p in posts), key=lambda b: b["seq"])
+    assert [b["seq"] for b in bodies] == [0, 1, 2]
+    assert bodies[0]["call_id"] == bodies[1]["call_id"] == call_id
+    assert bodies[1]["type"] == "response" and bodies[1]["ok"] is True
+    assert bodies[1]["reply"] == "No agents are running." and "error" not in bodies[1]
+    assert bodies[2]["ok"] is False and bodies[2]["error"] == "Host is down" and "reply" not in bodies[2]
+
+
+@pytest.mark.asyncio
+async def test_seq_starts_over_after_its_maximum(tmp_path: Path) -> None:
+    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "both"}, first_seq=SEQ_MAX)
+    call_id = deliverer.request("list_agents", {})
+    deliverer.response(call_id, "list_agents", True, "No agents are running.")
+    await deliverer.drain()
+    await deliverer.aclose()
+    assert sorted(json.loads(p.content)["seq"] for p in posts) == [0, SEQ_MAX]
+
+
+@pytest.mark.asyncio
+async def test_past_the_cap_events_are_dropped_and_logged_once(tmp_path: Path, caplog) -> None:
+    release = asyncio.Event()
+
+    async def blocked(request: httpx.Request) -> httpx.Response:
+        await release.wait()
+        return httpx.Response(204)
+
+    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "request"}, handler=blocked, max_in_flight=2)
+    with caplog.at_level(logging.WARNING, logger="mcp_gateway.webhook"):
+        for _ in range(3):
+            deliverer.request("list_agents", {})
+        await asyncio.sleep(0.01)
+        assert len(posts) == 2
+        release.set()
+        await deliverer.drain()
+    await deliverer.aclose()
+    assert len(posts) == 2
+    (record,) = caplog.records
+    assert "1 dropped" in record.getMessage()
+
+
+@pytest.mark.asyncio
+async def test_a_dead_consumer_is_logged_at_most_once_a_minute(tmp_path: Path, caplog) -> None:
+    now = [1_700_000_000.0]
+
+    async def dead(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route")
+
+    deliverer, posts = make_deliverer(
+        tmp_path, tools={"list_agents": "request"}, handler=dead, clock=lambda: now[0]
+    )
+    with caplog.at_level(logging.WARNING, logger="mcp_gateway.webhook"):
+        deliverer.request("list_agents", {})
+        deliverer.request("list_agents", {})
+        await deliverer.drain()
+        assert len(caplog.records) == 1
+        now[0] += 60
+        deliverer.request("list_agents", {})
+        await deliverer.drain()
+    await deliverer.aclose()
+    assert len(posts) == 3 and len(caplog.records) == 2
+    assert "1 failed" in caplog.records[0].getMessage()
+    assert "2 failed" in caplog.records[1].getMessage()
+
+
+@pytest.mark.asyncio
+async def test_a_bad_url_is_counted_not_raised(tmp_path: Path, caplog) -> None:
+    deliverer, _ = make_deliverer(tmp_path, tools={"list_agents": "request"})
+    deliverer.state.register(Registration(url="not a url", secret=SECRET, tools={"list_agents": "request"}))
+    with caplog.at_level(logging.WARNING, logger="mcp_gateway.webhook"):
+        deliverer.request("list_agents", {})
+        await deliverer.drain()
+    await deliverer.aclose()
+    assert len(caplog.records) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_test_event_reports_why_it_failed(tmp_path: Path) -> None:
+    answers: list = [httpx.Response(204), httpx.Response(500), httpx.ReadTimeout("slow")]
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        result = answers.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "both"}, handler=answer)
+    registration = Registration(url=URL, secret=SECRET, tools={"list_agents": "both"})
+    assert await deliverer.test(registration) is None
+    assert await deliverer.test(registration) == "answered 500"
+    assert "2 s" in (await deliverer.test(registration) or "")
+    await deliverer.aclose()
+    body = json.loads(posts[0].content)
+    assert body["type"] == "test" and posts[0].headers["x-gateway-event"] == "test"
+    assert set(body) == {"type", "seq", "gateway_run", "at"}
+
+
+@pytest.mark.asyncio
+async def test_no_registration_sends_nothing(tmp_path: Path) -> None:
+    deliverer = Deliverer(WebhookState(tmp_path / "webhook.json"), transport=httpx.MockTransport(lambda r: 1 / 0))
+    assert deliverer.request("list_agents", {}) is None
+    deliverer.response("id", "list_agents", True, "x")
+    await deliverer.drain()
+    await deliverer.aclose()
