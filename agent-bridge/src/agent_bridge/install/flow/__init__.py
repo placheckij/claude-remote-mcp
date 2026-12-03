@@ -1,0 +1,34 @@
+"""`agent-bridge setup` and `uninstall` as every platform runs them: install agent-bridge as a
+service of the user who runs it, from the installed package, and enroll it with the gateway.
+
+Safe to re-run, e.g. after an upgrade: it asks only for what's missing and keeps the token and
+the enrollment. A host set up from a checkout is taken over the same way: its settings, token
+and enrollment stay, and the service runs the package from then on. What a platform's service
+is (a launch agent, a systemd unit) is its `Service`.
+"""
+
+from agent_bridge.cli import FAILED, OK
+from agent_bridge.install.common import PREFIX
+from agent_bridge.install.flow.model import Installed, Options, Plan, Service, System
+from agent_bridge.install.flow.posix import PosixSystem, output, stable_command
+from agent_bridge.install.flow.questions import DEFAULT_PORT, canonical
+from agent_bridge.install.flow.run import remove_with_temporary, setup, uninstall
+
+__all__ = [
+    "DEFAULT_PORT",
+    "FAILED",
+    "OK",
+    "PREFIX",
+    "Installed",
+    "Options",
+    "Plan",
+    "PosixSystem",
+    "Service",
+    "System",
+    "canonical",
+    "output",
+    "remove_with_temporary",
+    "setup",
+    "stable_command",
+    "uninstall",
+]

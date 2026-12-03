@@ -1,0 +1,227 @@
+"""setup and uninstall: the steps in order, and what they say at the end."""
+
+import contextlib
+import sys
+from pathlib import Path
+
+from agent_bridge.cli import FAILED, NAME_TAKEN, OK, SAVE_FAILED
+from agent_bridge.install.common import (
+    PREFIX,
+    Read,
+    Refused,
+)
+from agent_bridge.install.flow.configs import (
+    _context_relay,
+    _give_herdr_its_resume_back,
+    _herdr_resume,
+    _remove_context_relay,
+)
+from agent_bridge.install.flow.enrollment import (
+    _enroll,
+    _enrollment,
+    _put_token_back,
+    _start,
+    _write_env,
+)
+from agent_bridge.install.flow.model import Enrolled, Options, Plan, Service, System
+from agent_bridge.install.flow.questions import _decide, _enrolled, _installed
+from agent_bridge.install.herdr_config import (
+    hook_config_dirs,
+)
+from agent_bridge.state import StateError, load
+
+
+def setup(options: Options, system: System, service: Service, read: Read) -> int:
+    plan: Plan | None = None
+    try:
+        plan = _decide(options, system, service, read)
+        _rename(plan, system)
+        plan.enrollment = _enrollment(options, plan, read)
+        enrolled = Enrolled()
+        try:
+            service.prepare()
+            _write_env(plan, service)
+            service.install(plan)
+            _herdr_resume(plan, system)
+            _context_relay(plan.values, system)
+            _start(system, service, plan.gone or plan.new_token)
+            _drop_saved_agents(plan, service)
+            _enroll(plan, enrolled, system, service, read)
+        except (Refused, KeyboardInterrupt):
+            # However setup stops, a new token the gateway didn't confirm doesn't stay.
+            if _put_token_back(plan, enrolled, system, service):
+                print(
+                    "note: the gateway didn't confirm the new token, so the installed one is back.",
+                    file=sys.stderr,
+                )
+            service.abandon()
+            raise
+        if _put_token_back(plan, enrolled, system, service):
+            raise Refused(
+                "the gateway didn't confirm the new token, so the installed one is back; run again with "
+                "--rotate-token and a new enrollment string"
+            )
+    except Refused as error:
+        print(f"error: {error}", file=sys.stderr)
+        if plan is not None and plan.renamed:
+            print(
+                f"note: the gateway has this host as {plan.renamed} now; the next run takes that name.",
+                file=sys.stderr,
+            )
+        return FAILED
+    if enrolled.name_taken:
+        print(
+            f"error: the gateway has another host named {enrolled.name_taken}; run again with another --name",
+            file=sys.stderr,
+        )
+        return FAILED
+    _summary(plan, enrolled, system, service)
+    return OK
+
+
+def uninstall(system: System, service: Service) -> int:
+    """Leaves the gateway, then removes the service, its settings, its state and its log."""
+    if system.is_root():
+        print("error: run as your own user, not with sudo", file=sys.stderr)
+        return FAILED
+    # First, while the token is still in the env file. It prints the gateway's command when
+    # the gateway can't be reached.
+    print("\n==> Leaving the gateway")
+    try:
+        state = load(service.state_file)
+    except StateError:
+        state = None
+    name = state.gateway.name if state is not None and state.gateway is not None else ""
+    by_hand = f"if this host was enrolled, remove it on the gateway host with: sudo mcp-gateway bridges remove {name or '<name>'}"
+    try:
+        if system.bridge("unenroll")[0] != OK:
+            print(
+                f"warning: agent-bridge unenroll failed (above); {by_hand}",
+                file=sys.stderr,
+            )
+    except Refused as error:
+        print(f"warning: {error}; {by_hand}", file=sys.stderr)
+    # unenroll can't remove a host the gateway added by hand: it has no record of it here.
+    if not name:
+        print(
+            "If the gateway has this host anyway (added with bridges add), remove it there: "
+            "sudo mcp-gateway bridges remove <name> (see sudo mcp-gateway bridges list)"
+        )
+    # Read before the env file goes: it names the agents' configs.
+    try:
+        relay_configs = hook_config_dirs(_installed(service).values)
+    except Refused as error:
+        print(
+            f"warning: {error}; agent-bridge's status line relay stays in the agents' Claude configs",
+            file=sys.stderr,
+        )
+        relay_configs = []
+    try:
+        service.remove()
+    except Refused as error:
+        print(f"error: {error}", file=sys.stderr)
+        return FAILED
+    _remove_context_relay(relay_configs)
+    # herdr brings its agents back itself again.
+    _give_herdr_its_resume_back()
+    for path in (
+        service.env_file,
+        service.state_file,
+        service.state_file.with_name("agents.json"),
+    ):
+        # With what an interrupted write left beside it, which for the env file holds the token.
+        remove_with_temporary(path)
+    for folder in service.folders():
+        if folder.is_dir():
+            try:
+                folder.rmdir()
+            except OSError:
+                print(f"Left {folder}: it holds other files.")
+    print(
+        "\nDone. agent-bridge is removed. Folder-trust entries it added to the agents' Claude config\n"
+        "stay; they're ordinary trust entries."
+    )
+    return OK
+
+
+def remove_with_temporary(path: Path) -> None:
+    """Removes `path`, the temporary file write_file leaves beside it when interrupted, and a
+    lock left beside it (saved_agents.locked)."""
+    for file in (
+        path,
+        path.with_name(f"{path.name}.tmp"),
+        path.with_name(f"{path.name}.lock"),
+    ):
+        with contextlib.suppress(OSError):
+            file.unlink(missing_ok=True)
+
+
+def _rename(plan: Plan, system: System) -> None:
+    """Renames the host on the gateway when it can take it that way; when it can't (too old,
+    or no answer), an enrollment string is asked for, as enrolling again renames it too."""
+    if not plan.rename:
+        return
+    print(f"\n==> Renaming this host to {plan.name} on the gateway")
+    code, _ = system.bridge("rename", plan.name)
+    if code == NAME_TAKEN:
+        raise Refused(
+            f"the gateway has another host named {plan.name}; nothing was changed, run again with "
+            "another --name"
+        )
+    if code in (OK, SAVE_FAILED):
+        plan.renamed = plan.name
+    if code == SAVE_FAILED:
+        plan.unsaved_name = plan.name
+
+
+def _drop_saved_agents(plan: Plan, service: Service) -> None:
+    """With restore off, agents.json goes: kept, it would bring back agents long gone once
+    restore is on again. Once the service has restarted, so the old one can't write it again."""
+    if plan.values[f"{PREFIX}RESTORE_AGENTS"] != "true":
+        remove_with_temporary(service.state_file.with_name("agents.json"))
+
+
+def _summary(plan: Plan, enrolled: Enrolled, system: System, service: Service) -> None:
+    host, port = plan.values[f"{PREFIX}HOST"], plan.values[f"{PREFIX}PORT"]
+    url_host = f"[{host}]" if ":" in host else host
+    print()
+    for line in service.done(f"http://{url_host}:{port}"):
+        print(line)
+    if plan.login_hint:
+        print(f"\n{plan.login_hint}")
+    try:
+        gateway = _enrolled(service)
+    except Refused:
+        gateway = None
+    name = (plan.unsaved_name or gateway.name) if gateway is not None else ""
+    later = f"  {system.command()} enroll '<what it printed>'"
+    if enrolled.gateway_took:
+        print(
+            "\nThe gateway enrolled it, but its state file couldn't be written (see above). Fix that, then "
+            f"enroll again with a new string from sudo mcp-gateway enroll:\n{later}"
+        )
+    elif gateway is None:
+        print(
+            f"\nIt is not enrolled with a gateway yet. Run sudo mcp-gateway enroll on the gateway host, then "
+            f"here:\n{later}"
+        )
+    elif not enrolled.now and plan.new_token:
+        print(
+            f"\nThe gateway has it as {name}, but with an older token, so it can't reach it. Run sudo "
+            f"mcp-gateway enroll on the gateway host, then here:\n{later}"
+        )
+    elif not enrolled.now and plan.gone:
+        print(
+            f"\nThe gateway at {gateway.url} didn't confirm it has it as {name} (see the warning above). Run "
+            f"sudo mcp-gateway enroll on the gateway host, then here:\n{later}"
+        )
+    else:
+        print(
+            f"\nIt is enrolled with the gateway at {gateway.url} as {name}: Claude reaches its agents as "
+            f"{name}/…"
+        )
+        if plan.renaming and not enrolled.now:
+            print(
+                f"The gateway still has it as {name}, not {plan.name}: run again with --name {plan.name} and an "
+                "enrollment string to rename it."
+            )
