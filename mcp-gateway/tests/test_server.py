@@ -925,7 +925,7 @@ def test_asking_the_host_about_itself_counts_against_the_start(
 ) -> None:
     # Both calls must end before claude.ai gives up, so a slow /info shortens the start.
     clock = [100.0]
-    monkeypatch.setattr("mcp_gateway.tools.monotonic", lambda: clock[0])
+    monkeypatch.setattr("mcp_gateway.tools.lifecycle.monotonic", lambda: clock[0])
 
     def slow_info(request: httpx.Request) -> httpx.Response:
         clock[0] += 4
