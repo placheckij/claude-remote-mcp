@@ -1,0 +1,5 @@
+# Commits blame skips: GitHub reads this file; locally, run
+# `git config blame.ignoreRevsFile .git-blame-ignore-revs` once.
+
+# Format everything with ruff format
+8e6eb0c2ca03e1a2652a1c41f36f7bb5a11d62c4

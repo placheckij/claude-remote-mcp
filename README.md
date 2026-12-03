@@ -126,6 +126,8 @@ uv run --frozen --package claude-remote-mcp-agent-bridge pytest agent-bridge
 uv run --frozen --package claude-remote-mcp-gateway pytest mcp-gateway
 uv run --frozen --exact pytest   # both packages plus tests/ (enrollment end to end)
 uv run --frozen ruff check       # lint; `--fix` sorts imports
+uv run --frozen ruff format      # format
+git config blame.ignoreRevsFile .git-blame-ignore-revs   # once: blame skips the reformat
 ```
 
 ### Releasing
