@@ -17,9 +17,7 @@ import pytest
 from agent_bridge import cli, gateway
 from agent_bridge.config import Settings
 from agent_bridge.herdr import Herdr, HerdrError
-from agent_bridge.saved_agents import SavedAgent, SavedAgents, agents_file
-from agent_bridge.saved_agents import load as load_agents
-from agent_bridge.saved_agents import save as save_agents
+from agent_bridge.saved_agents import SavedAgent, SavedAgents, agents_file, load as load_agents, save as save_agents
 from agent_bridge.state import Gateway, State, load, save
 
 TOKEN = "t" * 32

@@ -5,10 +5,9 @@ can, its conversation. A restored agent is never sent a prompt.
 
 import asyncio
 import logging
-from pathlib import PureWindowsPath
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import psutil
 

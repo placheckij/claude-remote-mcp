@@ -42,8 +42,7 @@ from agent_bridge.gateway import (
 from agent_bridge.herdr import Herdr, HerdrError, spawn_server
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION
 from agent_bridge.install.herdr_config import default_claude_config, has_claude_hook
-from agent_bridge.saved_agents import agents_file, load as load_agents, locked, merge
-from agent_bridge.saved_agents import save as save_agents, snapshot
+from agent_bridge.saved_agents import agents_file, load as load_agents, locked, merge, save as save_agents, snapshot
 from agent_bridge.state import Gateway, State, StateError, env_file, load, load_or_create, rename, save, state_file
 
 OK, FAILED, INVALID, NAME_TAKEN, UNREACHABLE, SAVE_FAILED, OUTDATED = 0, 1, 2, 3, 4, 5, 6

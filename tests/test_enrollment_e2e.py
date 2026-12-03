@@ -15,8 +15,7 @@ import httpx
 import pytest
 import uvicorn
 
-from agent_bridge import cli as bridge_cli
-from agent_bridge import gateway as bridge_gateway
+from agent_bridge import cli as bridge_cli, gateway as bridge_gateway
 from agent_bridge.app import create_app as bridge_app
 from agent_bridge.config import Settings as BridgeSettings
 from agent_bridge.herdr import Herdr

@@ -247,11 +247,11 @@ def build_server(
             # Answered without saying (a bridge before /info): left out, and named.
             unsure = [
                 f"{one.name} can't say which system it runs: update its agent-bridge."
-                for one, answer in zip(asked, answers)
+                for one, answer in zip(asked, answers, strict=True)
                 if _platform(one) is None and not isinstance(answer, BaseException)
             ]
             kept = [
-                (one, answer) for one, answer in zip(asked, answers)
+                (one, answer) for one, answer in zip(asked, answers, strict=True)
                 if _platform(one) == PLATFORMS[platform]
                 or (_platform(one) is None and isinstance(answer, BaseException))
             ]
@@ -389,10 +389,10 @@ def build_server(
             return [agent["id"] for agent in agents if wanted.matches(agent, root)]
 
         answers = await gather_hosts(asked, recipients_on, LIST_TIMEOUT_S)
-        unreached = [one.name for one, answer in zip(asked, answers) if isinstance(answer, BaseException)]
+        unreached = [one.name for one, answer in zip(asked, answers, strict=True) if isinstance(answer, BaseException)]
         matched = [
             (one, bare)
-            for one, answer in zip(asked, answers) if not isinstance(answer, BaseException)
+            for one, answer in zip(asked, answers, strict=True) if not isinstance(answer, BaseException)
             for bare in answer
         ]
         targets = [(one, bare) for one, bare in matched if hosts.show(one, bare) != shown_sender]
@@ -412,7 +412,7 @@ def build_server(
             return_exceptions=True,
         )
         missed, unconfirmed = [], []
-        for (one, bare), result in zip(targets, results):
+        for (one, bare), result in zip(targets, results, strict=True):
             if isinstance(result, BridgeTimeout):
                 # The bridge may still type it: said apart, so it isn't sent twice.
                 unconfirmed.append(hosts.show(one, bare))
@@ -596,8 +596,8 @@ def build_server(
             return await host.bridge.find_project(project) is not None
 
         answers = await gather_hosts(everywhere, has, INFO_TIMEOUT_S)
-        matches = [host for host, answer in zip(everywhere, answers) if answer is True]
-        unasked = [host.name for host, answer in zip(everywhere, answers) if isinstance(answer, BaseException)]
+        matches = [host for host, answer in zip(everywhere, answers, strict=True) if answer is True]
+        unasked = [host.name for host, answer in zip(everywhere, answers, strict=True) if isinstance(answer, BaseException)]
         if len(matches) == 1:
             return matches[0], unasked
         if matches:
@@ -718,7 +718,7 @@ def _by_host(everywhere: list[Host], answers: list, wanted: _Wanted) -> str:
     agents = sum(len(answer.lines) for answer in answers if isinstance(answer, _Listed))
     lines = [f"{count(agents, 'agent')}{wanted} on {count(len(everywhere), 'host')}."]
     empty, failed = [], []
-    for host, answer in zip(everywhere, answers):
+    for host, answer in zip(everywhere, answers, strict=True):
         if isinstance(answer, _Outdated):
             failed.append(str(answer))
         elif isinstance(answer, BaseException):

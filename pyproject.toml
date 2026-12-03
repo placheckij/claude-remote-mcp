@@ -15,6 +15,7 @@ dev = [
     "markdown-it-py>=4.3.0",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
+    "ruff==0.17.6",
 ]
 
 # Root runs only: each member keeps its own config for `pytest <member>`. Both members have
@@ -24,6 +25,18 @@ testpaths = ["agent-bridge/tests", "mcp-gateway/tests", "tests"]
 addopts = ["--import-mode=importlib"]
 # Importlib mode puts no tests folder on sys.path, but the agent-bridge tests import its fakes.py.
 pythonpath = ["agent-bridge/tests"]
+
+# One config for the whole repo; CI runs `ruff check` from the root.
+[tool.ruff]
+line-length = 120
+# First-party for import sorting; agent-bridge/tests holds the fakes its tests import.
+src = ["agent-bridge/src", "mcp-gateway/src", "agent-bridge/tests"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
 
 [tool.uv]
 package = false
