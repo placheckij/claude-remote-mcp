@@ -29,7 +29,11 @@ class BridgeError(Exception):
     if it answered, the HTTP status."""
 
     def __init__(
-        self, message: str, status: int | None = None, code: str | None = None, approval: dict | None = None
+        self,
+        message: str,
+        status: int | None = None,
+        code: str | None = None,
+        approval: dict | None = None,
     ):
         super().__init__(message)
         self.status = status
@@ -57,12 +61,16 @@ class AgentBridge:
             )
         )
 
-    async def _request(self, method: str, path: str, *, timeout: float | None = None, **kwargs) -> Any:
+    async def _request(
+        self, method: str, path: str, *, timeout: float | None = None, **kwargs
+    ) -> Any:
         try:
             response = await self.client.request(
                 method,
                 path,
-                timeout=httpx.Timeout(timeout or DEFAULT_TIMEOUT_S, connect=CONNECT_TIMEOUT_S),
+                timeout=httpx.Timeout(
+                    timeout or DEFAULT_TIMEOUT_S, connect=CONNECT_TIMEOUT_S
+                ),
                 **kwargs,
             )
         except httpx.ReadTimeout as error:
@@ -72,13 +80,22 @@ class AgentBridge:
                 f"The agent host is not reachable ({type(error).__name__}). It may be asleep or offline."
             ) from error
         except httpx.TransportError as error:
-            raise BridgeError(f"The agent host is not reachable ({type(error).__name__}).") from error
+            raise BridgeError(
+                f"The agent host is not reachable ({type(error).__name__})."
+            ) from error
         if response.is_success:
             try:
                 return response.json() if response.content else None
             except ValueError:
-                raise BridgeError("The agent host answered with something other than JSON.") from None
-        raise BridgeError(_message(response), response.status_code, _code(response), _approval(response))
+                raise BridgeError(
+                    "The agent host answered with something other than JSON."
+                ) from None
+        raise BridgeError(
+            _message(response),
+            response.status_code,
+            _code(response),
+            _approval(response),
+        )
 
     async def info(self) -> dict | None:
         """What the agent host says about itself; None from an agent-bridge before /info."""
@@ -93,10 +110,14 @@ class AgentBridge:
             raise BridgeError("The agent host answered /info without an API version.")
         return info
 
-    async def find_project(self, name: str, timeout: float = INFO_TIMEOUT_S) -> str | None:
+    async def find_project(
+        self, name: str, timeout: float = INFO_TIMEOUT_S
+    ) -> str | None:
         """The folder a project name resolves to on this host, or None if it has none."""
         try:
-            found = await self._request("GET", f"/projects/{quote(name, safe='')}", timeout=timeout)
+            found = await self._request(
+                "GET", f"/projects/{quote(name, safe='')}", timeout=timeout
+            )
         except BridgeError as error:
             if error.status == 404:
                 return None
@@ -112,7 +133,9 @@ class AgentBridge:
         return await self._request("GET", f"/agents/{agent_id}")
 
     async def read_output(self, agent_id: str, lines: int) -> dict:
-        return await self._request("GET", f"/agents/{agent_id}/output", params={"lines": lines})
+        return await self._request(
+            "GET", f"/agents/{agent_id}/output", params={"lines": lines}
+        )
 
     async def prompt(
         self,
@@ -132,14 +155,23 @@ class AgentBridge:
         if message_type is not None:
             body["message_type"] = message_type
         return await self._request(
-            "POST", f"/agents/{agent_id}/prompt", json=body, timeout=timeout_s + WAIT_MARGIN_S
+            "POST",
+            f"/agents/{agent_id}/prompt",
+            json=body,
+            timeout=timeout_s + WAIT_MARGIN_S,
         )
 
-    async def wait(self, agent_id: str, timeout_s: int, lines: int, expect_change: bool = False) -> dict:
+    async def wait(
+        self, agent_id: str, timeout_s: int, lines: int, expect_change: bool = False
+    ) -> dict:
         return await self._request(
             "POST",
             f"/agents/{agent_id}/wait",
-            json={"timeout_s": timeout_s, "lines": lines, "expect_change": expect_change},
+            json={
+                "timeout_s": timeout_s,
+                "lines": lines,
+                "expect_change": expect_change,
+            },
             timeout=timeout_s + WAIT_MARGIN_S,
         )
 
@@ -181,7 +213,11 @@ def _code(response: httpx.Response) -> str | None:
         error = response.json().get("error")
     except (ValueError, AttributeError):
         return None
-    return error.get("code") if isinstance(error, dict) and isinstance(error.get("code"), str) else None
+    return (
+        error.get("code")
+        if isinstance(error, dict) and isinstance(error.get("code"), str)
+        else None
+    )
 
 
 def _approval(response: httpx.Response) -> dict | None:
@@ -203,6 +239,10 @@ def _message(response: httpx.Response) -> str:
     detail = body.get("detail")
     if isinstance(detail, str):
         return detail
-    if isinstance(detail, list) and detail and all(isinstance(error, dict) for error in detail):
+    if (
+        isinstance(detail, list)
+        and detail
+        and all(isinstance(error, dict) for error in detail)
+    ):
         return f"agent-bridge refused the request: {invalid(detail)}"
     return f"agent-bridge rejected the request (HTTP {response.status_code}): {detail}"

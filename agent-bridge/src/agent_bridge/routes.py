@@ -43,7 +43,9 @@ async def info(agents: Agents) -> HostInfo:
 async def find_project(name: str, agents: Agents) -> ProjectFolder:
     folder = agents.find_project(name)
     if folder is None:
-        raise BridgeError(404, "project_not_found", f"There is no project named {name!r}.")
+        raise BridgeError(
+            404, "project_not_found", f"There is no project named {name!r}."
+        )
     return ProjectFolder(cwd=str(folder))
 
 
@@ -68,9 +70,16 @@ async def read_output(
 
 
 @router.post("/agents/{agent_id}/prompt")
-async def prompt(agent_id: AgentId, body: PromptRequest, agents: Agents) -> PromptResult:
+async def prompt(
+    agent_id: AgentId, body: PromptRequest, agents: Agents
+) -> PromptResult:
     return await agents.prompt(
-        agent_id, body.text, body.timeout_s, body.lines, sender=body.sender, message_type=body.message_type
+        agent_id,
+        body.text,
+        body.timeout_s,
+        body.lines,
+        sender=body.sender,
+        message_type=body.message_type,
     )
 
 
@@ -87,12 +96,18 @@ async def send_keys(agent_id: AgentId, body: KeysRequest, agents: Agents) -> Non
 @router.post("/agents", status_code=201)
 async def start_agent(body: StartRequest, agents: Agents) -> StartedAgent:
     return await agents.start_agent(
-        body.name, body.account, project=body.project, cwd=body.cwd, remote_control=body.remote_control
+        body.name,
+        body.account,
+        project=body.project,
+        cwd=body.cwd,
+        remote_control=body.remote_control,
     )
 
 
 @router.patch("/agents/{agent_id}")
-async def rename_agent(agent_id: AgentId, body: RenameRequest, agents: Agents) -> AgentSummary:
+async def rename_agent(
+    agent_id: AgentId, body: RenameRequest, agents: Agents
+) -> AgentSummary:
     return await agents.rename_agent(agent_id, body.name)
 
 

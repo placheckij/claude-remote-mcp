@@ -87,7 +87,9 @@ class Hosts:
                 return host
         if not self.registry.bridges:
             raise ToolError(NO_HOSTS)
-        raise ToolError(f"No host named {name}; hosts: {', '.join(self.registry.names())}.")
+        raise ToolError(
+            f"No host named {name}; hosts: {', '.join(self.registry.names())}."
+        )
 
     async def route(self, agent_id: str) -> tuple[Host, str]:
         """The host an agent id names and the id the bridge knows it by. A bare id is
@@ -128,7 +130,11 @@ class Hosts:
         """Asks every host about itself at once and records the answers, as the gateway
         starts and `bridges list` does: their versions are current after an upgrade."""
         hosts = self.all()
-        return list(zip(hosts, await gather_hosts(hosts, self.info, INFO_TIMEOUT_S), strict=True))
+        return list(
+            zip(
+                hosts, await gather_hosts(hosts, self.info, INFO_TIMEOUT_S), strict=True
+            )
+        )
 
     async def usable(self, host: Host) -> None:
         """Refuses a host whose bridge version the gateway doesn't call. The bridge may
@@ -156,7 +162,14 @@ class Hosts:
         return host
 
     def _record(self, bridge_id: str) -> Bridge | None:
-        return next((record for record in self.registry.bridges if record.bridge_id == bridge_id), None)
+        return next(
+            (
+                record
+                for record in self.registry.bridges
+                if record.bridge_id == bridge_id
+            ),
+            None,
+        )
 
     def _sync(self) -> None:
         """A client for every record, once the registry took anything from the file; a new
@@ -171,7 +184,9 @@ class Hosts:
                 self._removed.append(self._hosts.pop(bridge_id).bridge)
         for bridge_id, record in wanted.items():
             if bridge_id not in self._hosts:
-                self._hosts[bridge_id] = Host(record, self.connect(record.url, record.token))
+                self._hosts[bridge_id] = Host(
+                    record, self.connect(record.url, record.token)
+                )
         if self.on_change:
             self.on_change(self.registry.names())
 
@@ -186,11 +201,14 @@ class Hosts:
                 log.error(
                     "The agent host at %s refused the import (%s); fix MCP_GATEWAY_BRIDGE_URL or "
                     "MCP_GATEWAY_BRIDGE_TOKEN and restart, or add it with `mcp-gateway bridges add`.",
-                    url, error,
+                    url,
+                    error,
                 )
                 return
             # Imported anyway: the host may only be asleep, and nothing would work without it.
-            log.warning("The agent host at %s didn't answer at the import (%s).", url, error)
+            log.warning(
+                "The agent host at %s didn't answer at the import (%s).", url, error
+            )
             info = None
         finally:
             await bridge.aclose()
@@ -200,12 +218,18 @@ class Hosts:
         try:
             self.registry.add(name, url, token, info)
         except (OSError, RegistryError) as error:
-            log.error("Couldn't import MCP_GATEWAY_BRIDGE_URL into %s (%s).", self.registry.path, error)
+            log.error(
+                "Couldn't import MCP_GATEWAY_BRIDGE_URL into %s (%s).",
+                self.registry.path,
+                error,
+            )
             return
         log.warning(
             "Imported the agent host at %s as %s into %s; MCP_GATEWAY_BRIDGE_URL and "
             "MCP_GATEWAY_BRIDGE_TOKEN are no longer needed.",
-            url, name, self.registry.path,
+            url,
+            name,
+            self.registry.path,
         )
 
 
@@ -219,7 +243,9 @@ def version_problem(name: str, api_version: int | None) -> str | None:
     return f"{name} needs an update: its agent-bridge is newer than this gateway, so update the gateway."
 
 
-async def gather_hosts(hosts: list[Host], ask: Callable[[Host], Awaitable], timeout: float | None) -> list:
+async def gather_hosts(
+    hosts: list[Host], ask: Callable[[Host], Awaitable], timeout: float | None
+) -> list:
     """`ask` for every host at once, each within `timeout` (None: the requests' own
     timeouts); a BridgeError in place of an answer that failed or came too late."""
 

@@ -27,8 +27,19 @@ from agent_bridge.install.flow import (
     stable_command,
 )
 
-__all__ = ["HERDR_LABEL", "LABEL", "MacService", "MacSystem", "Options", "herdr_launch_agent", "launch_agent", "setup",
-           "stable_command", "system", "uninstall"]
+__all__ = [
+    "HERDR_LABEL",
+    "LABEL",
+    "MacService",
+    "MacSystem",
+    "Options",
+    "herdr_launch_agent",
+    "launch_agent",
+    "setup",
+    "stable_command",
+    "system",
+    "uninstall",
+]
 
 LABEL = "dev.claude-remote.agent-bridge"
 # Starts herdr's server at login; never stops it.
@@ -60,10 +71,12 @@ def setup(options: Options, system: System, read: Read) -> int:
     # One install, so the launch agent can't run one while you upgrade the other.
     installs = system.installs()
     if len(installs) > 1:
-        print(f"error: agent-bridge is installed with both {' and '.join(installs)}; keep one. Remove the other "
-              f"with {', or '.join(UNINSTALLS[install] for install in installs)}, then run agent-bridge setup "
-              "again: it keeps the settings, the token and the enrollment",
-              file=sys.stderr)
+        print(
+            f"error: agent-bridge is installed with both {' and '.join(installs)}; keep one. Remove the other "
+            f"with {', or '.join(UNINSTALLS[install] for install in installs)}, then run agent-bridge setup "
+            "again: it keeps the settings, the token and the enrollment",
+            file=sys.stderr,
+        )
         return flow.FAILED
     return flow.setup(options, system, MacService(system), read)
 
@@ -93,7 +106,14 @@ def herdr_launch_agent(command: str, herdr: str, log: Path) -> dict:
     no process group of the job's, so neither the job's exit nor a bootout ends it."""
     return {
         "Label": HERDR_LABEL,
-        "ProgramArguments": [command, "start-herdr", "--herdr-bin", herdr, "--log-file", str(log)],
+        "ProgramArguments": [
+            command,
+            "start-herdr",
+            "--herdr-bin",
+            herdr,
+            "--log-file",
+            str(log),
+        ],
         "RunAtLoad": True,
     }
 
@@ -170,19 +190,28 @@ class MacService:
                 plist = plistlib.load(file)
         except Exception:  # noqa: BLE001 - a plist that can't be read has no settings
             plist = {}
-        environment = plist.get("EnvironmentVariables") if isinstance(plist, dict) else None
+        environment = (
+            plist.get("EnvironmentVariables") if isinstance(plist, dict) else None
+        )
         if not isinstance(environment, dict) or not environment.get(f"{PREFIX}TOKEN"):
             return None
         values = {key: str(value) for key, value in environment.items()}
         arguments = plist.get("ProgramArguments", [])
         # It ran uvicorn with --host HOST --port PORT, and had the rest in its environment.
         if len(arguments) > 6:
-            values[f"{PREFIX}HOST"], values[f"{PREFIX}PORT"] = str(arguments[4]), str(arguments[6])
+            values[f"{PREFIX}HOST"], values[f"{PREFIX}PORT"] = (
+                str(arguments[4]),
+                str(arguments[6]),
+            )
         print(f"\n==> Moving the settings from {self.plist} to {self.env_file}")
         return Installed("plist", values)
 
     def install(self, plan: Plan) -> None:
-        write_file(self.plist, plistlib.dumps(launch_agent(self.system.command(), self.log)), 0o644)
+        write_file(
+            self.plist,
+            plistlib.dumps(launch_agent(self.system.command(), self.log)),
+            0o644,
+        )
         # launchd opens the log but doesn't make its folder.
         try:
             self.log.parent.mkdir(parents=True, exist_ok=True)
@@ -197,24 +226,45 @@ class MacService:
     def _herdr_agent(self) -> None:
         """Loads the launch agent that starts herdr's server at login. Loading it runs it once,
         which starts the server unless one runs; a running one is never restarted."""
-        print(f"\n==> Starting {HERDR_LABEL}, which starts herdr's server at every login")
+        print(
+            f"\n==> Starting {HERDR_LABEL}, which starts herdr's server at every login"
+        )
         running = self.system.herdr_running(self.herdr)
-        write_file(self.herdr_plist, plistlib.dumps(herdr_launch_agent(self.system.command(), self.herdr,
-                                                                       self.herdr_log)), 0o644)
+        write_file(
+            self.herdr_plist,
+            plistlib.dumps(
+                herdr_launch_agent(self.system.command(), self.herdr, self.herdr_log)
+            ),
+            0o644,
+        )
         with contextlib.suppress(OSError):
             self.no_herdr_agent.unlink(missing_ok=True)
         service = f"{self.system.domain()}/{HERDR_LABEL}"
         # Ends only start-herdr, if it still runs: the server it started has its own session.
         self.system.launchctl("bootout", service)
         for attempt in range(BOOTSTRAPS):
-            if self.system.launchctl("bootstrap", self.system.domain(), str(self.herdr_plist)) == 0:
+            if (
+                self.system.launchctl(
+                    "bootstrap", self.system.domain(), str(self.herdr_plist)
+                )
+                == 0
+            ):
                 self.herdr_loaded = True
                 break
             if attempt == BOOTSTRAPS - 1:
-                print(f"warning: launchctl bootstrap failed, so herdr's server won't start at login; see: "
-                      f"launchctl print {service}", file=sys.stderr)
-                self.notes.append(f"{HERDR_LABEL} isn't loaded (see above), so herdr's server won't start at login"
-                                  + ("." if running else ", and agents can't start until you open herdr."))
+                print(
+                    f"warning: launchctl bootstrap failed, so herdr's server won't start at login; see: "
+                    f"launchctl print {service}",
+                    file=sys.stderr,
+                )
+                self.notes.append(
+                    f"{HERDR_LABEL} isn't loaded (see above), so herdr's server won't start at login"
+                    + (
+                        "."
+                        if running
+                        else ", and agents can't start until you open herdr."
+                    )
+                )
                 return
             self.system.sleep(1)
         if running:
@@ -226,8 +276,13 @@ class MacService:
             if self.system.herdr_running(self.herdr):
                 print("ok")
                 return
-        print(f"warning: herdr's server didn't start; see {self.herdr_log}", file=sys.stderr)
-        self.notes.append("herdr's server didn't start (see above), so agents can't start until you open herdr.")
+        print(
+            f"warning: herdr's server didn't start; see {self.herdr_log}",
+            file=sys.stderr,
+        )
+        self.notes.append(
+            "herdr's server didn't start (see above), so agents can't start until you open herdr."
+        )
 
     def _no_herdr_agent(self) -> None:
         """Removes the herdr launch agent, and remembers that, so the next setup doesn't add it
@@ -239,7 +294,11 @@ class MacService:
 
     def _remove_herdr_agent(self) -> None:
         self.system.launchctl("bootout", f"{self.system.domain()}/{HERDR_LABEL}")
-        for path in (self.herdr_plist, self.herdr_log, self.herdr_log.with_name(f"{self.herdr_log.name}.1")):
+        for path in (
+            self.herdr_plist,
+            self.herdr_log,
+            self.herdr_log.with_name(f"{self.herdr_log.name}.1"),
+        ):
             flow.remove_with_temporary(path)
 
     def start(self) -> None:
@@ -250,21 +309,37 @@ class MacService:
         if self.system.disabled():
             self.system.launchctl("enable", service)
         for attempt in range(BOOTSTRAPS):
-            if self.system.launchctl("bootstrap", self.system.domain(), str(self.plist)) == 0:
+            if (
+                self.system.launchctl(
+                    "bootstrap", self.system.domain(), str(self.plist)
+                )
+                == 0
+            ):
                 break
             if attempt == BOOTSTRAPS - 1:
-                raise Refused(f"launchctl bootstrap failed; see: launchctl print {service}")
+                raise Refused(
+                    f"launchctl bootstrap failed; see: launchctl print {service}"
+                )
             self.system.sleep(1)
 
     def done(self, url: str) -> list[str]:
         # A herdr launch agent that didn't load has a note of its own.
-        herdr = ([f"herdr's server starts at every login too ({HERDR_LABEL})."] if self.herdr_loaded else
-                 [] if self.herdr_service else ["Open herdr after each login: its server must run for agents to start."])
-        return [f"Done. agent-bridge listens on {url} and starts at every login.",
-                *herdr,
-                f"If a check failed: tail {self.log} (herdr failing means its server isn't running).",
-                "If the macOS firewall asks, allow incoming connections for Python.",
-                *self.notes]
+        herdr = (
+            [f"herdr's server starts at every login too ({HERDR_LABEL})."]
+            if self.herdr_loaded
+            else []
+            if self.herdr_service
+            else [
+                "Open herdr after each login: its server must run for agents to start."
+            ]
+        )
+        return [
+            f"Done. agent-bridge listens on {url} and starts at every login.",
+            *herdr,
+            f"If a check failed: tail {self.log} (herdr failing means its server isn't running).",
+            "If the macOS firewall asks, allow incoming connections for Python.",
+            *self.notes,
+        ]
 
     def remove(self) -> None:
         print(f"\n==> Removing {LABEL}")
@@ -274,8 +349,10 @@ class MacService:
         if self.herdr_plist.exists():
             print(f"\n==> Removing {HERDR_LABEL}")
             self._remove_herdr_agent()
-            print("herdr's server, if it runs, keeps running with its agents until you stop it (herdr server stop) "
-                  "or log out.")
+            print(
+                "herdr's server, if it runs, keeps running with its agents until you stop it (herdr server stop) "
+                "or log out."
+            )
         flow.remove_with_temporary(self.no_herdr_agent)
 
     def folders(self) -> Iterable[Path]:
@@ -285,15 +362,23 @@ class MacService:
 class MacSystem(PosixSystem):
     herdr_places = ("/opt/homebrew/bin/herdr", "/usr/local/bin/herdr")
     # The formula's opt links, on Apple silicon and on Intel.
-    homebrew_commands = ("/opt/homebrew/opt/agent-bridge/bin/agent-bridge",
-                         "/usr/local/opt/agent-bridge/bin/agent-bridge")
+    homebrew_commands = (
+        "/opt/homebrew/opt/agent-bridge/bin/agent-bridge",
+        "/usr/local/opt/agent-bridge/bin/agent-bridge",
+    )
 
     def installs(self) -> list[str]:
-        found = ["Homebrew"] if any(os.path.exists(command) for command in self.homebrew_commands) else []
+        found = (
+            ["Homebrew"]
+            if any(os.path.exists(command) for command in self.homebrew_commands)
+            else []
+        )
         # uv tool's link, or pipx's: pipx keeps its virtualenvs in a pipx folder.
         link = self.home / ".local" / "bin" / "agent-bridge"
         if os.path.exists(link):
-            found.append("pipx" if "pipx" in Path(os.path.realpath(link)).parts else "uv")
+            found.append(
+                "pipx" if "pipx" in Path(os.path.realpath(link)).parts else "uv"
+            )
         return found
 
     def domain(self) -> str:
@@ -301,7 +386,9 @@ class MacSystem(PosixSystem):
 
     def lan_address(self) -> str | None:
         # The address of the interface the default route goes through.
-        interface = re.search(r"interface:\s*(\S+)", _output("route", "-n", "get", "default"))
+        interface = re.search(
+            r"interface:\s*(\S+)", _output("route", "-n", "get", "default")
+        )
         if interface is None:
             return None
         return _output("ipconfig", "getifaddr", interface.group(1)).strip() or None
@@ -311,8 +398,10 @@ class MacSystem(PosixSystem):
             return True
         for line in _output("ifconfig").splitlines():
             words = line.split()
-            if len(words) > 1 and words[0] in ("inet", "inet6") and (
-                words[1] == address or words[1].startswith(f"{address}%")
+            if (
+                len(words) > 1
+                and words[0] in ("inet", "inet6")
+                and (words[1] == address or words[1].startswith(f"{address}%"))
             ):
                 return True
         return False
@@ -328,7 +417,11 @@ class MacSystem(PosixSystem):
         # lsof sees only your own processes; netstat sees every listener, without its PID.
         for line in _output("netstat", "-anv", "-p", "tcp").splitlines():
             words = line.split()
-            if len(words) > 5 and words[5] == "LISTEN" and words[3].endswith(f".{port}"):
+            if (
+                len(words) > 5
+                and words[5] == "LISTEN"
+                and words[3].endswith(f".{port}")
+            ):
                 return "another user's program"
         return None
 
@@ -336,13 +429,20 @@ class MacSystem(PosixSystem):
         # The job launchd runs under the label (the version being replaced has the same one).
         # Not by command line: a bridge started by hand can run the same command, and keeps
         # the port.
-        job = re.search(r"^\s*pid = (\d+)", _output("launchctl", "print", f"{self.domain()}/{LABEL}"), re.MULTILINE)
+        job = re.search(
+            r"^\s*pid = (\d+)",
+            _output("launchctl", "print", f"{self.domain()}/{LABEL}"),
+            re.MULTILINE,
+        )
         return job is not None and self._listener(port) == job.group(1)
 
     def disabled(self) -> bool:
         # One line per override, `"<label>" => disabled` (`=> true` before macOS 11).
-        listed = re.search(rf'^\s*"{re.escape(LABEL)}" => (\w+)', _output("launchctl", "print-disabled", self.domain()),
-                           re.MULTILINE)
+        listed = re.search(
+            rf'^\s*"{re.escape(LABEL)}" => (\w+)',
+            _output("launchctl", "print-disabled", self.domain()),
+            re.MULTILINE,
+        )
         return listed is not None and listed.group(1) in ("disabled", "true")
 
     def launchctl(self, *args: str) -> int:

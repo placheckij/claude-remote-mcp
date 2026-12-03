@@ -11,12 +11,28 @@ log = logging.getLogger(__name__)
 
 # Headers whose values are logged as they are; any other value is replaced by its length,
 # so a credential in an unexpected header never reaches the log.
-SAFE_HEADERS = frozenset({
-    "host", "user-agent", "accept", "accept-encoding", "accept-language", "content-type",
-    "content-length", "origin", "referer", "connection", "cf-ray", "cf-visitor",
-    "cf-ipcountry", "cf-connecting-ip", "x-forwarded-for", "x-forwarded-proto",
-    "mcp-protocol-version", "mcp-session-id",
-})
+SAFE_HEADERS = frozenset(
+    {
+        "host",
+        "user-agent",
+        "accept",
+        "accept-encoding",
+        "accept-language",
+        "content-type",
+        "content-length",
+        "origin",
+        "referer",
+        "connection",
+        "cf-ray",
+        "cf-visitor",
+        "cf-ipcountry",
+        "cf-connecting-ip",
+        "x-forwarded-for",
+        "x-forwarded-proto",
+        "mcp-protocol-version",
+        "mcp-session-id",
+    }
+)
 # Schemes short and well known enough to show; anything else may be the token itself.
 KNOWN_SCHEMES = frozenset({"bearer", "basic", "digest", "token"})
 
@@ -63,10 +79,15 @@ class BearerAuth:
             if reason:
                 log.warning(
                     "401 %s %s: %s; headers: %s",
-                    scope["method"], scope["path"], reason, _describe_headers(scope["headers"]),
+                    scope["method"],
+                    scope["path"],
+                    reason,
+                    _describe_headers(scope["headers"]),
                 )
                 response = JSONResponse(
-                    {"error": "unauthorized"}, status_code=401, headers={"WWW-Authenticate": self.challenge}
+                    {"error": "unauthorized"},
+                    status_code=401,
+                    headers={"WWW-Authenticate": self.challenge},
                 )
                 await response(scope, receive, send)
                 return

@@ -38,9 +38,17 @@ def spawn_server(binary: str, cwd: str) -> None:
     POSIX; on Windows with a console no one sees, which the shells herdr runs share, and out
     of the job of whatever started this (uv's launcher, a scheduled task), so it outlives it.
     herdr refuses to start a second server, so a race costs nothing."""
+
     def start(**options: object) -> None:
-        subprocess.Popen([binary, "server"], cwd=cwd, close_fds=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options)
+        subprocess.Popen(
+            [binary, "server"],
+            cwd=cwd,
+            close_fds=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            **options,
+        )
 
     if not WINDOWS:
         start(start_new_session=True)
@@ -92,7 +100,11 @@ async def subprocess_runner(argv: Sequence[str]) -> tuple[int, str, str]:
         proc.kill()
         await proc.wait()
         raise
-    return proc.returncode or 0, stdout.decode(errors="replace"), stderr.decode(errors="replace")
+    return (
+        proc.returncode or 0,
+        stdout.decode(errors="replace"),
+        stderr.decode(errors="replace"),
+    )
 
 
 @dataclass
@@ -115,7 +127,9 @@ class Herdr:
                 "AGENT_BRIDGE_HERDR_BIN to its full path.",
             ) from None
         except OSError as error:
-            raise HerdrError("herdr_not_runnable", f"herdr could not be run: {error}") from None
+            raise HerdrError(
+                "herdr_not_runnable", f"herdr could not be run: {error}"
+            ) from None
         if code != 0:
             # herdr writes its {"error": ...} envelope to stderr; older paths use stdout.
             raise (
@@ -127,14 +141,17 @@ class Herdr:
 
     async def _json(self, *args: str) -> dict:
         stdout = await self._run(*args)
-        if not stdout.strip():  # some commands (e.g. `pane run`) print nothing on success
+        if (
+            not stdout.strip()
+        ):  # some commands (e.g. `pane run`) print nothing on success
             return {}
         try:
             envelope = json.loads(stdout)
         except ValueError:
             first_line = stdout.strip().splitlines()[0][:200]
             raise HerdrError(
-                "bad_output", f"herdr answered with something other than JSON: {first_line}"
+                "bad_output",
+                f"herdr answered with something other than JSON: {first_line}",
             ) from None
         if "error" in envelope:
             raise HerdrError(envelope["error"]["code"], envelope["error"]["message"])
@@ -154,7 +171,10 @@ class Herdr:
         except ValueError:
             status = None
         if not isinstance(status, dict):
-            raise HerdrError("bad_output", f"herdr's server status isn't a JSON object: {stdout.strip()[:200]}")
+            raise HerdrError(
+                "bad_output",
+                f"herdr's server status isn't a JSON object: {stdout.strip()[:200]}",
+            )
         return status
 
     async def list_agents(self) -> list[dict]:
@@ -169,7 +189,9 @@ class Herdr:
     async def process_info(self, pane_id: str) -> dict:
         """The pane's foreground processes, each with its pid, name and argv0; {} if herdr
         doesn't say."""
-        return (await self._json("pane", "process-info", "--pane", pane_id)).get("process_info") or {}
+        return (await self._json("pane", "process-info", "--pane", pane_id)).get(
+            "process_info"
+        ) or {}
 
     async def read(self, target: str, lines: int, source: str = "recent") -> str:
         """Read terminal text. While the agent is working or blocked herdr can only capture
@@ -183,7 +205,15 @@ class Herdr:
 
     async def _read(self, target: str, lines: int, source: str) -> str:
         return await self._run(
-            "agent", "read", target, "--lines", str(lines), "--source", source, "--format", "text"
+            "agent",
+            "read",
+            target,
+            "--lines",
+            str(lines),
+            "--source",
+            source,
+            "--format",
+            "text",
         )
 
     async def prompt(self, target: str, text: str, timeout_ms: int | None) -> dict:
@@ -205,10 +235,14 @@ class Herdr:
                 )
         return (await self._json(*args)).get("agent") or {}
 
-    async def wait(self, target: str, timeout_ms: int, until: Sequence[str] = ()) -> dict:
+    async def wait(
+        self, target: str, timeout_ms: int, until: Sequence[str] = ()
+    ) -> dict:
         """Wait for one of `until`, or by default until the agent settles (idle, done, blocked)."""
         until_args = [arg for status in until for arg in ("--until", status)]
-        result = await self._json("agent", "wait", target, *until_args, "--timeout", str(timeout_ms))
+        result = await self._json(
+            "agent", "wait", target, *until_args, "--timeout", str(timeout_ms)
+        )
         return result["agent"]
 
     async def send_keys(self, target: str, keys: Sequence[str]) -> None:
@@ -231,16 +265,29 @@ class Herdr:
     ) -> Started:
         """Create a workspace in `cwd` and start Claude Code in its root pane. With `notice`,
         also say whether Claude Code showed that text while the trust dialog was looked for."""
-        env_args = [arg for key, value in env.items() for arg in ("--env", f"{key}={value}")]
+        env_args = [
+            arg for key, value in env.items() for arg in ("--env", f"{key}={value}")
+        ]
         created = await self._json(
-            "workspace", "create", "--cwd", cwd, "--label", name, "--no-focus", *env_args
+            "workspace",
+            "create",
+            "--cwd",
+            cwd,
+            "--label",
+            name,
+            "--no-focus",
+            *env_args,
         )
         workspace_id = created["workspace"]["workspace_id"]
         pane_id = created["root_pane"]["pane_id"]
-        untrusted = HerdrError("folder_not_trusted", f"Claude Code does not trust {cwd}")
+        untrusted = HerdrError(
+            "folder_not_trusted", f"Claude Code does not trust {cwd}"
+        )
         try:
             try:
-                started = await self._start_when_shell_ready(name, pane_id, timeout_ms, agent_args)
+                started = await self._start_when_shell_ready(
+                    name, pane_id, timeout_ms, agent_args
+                )
             except HerdrError as error:
                 # On Windows herdr calls an agent on the trust dialog blocked, so the start
                 # fails as not ready during startup.
@@ -281,8 +328,17 @@ class Herdr:
         while True:
             try:
                 return await self._json(
-                    "agent", "start", name, "--kind", "claude", "--pane", pane_id,
-                    "--timeout", str(timeout_ms), "--", *agent_args,
+                    "agent",
+                    "start",
+                    name,
+                    "--kind",
+                    "claude",
+                    "--pane",
+                    pane_id,
+                    "--timeout",
+                    str(timeout_ms),
+                    "--",
+                    *agent_args,
                 )
             except HerdrError as error:
                 if error.code != "agent_pane_busy" or loop.time() >= deadline:
@@ -294,10 +350,21 @@ class Herdr:
         The trust dialog comes first, so it wins when both are on screen. Each text must be
         plain words: several are matched as one regular expression."""
         wanted = [text for text in texts if text]
-        match = ("--match", wanted[0]) if len(wanted) == 1 else ("--regex", "|".join(wanted))
+        match = (
+            ("--match", wanted[0])
+            if len(wanted) == 1
+            else ("--regex", "|".join(wanted))
+        )
         try:
             result = await self._json(
-                "pane", "wait-output", pane_id, "--source", "visible", *match, "--timeout", "5000",
+                "pane",
+                "wait-output",
+                pane_id,
+                "--source",
+                "visible",
+                *match,
+                "--timeout",
+                "5000",
             )
         except HerdrError as error:
             if error.code == "timeout":

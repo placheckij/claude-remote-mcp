@@ -75,20 +75,32 @@ def load(path: Path, for_writing: bool = False, must_read: bool = False) -> Save
         return SavedAgents()
     except OSError as error:
         if for_writing:
-            raise StateError(f"Can't read {path} ({error.strerror}), so it isn't written either.") from None
+            raise StateError(
+                f"Can't read {path} ({error.strerror}), so it isn't written either."
+            ) from None
         if must_read:
             raise StateError(f"Can't read {path} ({error.strerror}).") from None
-        log.warning("Can't read %s (%s); no agents will be restored from it.", path, error.strerror)
+        log.warning(
+            "Can't read %s (%s); no agents will be restored from it.",
+            path,
+            error.strerror,
+        )
         return SavedAgents()
     try:
         saved = SavedAgents.model_validate_json(data)
     except ValidationError:
-        log.warning("%s isn't a list of saved agents; no agents will be restored from it.", path)
+        log.warning(
+            "%s isn't a list of saved agents; no agents will be restored from it.", path
+        )
         return SavedAgents()
     if saved.version > SavedAgents().version:
         if for_writing:
-            raise StateError(f"{path} is from a newer agent-bridge, so this one leaves it as it is.")
-        log.warning("%s is from a newer agent-bridge; no agents will be restored from it.", path)
+            raise StateError(
+                f"{path} is from a newer agent-bridge, so this one leaves it as it is."
+            )
+        log.warning(
+            "%s is from a newer agent-bridge; no agents will be restored from it.", path
+        )
         return SavedAgents()
     return saved
 
@@ -131,7 +143,11 @@ async def snapshot(herdr: Herdr) -> list[SavedAgent]:
     gives no folder or terminal for: it couldn't be restored or told apart."""
     found = []
     for agent in await herdr.list_agents():
-        if agent.get("agent") != "claude" or not agent.get("cwd") or not agent.get("terminal_id"):
+        if (
+            agent.get("agent") != "claude"
+            or not agent.get("cwd")
+            or not agent.get("terminal_id")
+        ):
             continue
         try:
             info = await herdr.process_info(agent["pane_id"])
@@ -150,18 +166,26 @@ async def read_agent(agent: dict, info: dict) -> SavedAgent | None:
     if process is None:
         return None
     argv = process.get("argv")
-    argv = [arg for arg in argv if isinstance(arg, str)] if isinstance(argv, list) else []
+    argv = (
+        [arg for arg in argv if isinstance(arg, str)] if isinstance(argv, list) else []
+    )
     # Off the event loop: reading another process's memory may block, on Windows above all.
     environ = await asyncio.to_thread(claude_environ, info)
     session = agent.get("agent_session")
-    if isinstance(session, dict) and session.get("kind") == "id" and session.get("value"):
+    if (
+        isinstance(session, dict)
+        and session.get("kind") == "id"
+        and session.get("value")
+    ):
         session_id = session["value"]
     else:
         session_id = session_id_in(argv)
     return SavedAgent(
         name=agent.get("name"),
         cwd=agent["cwd"],
-        config_dir=(environ.get("CLAUDE_CONFIG_DIR") or None) if environ is not None else None,
+        config_dir=(environ.get("CLAUDE_CONFIG_DIR") or None)
+        if environ is not None
+        else None,
         config_dir_unknown=environ is None,
         args=clean_args(argv[1:]),
         session_id=session_id,
@@ -170,19 +194,28 @@ async def read_agent(agent: dict, info: dict) -> SavedAgent | None:
     )
 
 
-def merge(saved: list[SavedAgent], seen: list[SavedAgent], restarted: bool) -> list[SavedAgent]:
+def merge(
+    saved: list[SavedAgent], seen: list[SavedAgent], restarted: bool
+) -> list[SavedAgent]:
     """`seen` replaces what it matches; an agent not seen counts a miss (not after a restart,
     when none of them could be seen) and goes at MAX_MISSES. One a restore failed to start
     is kept as it is: it isn't running by design, and the next restart retries it. A seen
     agent whose account couldn't be read keeps the one saved for it, rather than leave a
     restore to guess."""
     seen_ids = {agent.terminal_id for agent in seen}
-    known = {agent.terminal_id: agent.config_dir for agent in saved if not agent.config_dir_unknown}
+    known = {
+        agent.terminal_id: agent.config_dir
+        for agent in saved
+        if not agent.config_dir_unknown
+    }
     merged = []
     for agent in seen:
         update: dict = {"misses": 0}
         if agent.config_dir_unknown and agent.terminal_id in known:
-            update |= {"config_dir": known[agent.terminal_id], "config_dir_unknown": False}
+            update |= {
+                "config_dir": known[agent.terminal_id],
+                "config_dir_unknown": False,
+            }
         merged.append(agent.model_copy(update=update))
     for agent in saved:
         if agent.terminal_id in seen_ids:
@@ -196,7 +229,13 @@ def merge(saved: list[SavedAgent], seen: list[SavedAgent], restarted: bool) -> l
     return merged
 
 
-def forget(path: Path, terminal_id: str, stopped_session: str | None = None, *, stopped: bool = False) -> None:
+def forget(
+    path: Path,
+    terminal_id: str,
+    stopped_session: str | None = None,
+    *,
+    stopped: bool = False,
+) -> None:
     """Take the agent of `terminal_id` out. `stopped`: its pane was stopped, which stops its
     conversation (`stopped_session`, or the one saved for it), so any entry for that
     conversation under another terminal goes too: it would bring it back."""
@@ -204,9 +243,21 @@ def forget(path: Path, terminal_id: str, stopped_session: str | None = None, *, 
         saved = load(path, for_writing=True)
         sessions = {stopped_session} if stopped_session else set()
         if stopped:
-            sessions |= {agent.session_id for agent in saved.agents
-                         if agent.terminal_id == terminal_id and agent.session_id}
-        save(path, saved.model_copy(update={
-            "agents": [agent for agent in saved.agents if agent.terminal_id != terminal_id
-                       and not (stopped and agent.session_id in sessions)]
-        }))
+            sessions |= {
+                agent.session_id
+                for agent in saved.agents
+                if agent.terminal_id == terminal_id and agent.session_id
+            }
+        save(
+            path,
+            saved.model_copy(
+                update={
+                    "agents": [
+                        agent
+                        for agent in saved.agents
+                        if agent.terminal_id != terminal_id
+                        and not (stopped and agent.session_id in sessions)
+                    ]
+                }
+            ),
+        )

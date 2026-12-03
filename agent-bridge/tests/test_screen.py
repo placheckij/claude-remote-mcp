@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 import pytest
@@ -61,40 +60,65 @@ WIDE = "─" * 200
 def turn(*message: str, after: tuple[str, ...] = ()) -> str:
     """A screen 200 columns wide whose latest turn ends with `message`."""
     return "\n".join(
-        ["❯ Fix the login bug.", "  Read 2 files", *message, "✻ Baked for 12s · done 6:46 AM",
-         *after, "", WIDE, "❯", WIDE, "  ⏵⏵ auto mode on"]
+        [
+            "❯ Fix the login bug.",
+            "  Read 2 files",
+            *message,
+            "✻ Baked for 12s · done 6:46 AM",
+            *after,
+            "",
+            WIDE,
+            "❯",
+            WIDE,
+            "  ⏵⏵ auto mode on",
+        ]
     )
 
 
 @pytest.mark.parametrize(
     ("message", "question"),
     [
-        (["⏺ The fix is ready.", "  Do you want me to commit it?"], "Do you want me to commit it?"),
-        (["⏺ Should it go on main or on the fix branch?"], "Should it go on main or on the fix branch?"),
+        (
+            ["⏺ The fix is ready.", "  Do you want me to commit it?"],
+            "Do you want me to commit it?",
+        ),
+        (
+            ["⏺ Should it go on main or on the fix branch?"],
+            "Should it go on main or on the fix branch?",
+        ),
         (["⏺ Two options:", "  - Is `main` right?"], "Is `main` right?"),
         # A question followed by context in the same paragraph still waits for an answer.
-        (["⏺ Shall I run the installer? Otherwise you set it up yourself."],
-         "Shall I run the installer? Otherwise you set it up yourself."),
+        (
+            ["⏺ Shall I run the installer? Otherwise you set it up yourself."],
+            "Shall I run the installer? Otherwise you set it up yourself.",
+        ),
         (["⏺ Fixed and pushed.", "  Nothing is left to do."], None),
         (["⏺ It's at https://example.com/page?id=3 now."], None),
         (["⏺ Do you want this?", "  Done: it's committed."], None),
     ],
 )
-def test_finds_the_question_a_turn_ended_with(message: list[str], question: str | None) -> None:
+def test_finds_the_question_a_turn_ended_with(
+    message: list[str], question: str | None
+) -> None:
     assert last_question(turn(*message)) == question
 
 
 def test_skips_recaps_and_notices_after_the_turn() -> None:
     snapshot = turn(
         "⏺ Shall I relaunch it?",
-        after=("※ recap: We're fixing login. Next, relaunch?", "  ⎿  Read PLAN.md (70 lines)",
-               "⏺ Compacted while idle, before the prompt cache expired"),
+        after=(
+            "※ recap: We're fixing login. Next, relaunch?",
+            "  ⎿  Read PLAN.md (70 lines)",
+            "⏺ Compacted while idle, before the prompt cache expired",
+        ),
     )
     assert last_question(snapshot) == "Shall I relaunch it?"
 
 
 def test_a_question_the_user_already_answered_is_not_reported() -> None:
-    snapshot = turn("⏺ Do you want me to commit it?", after=("❯ yes", "  Ran 1 shell command"))
+    snapshot = turn(
+        "⏺ Do you want me to commit it?", after=("❯ yes", "  Ran 1 shell command")
+    )
     assert last_question(snapshot) is None
 
 
@@ -119,9 +143,16 @@ def test_a_question_claude_code_wrapped_comes_back_whole() -> None:
     wrapped = "  The service reads its key from the shared config, but the old one has its own App"
     rule = "─" * (len(wrapped) + 5)
     snapshot = "\n".join(
-        ["❯ Design it.", "⏺ One decision is left.", wrapped,
-         "  Configuration. Should the new client use the shared one?",
-         "✻ Baked for 43s", rule, "❯", rule]
+        [
+            "❯ Design it.",
+            "⏺ One decision is left.",
+            wrapped,
+            "  Configuration. Should the new client use the shared one?",
+            "✻ Baked for 43s",
+            rule,
+            "❯",
+            rule,
+        ]
     )
     assert last_question(snapshot) == (
         "The service reads its key from the shared config, but the old one has its own App "
@@ -162,8 +193,15 @@ def test_finds_the_question_on_a_windows_screen() -> None:
 
 def test_a_question_in_windows_tool_output_is_not_the_agents() -> None:
     snapshot = "\n".join(
-        ["❯ Look for it.", r"● PowerShell(Select-String 'why?' docs\faq.md)",
-         "  ⎿ \u00a0docs\\faq.md:1:why?", "✻ Churned for 3s", CONPTY_RULE, "❯", CONPTY_RULE]
+        [
+            "❯ Look for it.",
+            r"● PowerShell(Select-String 'why?' docs\faq.md)",
+            "  ⎿ \u00a0docs\\faq.md:1:why?",
+            "✻ Churned for 3s",
+            CONPTY_RULE,
+            "❯",
+            CONPTY_RULE,
+        ]
     )
     assert last_question(snapshot) is None
 
@@ -176,7 +214,9 @@ def test_trims_a_windows_screen_like_any_other() -> None:
 # platform. macOS's are raw herdr reads; Linux's and Windows' were read through the API, so
 # their blank lines are gone.
 def screen(name: str) -> str:
-    return (Path(__file__).parent / "screens" / f"{name}.txt").read_text(encoding="utf-8")
+    return (Path(__file__).parent / "screens" / f"{name}.txt").read_text(
+        encoding="utf-8"
+    )
 
 
 @pytest.mark.parametrize("platform", ["macos", "linux", "windows"])
@@ -185,11 +225,17 @@ def test_reads_a_permission_prompt(platform: str) -> None:
     assert approval.options[0] == ApprovalOption(key="1", label="Yes")
     assert approval.options[1].label.startswith("Yes, and don’t ask again for: curl")
     assert approval.options[-1].label == "No"
-    assert [option.key for option in approval.options] == [str(n) for n in range(1, len(approval.options) + 1)]
-    assert approval.question.endswith("This command requires approval\nDo you want to proceed?")
+    assert [option.key for option in approval.options] == [
+        str(n) for n in range(1, len(approval.options) + 1)
+    ]
+    assert approval.question.endswith(
+        "This command requires approval\nDo you want to proceed?"
+    )
     assert "command\n" in approval.question
     # The command shown, as a line of its own.
-    assert {"curl -sI https://example.com", "curl.exe -sI https://example.com"} & set(approval.question.splitlines())
+    assert {"curl -sI https://example.com", "curl.exe -sI https://example.com"} & set(
+        approval.question.splitlines()
+    )
     assert "Tip:" not in approval.question and "╌" not in approval.question
 
 
@@ -197,7 +243,11 @@ def test_reads_a_permission_prompt(platform: str) -> None:
 def test_reads_a_question_picker(platform: str) -> None:
     approval = read_approval(screen(f"{platform}-picker"))
     assert [(option.key, option.label) for option in approval.options] == [
-        ("1", "Red"), ("2", "Green"), ("3", "Blue"), ("4", "Type something."), ("5", "Chat about this"),
+        ("1", "Red"),
+        ("2", "Green"),
+        ("3", "Blue"),
+        ("4", "Type something."),
+        ("5", "Chat about this"),
     ]
     assert approval.question.endswith("Which colour should the test banner be?")
 
@@ -206,22 +256,46 @@ def test_a_wrapped_option_label_comes_back_whole() -> None:
     rule = "─" * 60
     label = "Yes, and don't ask again for this command in any folder of"
     snapshot = "\n".join(
-        [rule, " Bash command", " rm -rf build", " Do you want to proceed?", " ❯ 1. Yes",
-         f"   2. {label}", "   this project", "   3. No", " Esc to cancel"]
+        [
+            rule,
+            " Bash command",
+            " rm -rf build",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            f"   2. {label}",
+            "   this project",
+            "   3. No",
+            " Esc to cancel",
+        ]
     )
     assert len(f"   2. {label}") >= 60 - 25
     assert read_approval(snapshot).options[1].label == f"{label} this project"
 
 
 def test_a_description_under_a_short_label_is_not_part_of_it() -> None:
-    snapshot = "\n".join(["─" * 200, "Which one?", "❯ 1. Red", "     A warm colour", "  2. Blue"])
-    assert [option.label for option in read_approval(snapshot).options] == ["Red", "Blue"]
+    snapshot = "\n".join(
+        ["─" * 200, "Which one?", "❯ 1. Red", "     A warm colour", "  2. Blue"]
+    )
+    assert [option.label for option in read_approval(snapshot).options] == [
+        "Red",
+        "Blue",
+    ]
 
 
 def test_a_numbered_list_above_the_prompt_is_not_an_option() -> None:
     snapshot = "\n".join(
-        ["⏺ Plan:", "  1. Build", "  2. Test", "─" * 60, " Bash command", " make", " Do you want to proceed?",
-         " ❯ 1. Yes", "   2. No", " Esc to cancel"]
+        [
+            "⏺ Plan:",
+            "  1. Build",
+            "  2. Test",
+            "─" * 60,
+            " Bash command",
+            " make",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            " Esc to cancel",
+        ]
     )
     approval = read_approval(snapshot)
     assert [option.label for option in approval.options] == ["Yes", "No"]
@@ -243,18 +317,32 @@ def test_options_that_dont_count_from_one_fall_back() -> None:
 def test_a_description_under_a_wrapped_label_is_not_part_of_it() -> None:
     rule = "─" * 60
     snapshot = "\n".join(
-        [rule, "Which database?", "❯ 1. Use the PostgreSQL database with the pgvector extension for",
-         "     embeddings", "     Keeps everything in one place", "  2. SQLite"]
+        [
+            rule,
+            "Which database?",
+            "❯ 1. Use the PostgreSQL database with the pgvector extension for",
+            "     embeddings",
+            "     Keeps everything in one place",
+            "  2. SQLite",
+        ]
     )
     labels = [option.label for option in read_approval(snapshot).options]
-    assert labels == ["Use the PostgreSQL database with the pgvector extension for embeddings", "SQLite"]
+    assert labels == [
+        "Use the PostgreSQL database with the pgvector extension for embeddings",
+        "SQLite",
+    ]
 
 
 def test_a_description_under_a_long_label_that_fit_is_not_part_of_it() -> None:
     rule = "─" * 60
     snapshot = "\n".join(
-        [rule, "Which database?", "❯ 1. Use the PostgreSQL database with pgvector",
-         "     Description text for one", "  2. SQLite"]
+        [
+            rule,
+            "Which database?",
+            "❯ 1. Use the PostgreSQL database with pgvector",
+            "     Description text for one",
+            "  2. SQLite",
+        ]
     )
     labels = [option.label for option in read_approval(snapshot).options]
     assert labels == ["Use the PostgreSQL database with pgvector", "SQLite"]
@@ -262,7 +350,14 @@ def test_a_description_under_a_long_label_that_fit_is_not_part_of_it() -> None:
 
 def test_a_numbered_list_in_a_message_is_not_a_prompt() -> None:
     # Blocked on a dialog without numbers: the list is the agent's, not something to pick.
-    snapshot = "\n".join(["● Here are the steps:", "  1. Build", "  2. Test", " Trust this folder? (y/n)"])
+    snapshot = "\n".join(
+        [
+            "● Here are the steps:",
+            "  1. Build",
+            "  2. Test",
+            " Trust this folder? (y/n)",
+        ]
+    )
     approval = read_approval(snapshot)
     assert approval.options == []
     assert approval.question.endswith("Trust this folder? (y/n)")
@@ -270,8 +365,15 @@ def test_a_numbered_list_in_a_message_is_not_a_prompt() -> None:
 
 def test_a_windows_cursor_and_message_mark_read_the_same() -> None:
     snapshot = "\n".join(
-        ["● Running it now.", "─" * 60, " PowerShell command", " Get-Date", " Do you want to proceed?",
-         " > 1. Yes", "   2. No"]
+        [
+            "● Running it now.",
+            "─" * 60,
+            " PowerShell command",
+            " Get-Date",
+            " Do you want to proceed?",
+            " > 1. Yes",
+            "   2. No",
+        ]
     )
     approval = read_approval(snapshot)
     assert [option.label for option in approval.options] == ["Yes", "No"]

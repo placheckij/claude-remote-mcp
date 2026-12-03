@@ -20,7 +20,9 @@ from agent_bridge.gateway import ENROLL_AGAIN
 from agent_bridge.install import common, flow, herdr_config, macos
 
 # POSIX paths and file modes; the Windows setup is its own.
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the macOS setup uses POSIX paths")
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="the macOS setup uses POSIX paths"
+)
 
 ENROLLMENT = "crm1@10.0.0.1:8766#" + "a" * 24
 COMMAND = "/Users/me/.local/bin/agent-bridge"
@@ -112,8 +114,14 @@ class FakeMac:
         self.calls.append(("herdr integration", binary, str(config_dir)))
         # As herdr 0.9.5 refuses a config folder that isn't there.
         if not config_dir.is_dir():
-            return 1, f"claude directory not found at {config_dir}. install claude code first\n"
-        return self.integration_code, "" if self.integration_code == 0 else "error: can't write settings.json\n"
+            return (
+                1,
+                f"claude directory not found at {config_dir}. install claude code first\n",
+            )
+        return (
+            self.integration_code,
+            "" if self.integration_code == 0 else "error: can't write settings.json\n",
+        )
 
     def launchctl(self, *args: str) -> int:
         self.calls.append(("launchctl", *args))
@@ -133,7 +141,9 @@ class FakeMac:
                 return 5
             # The service makes its state file when it starts.
             if not self.state_file.exists():
-                self.state_file.write_text(json.dumps({"version": 1, "bridge_id": "b1"}))
+                self.state_file.write_text(
+                    json.dumps({"version": 1, "bridge_id": "b1"})
+                )
         return 0
 
     def bridge(self, *args: str, capture: bool = False) -> tuple[int, str]:
@@ -142,8 +152,15 @@ class FakeMac:
         if args[0] == "check":
             if self.slow_starts:
                 self.slow_starts -= 1
-                return 1, "FAIL  agent-bridge answers at http://192.168.1.20:8765 (ConnectError)\n"
-            return 0, "ok    agent-bridge answers at http://192.168.1.20:8765\n" + self._gateway_check()
+                return (
+                    1,
+                    "FAIL  agent-bridge answers at http://192.168.1.20:8765 (ConnectError)\n",
+                )
+            return (
+                0,
+                "ok    agent-bridge answers at http://192.168.1.20:8765\n"
+                + self._gateway_check(),
+            )
         if args[0] == "rename":
             code = self.rename_codes.pop(0) if self.rename_codes else 0
             if code in (0, 5):
@@ -153,7 +170,9 @@ class FakeMac:
             return code, ""
         if args[0] == "unenroll":
             if self.unenroll_code == 0 and self.state_file.exists():
-                self.state_file.write_text(json.dumps({"version": 1, "bridge_id": "b1"}))
+                self.state_file.write_text(
+                    json.dumps({"version": 1, "bridge_id": "b1"})
+                )
                 self.gateway_token = None
             return self.unenroll_code, ""
         code = self.enroll_codes.pop(0) if self.enroll_codes else 0
@@ -183,13 +202,27 @@ class FakeMac:
         return dotenv_values(self.env_file).get(f"AGENT_BRIDGE_{key}")
 
     def gateway(self) -> dict | None:
-        return json.loads(self.state_file.read_text()).get("gateway") if self.state_file.exists() else None
+        return (
+            json.loads(self.state_file.read_text()).get("gateway")
+            if self.state_file.exists()
+            else None
+        )
 
     def save_gateway(self, name: str) -> None:
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        self.state_file.write_text(json.dumps(
-            {"version": 1, "bridge_id": "b1",
-             "gateway": {"url": "http://10.0.0.1:8766", "gateway_id": "g1", "name": name}}))
+        self.state_file.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "bridge_id": "b1",
+                    "gateway": {
+                        "url": "http://10.0.0.1:8766",
+                        "gateway_id": "g1",
+                        "name": name,
+                    },
+                }
+            )
+        )
 
     def sleep(self, seconds: float) -> None:
         pass
@@ -250,8 +283,15 @@ def every_flag(mac: FakeMac, **changes: str | None) -> list[str]:
         "--trust-root": "",
         "--enrollment": ENROLLMENT,
     }
-    flags.update({f"--{key.replace('_', '-')}": value for key, value in changes.items()})
-    return [part for flag, value in flags.items() if value is not None for part in (flag, value)]
+    flags.update(
+        {f"--{key.replace('_', '-')}": value for key, value in changes.items()}
+    )
+    return [
+        part
+        for flag, value in flags.items()
+        if value is not None
+        for part in (flag, value)
+    ]
 
 
 @dataclass
@@ -262,7 +302,12 @@ class Run:
     asked: list[str]
 
 
-def setup(mac: FakeMac, capsys: pytest.CaptureFixture, *flags: str, answers: tuple[str, ...] = ()) -> Run:
+def setup(
+    mac: FakeMac,
+    capsys: pytest.CaptureFixture,
+    *flags: str,
+    answers: tuple[str, ...] = (),
+) -> Run:
     lines = iter(answers)
     options = macos.Options.from_args(cli._parser().parse_args(["setup", *flags]))
     code = macos.setup(options, mac, lambda: next(lines, None))
@@ -299,13 +344,22 @@ def test_installs_and_enrolls_without_asking(mac: FakeMac, capsys) -> None:
     assert "enrolled with the gateway at http://10.0.0.1:8766 as studio" in run.out
 
 
-def test_the_herdr_launch_agent_starts_herdrs_server_at_login(mac: FakeMac, capsys) -> None:
+def test_the_herdr_launch_agent_starts_herdrs_server_at_login(
+    mac: FakeMac, capsys
+) -> None:
     setup(mac, capsys, *every_flag(mac))
 
     # No KeepAlive: start-herdr exits once the server answers, and leaves it running.
     assert plistlib.loads(mac.herdr_plist.read_bytes()) == {
         "Label": HERDR_LABEL,
-        "ProgramArguments": [COMMAND, "start-herdr", "--herdr-bin", str(mac.herdr), "--log-file", str(mac.herdr_log)],
+        "ProgramArguments": [
+            COMMAND,
+            "start-herdr",
+            "--herdr-bin",
+            str(mac.herdr),
+            "--log-file",
+            str(mac.herdr_log),
+        ],
         "RunAtLoad": True,
     }
     assert stat.S_IMODE(mac.herdr_plist.stat().st_mode) == 0o644
@@ -333,7 +387,9 @@ def test_leaves_a_running_herdr_server_as_it_is(mac: FakeMac, capsys) -> None:
     assert "herdr's server already runs; it is left as it is." in run.out
 
 
-@pytest.mark.parametrize("failure", ["the server doesn't start", "launchd won't load it"])
+@pytest.mark.parametrize(
+    "failure", ["the server doesn't start", "launchd won't load it"]
+)
 def test_herdr_not_starting_is_a_warning(mac: FakeMac, capsys, failure: str) -> None:
     mac.herdr_up = mac.herdr_starts = False
     if failure == "launchd won't load it":
@@ -347,19 +403,26 @@ def test_herdr_not_starting_is_a_warning(mac: FakeMac, capsys, failure: str) -> 
     assert mac.ran("agent-bridge") == [("check",), ("enroll", ENROLLMENT)]
 
 
-def test_a_herdr_launch_agent_that_wont_load_beside_a_running_server_says_so(mac: FakeMac, capsys) -> None:
+def test_a_herdr_launch_agent_that_wont_load_beside_a_running_server_says_so(
+    mac: FakeMac, capsys
+) -> None:
     mac.herdr_bootstrap_failures = macos.BOOTSTRAPS
 
     run = setup(mac, capsys, *every_flag(mac))
 
     assert run.code == 0, run.out
-    assert f"{HERDR_LABEL} isn't loaded (see above), so herdr's server won't start at login." in run.out
+    assert (
+        f"{HERDR_LABEL} isn't loaded (see above), so herdr's server won't start at login."
+        in run.out
+    )
     assert "starts at every login too" not in run.out
     assert "didn't start" not in run.out
     assert "until you open herdr" not in run.out
 
 
-def test_no_herdr_service_removes_the_herdr_launch_agent_and_reruns_keep_it_off(mac: FakeMac, capsys) -> None:
+def test_no_herdr_service_removes_the_herdr_launch_agent_and_reruns_keep_it_off(
+    mac: FakeMac, capsys
+) -> None:
     setup(mac, capsys, *every_flag(mac))
     mac.herdr_log.write_text("log\n")
     mac.calls.clear()
@@ -389,10 +452,16 @@ def herdr_resume(path: Path | None = None) -> bool | None:
     path = path or herdr_config.herdr_config_paths()[0]
     if not path.exists():
         return None
-    return tomllib.loads(path.read_text(encoding="utf-8")).get("session", {}).get("resume_agents_on_restore")
+    return (
+        tomllib.loads(path.read_text(encoding="utf-8"))
+        .get("session", {})
+        .get("resume_agents_on_restore")
+    )
 
 
-def test_no_agent_restore_gives_herdr_its_resume_back_and_reruns_keep_it_off(mac: FakeMac, capsys) -> None:
+def test_no_agent_restore_gives_herdr_its_resume_back_and_reruns_keep_it_off(
+    mac: FakeMac, capsys
+) -> None:
     run = setup(mac, capsys, *every_flag(mac))
     assert run.code == 0, run.out
     assert env(mac)["AGENT_BRIDGE_RESTORE_AGENTS"] == "true"
@@ -415,7 +484,11 @@ def test_no_agent_restore_gives_herdr_its_resume_back_and_reruns_keep_it_off(mac
 def test_no_agent_restore_removes_the_saved_agents(mac: FakeMac, capsys) -> None:
     setup(mac, capsys, *every_flag(mac))
     agents = mac.state_file.with_name("agents.json")
-    files = (agents, agents.with_name("agents.json.tmp"), agents.with_name("agents.json.lock"))
+    files = (
+        agents,
+        agents.with_name("agents.json.tmp"),
+        agents.with_name("agents.json.lock"),
+    )
     for path in files:
         path.write_text("{}")
 
@@ -427,11 +500,15 @@ def test_no_agent_restore_removes_the_saved_agents(mac: FakeMac, capsys) -> None
 
 
 def test_with_xdg_config_home_elsewhere_both_herdr_configs_are_edited_and_undone(
-        mac: FakeMac, capsys, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    mac: FakeMac, capsys, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     # herdr's server may have been started with XDG_CONFIG_HOME or without it.
     monkeypatch.delenv("HERDR_CONFIG_PATH")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
-    xdg, default = tmp_path / "xdg" / "herdr" / "config.toml", mac.home / ".config" / "herdr" / "config.toml"
+    xdg, default = (
+        tmp_path / "xdg" / "herdr" / "config.toml",
+        mac.home / ".config" / "herdr" / "config.toml",
+    )
 
     run = setup(mac, capsys, *every_flag(mac))
 
@@ -443,7 +520,10 @@ def test_with_xdg_config_home_elsewhere_both_herdr_configs_are_edited_and_undone
     run = setup(mac, capsys, "--no-agent-restore")
     assert herdr_resume(xdg) is None and herdr_resume(default) is None
     for path in (xdg, default):
-        assert f"Took agent-bridge's resume_agents_on_restore line out of {path}" in run.out
+        assert (
+            f"Took agent-bridge's resume_agents_on_restore line out of {path}"
+            in run.out
+        )
 
     setup(mac, capsys, "--agent-restore")
     code, out = uninstall(mac, capsys)
@@ -451,15 +531,23 @@ def test_with_xdg_config_home_elsewhere_both_herdr_configs_are_edited_and_undone
     assert herdr_resume(xdg) is None and herdr_resume(default) is None
 
 
-def test_a_resume_setting_of_your_own_is_left_as_you_set_it(mac: FakeMac, capsys) -> None:
+def test_a_resume_setting_of_your_own_is_left_as_you_set_it(
+    mac: FakeMac, capsys
+) -> None:
     path = herdr_config.herdr_config_paths()[0]
     path.write_text("[session]\nresume_agents_on_restore = true\n", encoding="utf-8")
 
     run = setup(mac, capsys, *every_flag(mac))
 
     assert run.code == 0, run.out
-    assert path.read_text(encoding="utf-8") == "[session]\nresume_agents_on_restore = true\n"
-    assert f"note: herdr's resume_agents_on_restore is set in {path}; left as you set it" in run.out
+    assert (
+        path.read_text(encoding="utf-8")
+        == "[session]\nresume_agents_on_restore = true\n"
+    )
+    assert (
+        f"note: herdr's resume_agents_on_restore is set in {path}; left as you set it"
+        in run.out
+    )
 
 
 def test_a_herdr_config_it_cant_read_is_a_warning(mac: FakeMac, capsys) -> None:
@@ -471,30 +559,57 @@ def test_a_herdr_config_it_cant_read_is_a_warning(mac: FakeMac, capsys) -> None:
     assert "warning: couldn't turn off herdr's resume_agents_on_restore" in run.out
 
 
-def test_installs_herdrs_claude_hook_in_the_agents_configs_but_never_the_default(mac: FakeMac, capsys) -> None:
+def test_installs_herdrs_claude_hook_in_the_agents_configs_but_never_the_default(
+    mac: FakeMac, capsys
+) -> None:
     work, agents = mac.home / ".claude-work", mac.home / ".claude-agents"
-    accounts = json.dumps({"personal": {"config_dir": None}, "work": {"config_dir": str(work)}})
+    accounts = json.dumps(
+        {"personal": {"config_dir": None}, "work": {"config_dir": str(work)}}
+    )
 
-    run = setup(mac, capsys, *every_flag(mac, claude_config_dir=str(agents), accounts=accounts))
+    run = setup(
+        mac, capsys, *every_flag(mac, claude_config_dir=str(agents), accounts=accounts)
+    )
 
     assert run.code == 0, run.out
-    assert mac.ran("herdr integration") == [(str(mac.herdr), str(agents)), (str(mac.herdr), str(work))]
+    assert mac.ran("herdr integration") == [
+        (str(mac.herdr), str(agents)),
+        (str(mac.herdr), str(work)),
+    ]
     # Made first, as herdr wants it there; Claude logs in to it later.
     assert "herdr integration install claude failed" not in run.out
     assert stat.S_IMODE(work.stat().st_mode) == 0o700
-    assert ("warning: herdr's Claude hook isn't in the default Claude config, so agents started there by hand come "
-            "back as their folder's latest conversation. Install it with: herdr integration install claude") in run.out
+    assert (
+        "warning: herdr's Claude hook isn't in the default Claude config, so agents started there by hand come "
+        "back as their folder's latest conversation. Install it with: herdr integration install claude"
+    ) in run.out
 
 
 def test_a_config_with_herdrs_hook_isnt_given_it_again(mac: FakeMac, capsys) -> None:
     work = mac.home / ".claude-work"
-    hook = {"hooks": {"SessionStart": [{"hooks": [
-        {"type": "command", "command": f"bash '{mac.home}/.claude/hooks/herdr-agent-state.sh' session"}]}]}}
+    hook = {
+        "hooks": {
+            "SessionStart": [
+                {
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": f"bash '{mac.home}/.claude/hooks/herdr-agent-state.sh' session",
+                        }
+                    ]
+                }
+            ]
+        }
+    }
     for config in (work, mac.home / ".claude"):
         config.mkdir()
         (config / "settings.json").write_text(json.dumps(hook))
 
-    run = setup(mac, capsys, *every_flag(mac, accounts=json.dumps({"work": {"config_dir": str(work)}})))
+    run = setup(
+        mac,
+        capsys,
+        *every_flag(mac, accounts=json.dumps({"work": {"config_dir": str(work)}})),
+    )
 
     assert run.code == 0, run.out
     assert mac.ran("herdr integration") == []
@@ -505,11 +620,18 @@ def test_a_hook_that_wont_install_is_a_warning(mac: FakeMac, capsys) -> None:
     mac.integration_code = 1
     work = mac.home / ".claude-work"
 
-    run = setup(mac, capsys, *every_flag(mac, accounts=json.dumps({"work": {"config_dir": str(work)}})))
+    run = setup(
+        mac,
+        capsys,
+        *every_flag(mac, accounts=json.dumps({"work": {"config_dir": str(work)}})),
+    )
 
     assert run.code == 0, run.out
     assert f"warning: herdr integration install claude failed for {work}" in run.out
-    assert f"Run it again with: CLAUDE_CONFIG_DIR={work} herdr integration install claude" in run.out
+    assert (
+        f"Run it again with: CLAUDE_CONFIG_DIR={work} herdr integration install claude"
+        in run.out
+    )
     assert "can't write settings.json" in run.out
     assert "enrolled with the gateway" in run.out
 
@@ -524,21 +646,39 @@ def test_the_agents_configs_status_line_goes_through_the_context_relay_until_uni
     work, default = mac.home / ".claude-work", mac.home / ".claude"
     for config, command in ((work, "bash ~/sl.sh"), (default, "echo mine")):
         config.mkdir()
-        (config / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": command}}))
+        (config / "settings.json").write_text(
+            json.dumps({"statusLine": {"type": "command", "command": command}})
+        )
 
-    run = setup(mac, capsys, *every_flag(mac, accounts=json.dumps({"work": {"config_dir": str(work)}})))
+    run = setup(
+        mac,
+        capsys,
+        *every_flag(mac, accounts=json.dumps({"work": {"config_dir": str(work)}})),
+    )
 
     assert run.code == 0, run.out
-    assert json.loads((work / "settings.json").read_text())["statusLine"]["command"] == (
-        f"{relay} --then {encode('bash ~/sl.sh')}")
-    assert f"The status line in {work / 'settings.json'} now also tells agent-bridge agents' context use" in run.out
-    assert json.loads((default / "settings.json").read_text())["statusLine"]["command"] == "echo mine"
+    assert json.loads((work / "settings.json").read_text())["statusLine"][
+        "command"
+    ] == (f"{relay} --then {encode('bash ~/sl.sh')}")
+    assert (
+        f"The status line in {work / 'settings.json'} now also tells agent-bridge agents' context use"
+        in run.out
+    )
+    assert (
+        json.loads((default / "settings.json").read_text())["statusLine"]["command"]
+        == "echo mine"
+    )
 
     code, out = uninstall(mac, capsys)
 
     assert code == 0, out
-    assert json.loads((work / "settings.json").read_text())["statusLine"]["command"] == "bash ~/sl.sh"
-    assert f"Took agent-bridge's status line relay out of {work / 'settings.json'}" in out
+    assert (
+        json.loads((work / "settings.json").read_text())["statusLine"]["command"]
+        == "bash ~/sl.sh"
+    )
+    assert (
+        f"Took agent-bridge's status line relay out of {work / 'settings.json'}" in out
+    )
 
 
 def test_a_missing_context_relay_is_a_warning(mac: FakeMac, capsys) -> None:
@@ -551,15 +691,21 @@ def test_a_missing_context_relay_is_a_warning(mac: FakeMac, capsys) -> None:
 def test_no_agent_restore_installs_no_hook(mac: FakeMac, capsys) -> None:
     work = mac.home / ".claude-work"
 
-    run = setup(mac, capsys, *every_flag(mac, accounts=json.dumps({"work": {"config_dir": str(work)}})),
-                "--no-agent-restore")
+    run = setup(
+        mac,
+        capsys,
+        *every_flag(mac, accounts=json.dumps({"work": {"config_dir": str(work)}})),
+        "--no-agent-restore",
+    )
 
     assert run.code == 0, run.out
     assert mac.ran("herdr integration") == []
     assert "herdr's Claude hook" not in run.out
 
 
-def test_a_mac_set_up_before_the_herdr_launch_agent_gets_it(mac: FakeMac, capsys) -> None:
+def test_a_mac_set_up_before_the_herdr_launch_agent_gets_it(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
 
     run = setup(mac, capsys)
@@ -568,11 +714,16 @@ def test_a_mac_set_up_before_the_herdr_launch_agent_gets_it(mac: FakeMac, capsys
     assert mac.herdr_plist.exists()
 
 
-@pytest.mark.parametrize(("other", "uninstall"), [
-    ("uv", "uv tool uninstall claude-remote-mcp-agent-bridge"),
-    ("pipx", "pipx uninstall claude-remote-mcp-agent-bridge"),
-])
-def test_refuses_with_two_installs(mac: FakeMac, capsys, other: str, uninstall: str) -> None:
+@pytest.mark.parametrize(
+    ("other", "uninstall"),
+    [
+        ("uv", "uv tool uninstall claude-remote-mcp-agent-bridge"),
+        ("pipx", "pipx uninstall claude-remote-mcp-agent-bridge"),
+    ],
+)
+def test_refuses_with_two_installs(
+    mac: FakeMac, capsys, other: str, uninstall: str
+) -> None:
     mac.packages = ("Homebrew", other)
 
     run = setup(mac, capsys, *every_flag(mac))
@@ -587,7 +738,9 @@ def test_refuses_with_two_installs(mac: FakeMac, capsys, other: str, uninstall: 
 
 
 @pytest.mark.parametrize("packages", [("Homebrew",), ("uv",), ("pipx",), ()])
-def test_installs_from_one_install(mac: FakeMac, capsys, packages: tuple[str, ...]) -> None:
+def test_installs_from_one_install(
+    mac: FakeMac, capsys, packages: tuple[str, ...]
+) -> None:
     # (): none found, e.g. installed with pip into a virtualenv.
     mac.packages = packages
 
@@ -664,7 +817,11 @@ def test_waits_for_the_bridge_to_answer_before_enrolling(mac: FakeMac, capsys) -
 def test_folder_trust_in_a_separate_config(mac: FakeMac, capsys) -> None:
     agents = mac.home / ".claude-agents"
 
-    run = setup(mac, capsys, *every_flag(mac, claude_config_dir="~/.claude-agents", trust_root="~/Projects"))
+    run = setup(
+        mac,
+        capsys,
+        *every_flag(mac, claude_config_dir="~/.claude-agents", trust_root="~/Projects"),
+    )
 
     assert run.code == 0, run.out
     assert env(mac)["AGENT_BRIDGE_CLAUDE_CONFIG_DIR"] == str(agents)
@@ -682,12 +839,18 @@ def test_asks_for_what_is_missing_and_takes_the_defaults(mac: FakeMac, capsys) -
     assert run.asked == [
         "Folders agents may start in, :-separated [" + str(mac.home / "Projects"),
         "This host's name in agent ids, like studio-mac/w1:p1 [studio-mac",
-        "Separate Claude config folder for agents [" + str(mac.home / ".claude-agents") + "; Enter for that, - for none",
-        "Trust agents' folders under [" + str(mac.home / "Projects") + "; Enter for that, - for none",
+        "Separate Claude config folder for agents ["
+        + str(mac.home / ".claude-agents")
+        + "; Enter for that, - for none",
+        "Trust agents' folders under ["
+        + str(mac.home / "Projects")
+        + "; Enter for that, - for none",
         "Enrollment string it printed, crm1@… [Enter to enroll later",
     ]
     assert env(mac)["AGENT_BRIDGE_NAME"] == "studio-mac"
-    assert env(mac)["AGENT_BRIDGE_CLAUDE_CONFIG_DIR"] == str(mac.home / ".claude-agents")
+    assert env(mac)["AGENT_BRIDGE_CLAUDE_CONFIG_DIR"] == str(
+        mac.home / ".claude-agents"
+    )
     assert mac.ran("agent-bridge") == [("check",)]
     assert "It is not enrolled with a gateway yet" in run.out
 
@@ -709,7 +872,9 @@ def test_dash_answers_no_folder_trust(mac: FakeMac, capsys) -> None:
 
 
 def test_asks_again_for_a_name_that_wont_do(mac: FakeMac, capsys) -> None:
-    run = setup(mac, capsys, *every_flag(mac, name=None), answers=("Studio Mac", "studio"))
+    run = setup(
+        mac, capsys, *every_flag(mac, name=None), answers=("Studio Mac", "studio")
+    )
 
     assert run.code == 0, run.out
     assert len(run.asked) == 2
@@ -718,7 +883,9 @@ def test_asks_again_for_a_name_that_wont_do(mac: FakeMac, capsys) -> None:
 
 
 def test_asks_again_for_a_string_that_isnt_one(mac: FakeMac, capsys) -> None:
-    run = setup(mac, capsys, *every_flag(mac, enrollment=None), answers=("hello", ENROLLMENT))
+    run = setup(
+        mac, capsys, *every_flag(mac, enrollment=None), answers=("hello", ENROLLMENT)
+    )
 
     assert run.code == 0, run.out
     assert "isn't an enrollment string" in run.out
@@ -752,7 +919,7 @@ def test_a_hostname_starting_with_a_digit_gets_a_mac_name(mac: FakeMac, capsys) 
 def test_offers_a_free_port_when_the_default_is_taken(mac: FakeMac, capsys) -> None:
     mac.holders = {8765: "PID 42: python3 -m http.server 8765", 8766: "PID 43: other"}
     flags = every_flag(mac)
-    del flags[flags.index("--port"):flags.index("--port") + 2]
+    del flags[flags.index("--port") : flags.index("--port") + 2]
 
     run = setup(mac, capsys, *flags, answers=("",))
 
@@ -765,7 +932,7 @@ def test_offers_a_free_port_when_the_default_is_taken(mac: FakeMac, capsys) -> N
 def test_asks_again_for_a_port_that_isnt_one(mac: FakeMac, capsys) -> None:
     mac.holders = {8765: "PID 42: other"}
     flags = every_flag(mac)
-    del flags[flags.index("--port"):flags.index("--port") + 2]
+    del flags[flags.index("--port") : flags.index("--port") + 2]
 
     run = setup(mac, capsys, *flags, answers=("abc", "9000"))
 
@@ -777,7 +944,7 @@ def test_asks_again_for_a_port_that_isnt_one(mac: FakeMac, capsys) -> None:
 def test_finds_the_lan_address_and_herdr(mac: FakeMac, capsys) -> None:
     flags = every_flag(mac)
     for flag in ("--host", "--herdr-bin"):
-        del flags[flags.index(flag):flags.index(flag) + 2]
+        del flags[flags.index(flag) : flags.index(flag) + 2]
 
     setup(mac, capsys, *flags)
 
@@ -815,7 +982,10 @@ def test_fails_when_no_other_name_is_given(mac: FakeMac, capsys) -> None:
     run = setup(mac, capsys, *every_flag(mac))
 
     assert run.code == 1
-    assert "the gateway has another host named studio; run again with another --name" in run.out
+    assert (
+        "the gateway has another host named studio; run again with another --name"
+        in run.out
+    )
     assert env(mac)["AGENT_BRIDGE_NAME"] == "studio"
     # The run it advises.
     run = setup(mac, capsys, "--name", "studio-2", answers=(ENROLLMENT,))
@@ -823,7 +993,9 @@ def test_fails_when_no_other_name_is_given(mac: FakeMac, capsys) -> None:
     assert "as studio-2" in run.out
 
 
-def test_leaves_enrolling_for_later_when_the_gateway_is_down(mac: FakeMac, capsys) -> None:
+def test_leaves_enrolling_for_later_when_the_gateway_is_down(
+    mac: FakeMac, capsys
+) -> None:
     mac.enroll_codes = [4]
 
     run = setup(mac, capsys, *every_flag(mac))
@@ -843,7 +1015,9 @@ def test_asks_for_another_string_when_one_is_refused(mac: FakeMac, capsys) -> No
     assert mac.ran("agent-bridge")[-1] == ("enroll", ENROLLMENT.replace("a", "b"))
 
 
-def test_stops_when_the_gateway_took_it_but_the_state_isnt_saved(mac: FakeMac, capsys) -> None:
+def test_stops_when_the_gateway_took_it_but_the_state_isnt_saved(
+    mac: FakeMac, capsys
+) -> None:
     mac.enroll_codes = [5]
 
     run = setup(mac, capsys, *every_flag(mac), answers=(ENROLLMENT,))
@@ -910,22 +1084,45 @@ TOKEN = "t" * 64
 CHECKOUT_COMMAND = "/Users/me/claude-remote-mcp/.venv/bin/agent-bridge"
 
 
-def installed(mac: FakeMac, *, enrolled: bool = True, **changes: str | None) -> dict[str, str]:
+def installed(
+    mac: FakeMac, *, enrolled: bool = True, **changes: str | None
+) -> dict[str, str]:
     """An install the checkout's setup script made: its env file, plist and enrollment, with
     the service on its port. A change of None leaves that setting out."""
-    values = {"TOKEN": TOKEN, "ALLOWED_ROOTS": str(mac.home / "Projects"), "HOST": "192.168.1.20", "PORT": "8765",
-              "NAME": "studio", "HERDR_BIN": str(mac.herdr), "CLAUDE_CONFIG_DIR": "", "TRUST_ROOT": ""}
+    values = {
+        "TOKEN": TOKEN,
+        "ALLOWED_ROOTS": str(mac.home / "Projects"),
+        "HOST": "192.168.1.20",
+        "PORT": "8765",
+        "NAME": "studio",
+        "HERDR_BIN": str(mac.herdr),
+        "CLAUDE_CONFIG_DIR": "",
+        "TRUST_ROOT": "",
+    }
     values.update(changes)
-    settings = {f"AGENT_BRIDGE_{key}": value for key, value in values.items() if value is not None}
+    settings = {
+        f"AGENT_BRIDGE_{key}": value
+        for key, value in values.items()
+        if value is not None
+    }
     mac.support.mkdir(parents=True)
     mac.env_file.write_text(common.env_text(settings))
     mac.plist.parent.mkdir(parents=True)
-    mac.plist.write_bytes(plistlib.dumps(macos.launch_agent(CHECKOUT_COMMAND, mac.home / "Library/Logs/agent-bridge.log")))
+    mac.plist.write_bytes(
+        plistlib.dumps(
+            macos.launch_agent(
+                CHECKOUT_COMMAND, mac.home / "Library/Logs/agent-bridge.log"
+            )
+        )
+    )
     port = int(values["PORT"] or macos.DEFAULT_PORT)
     mac.holders[port] = f"PID 7: {CHECKOUT_COMMAND} serve"
     mac.service_port = port
     if enrolled:
-        mac.gateway_token, mac.gateway_name = values["TOKEN"], values["NAME"] or "studio"
+        mac.gateway_token, mac.gateway_name = (
+            values["TOKEN"],
+            values["NAME"] or "studio",
+        )
         mac.save_gateway(mac.gateway_name)
     return settings
 
@@ -933,16 +1130,33 @@ def installed(mac: FakeMac, *, enrolled: bool = True, **changes: str | None) -> 
 def old_plist(mac: FakeMac, **environment: str) -> None:
     """A plist from before the env file, with the settings in it, running uvicorn."""
     mac.plist.parent.mkdir(parents=True)
-    mac.plist.write_bytes(plistlib.dumps({
-        "Label": LABEL,
-        "ProgramArguments": ["/Users/me/claude-remote-mcp/.venv/bin/uvicorn", "agent_bridge.app:main", "--factory",
-                             "--host", "127.0.0.1", "--port", "8770"],
-        "EnvironmentVariables": {"AGENT_BRIDGE_TOKEN": TOKEN, "AGENT_BRIDGE_ALLOWED_ROOTS": str(mac.home / "Projects"),
-                                 "AGENT_BRIDGE_HERDR_BIN": str(mac.herdr), **environment},
-    }))
+    mac.plist.write_bytes(
+        plistlib.dumps(
+            {
+                "Label": LABEL,
+                "ProgramArguments": [
+                    "/Users/me/claude-remote-mcp/.venv/bin/uvicorn",
+                    "agent_bridge.app:main",
+                    "--factory",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    "8770",
+                ],
+                "EnvironmentVariables": {
+                    "AGENT_BRIDGE_TOKEN": TOKEN,
+                    "AGENT_BRIDGE_ALLOWED_ROOTS": str(mac.home / "Projects"),
+                    "AGENT_BRIDGE_HERDR_BIN": str(mac.herdr),
+                    **environment,
+                },
+            }
+        )
+    )
 
 
-def test_a_rerun_asks_nothing_and_keeps_the_settings_and_the_enrollment(mac: FakeMac, capsys) -> None:
+def test_a_rerun_asks_nothing_and_keeps_the_settings_and_the_enrollment(
+    mac: FakeMac, capsys
+) -> None:
     settings = installed(mac)
 
     run = setup(mac, capsys)
@@ -962,7 +1176,10 @@ def test_takes_over_a_checkout_install(mac: FakeMac, capsys) -> None:
     run = setup(mac, capsys)
 
     assert run.code == 0, run.out
-    assert plistlib.loads(mac.plist.read_bytes())["ProgramArguments"] == [COMMAND, "serve"]
+    assert plistlib.loads(mac.plist.read_bytes())["ProgramArguments"] == [
+        COMMAND,
+        "serve",
+    ]
     assert mac.ran("launchctl")[-1] == ("bootstrap", "gui/501", str(mac.plist))
     # The gateway still reaches it under the same name, with the same token.
     assert mac.gateway_token == env(mac)["AGENT_BRIDGE_TOKEN"] == TOKEN
@@ -982,7 +1199,9 @@ def test_a_rerun_keeps_settings_setup_doesnt_write(mac: FakeMac, capsys) -> None
     assert "# a comment" not in mac.env_file.read_text()
 
 
-def test_a_hand_edited_env_file_is_read_as_the_bridge_reads_it(mac: FakeMac, capsys) -> None:
+def test_a_hand_edited_env_file_is_read_as_the_bridge_reads_it(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     # Keys in any case, the last one winning.
     with mac.env_file.open("a") as file:
@@ -1011,8 +1230,11 @@ def test_folder_trust_is_asked_once(mac: FakeMac, capsys) -> None:
 
     run = setup(mac, capsys, answers=("-",))
 
-    assert run.asked == ["Separate Claude config folder for agents [" + str(mac.home / ".claude-agents")
-                         + "; Enter for that, - for none"]
+    assert run.asked == [
+        "Separate Claude config folder for agents ["
+        + str(mac.home / ".claude-agents")
+        + "; Enter for that, - for none"
+    ]
     assert setup(mac, capsys).asked == []
 
 
@@ -1030,7 +1252,9 @@ def test_accounts_are_kept_changed_or_removed(mac: FakeMac, capsys) -> None:
     assert env(mac)["AGENT_BRIDGE_ACCOUNTS"] == accounts
 
 
-def test_the_installed_herdr_wins_over_the_one_found(mac: FakeMac, capsys, tmp_path: Path) -> None:
+def test_the_installed_herdr_wins_over_the_one_found(
+    mac: FakeMac, capsys, tmp_path: Path
+) -> None:
     installed(mac)
     other = tmp_path / "other-herdr"
     other.write_text("#!/bin/sh\n")
@@ -1051,7 +1275,9 @@ def test_the_port_the_service_holds_is_kept(mac: FakeMac, capsys) -> None:
     assert env(mac)["AGENT_BRIDGE_PORT"] == "8765"
 
 
-def test_an_installed_port_another_program_holds_is_named_and_a_free_one_offered(mac: FakeMac, capsys) -> None:
+def test_an_installed_port_another_program_holds_is_named_and_a_free_one_offered(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     mac.service_port = None
     mac.holders = {8765: "PID 42: python3 -m http.server 8765"}
@@ -1063,7 +1289,9 @@ def test_an_installed_port_another_program_holds_is_named_and_a_free_one_offered
     assert env(mac)["AGENT_BRIDGE_PORT"] == "8766"
 
 
-def test_an_installed_address_the_mac_no_longer_has_is_replaced(mac: FakeMac, capsys) -> None:
+def test_an_installed_address_the_mac_no_longer_has_is_replaced(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac, HOST="192.168.1.5")
 
     run = setup(mac, capsys)
@@ -1083,7 +1311,9 @@ def test_an_offline_rerun_keeps_the_installed_address(mac: FakeMac, capsys) -> N
     assert "no interface has 192.168.1.5 right now" in run.out
 
 
-def test_an_installed_ipv6_address_is_kept_in_ifconfigs_form(mac: FakeMac, capsys) -> None:
+def test_an_installed_ipv6_address_is_kept_in_ifconfigs_form(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac, HOST="FE80:0:0:0:0:0:0:1")
     mac.addresses = ("fe80::1",)
 
@@ -1099,7 +1329,10 @@ def test_an_installed_name_that_wont_do_is_asked_for(mac: FakeMac, capsys) -> No
 
     assert run.code == 0, run.out
     assert "The installed name" in run.out
-    assert run.asked[0] == "This host's name in agent ids, like studio-mac/w1:p1 [studio-mac"
+    assert (
+        run.asked[0]
+        == "This host's name in agent ids, like studio-mac/w1:p1 [studio-mac"
+    )
     assert env(mac)["AGENT_BRIDGE_NAME"] == "studio"
 
 
@@ -1110,7 +1343,10 @@ def test_an_installed_port_that_wont_do_is_refused(mac: FakeMac, capsys) -> None
     run = setup(mac, capsys)
 
     assert run.code == 1
-    assert "the installed port must be a number from 1 to 65535, not http; pass another --port" in run.out
+    assert (
+        "the installed port must be a number from 1 to 65535, not http; pass another --port"
+        in run.out
+    )
     assert mac.ran("launchctl") == []
 
 
@@ -1137,11 +1373,18 @@ def test_an_installed_token_that_wont_do_is_refused(mac: FakeMac, capsys) -> Non
 # --- Upgrading an install from before the env file ------------------------------------
 
 
-def test_an_upgrade_moves_the_plist_settings_into_the_env_file(mac: FakeMac, capsys) -> None:
+def test_an_upgrade_moves_the_plist_settings_into_the_env_file(
+    mac: FakeMac, capsys
+) -> None:
     accounts = '{"work": {"config_dir": null, "folders": ["/Users/me/work"]}}'
-    old_plist(mac, AGENT_BRIDGE_CLAUDE_CONFIG_DIR=str(mac.home / ".claude-agents"),
-              AGENT_BRIDGE_TRUST_ROOT=str(mac.home / "Projects"), AGENT_BRIDGE_ACCOUNTS=accounts,
-              AGENT_BRIDGE_MAX_AGENTS="3", PATH="/usr/bin")
+    old_plist(
+        mac,
+        AGENT_BRIDGE_CLAUDE_CONFIG_DIR=str(mac.home / ".claude-agents"),
+        AGENT_BRIDGE_TRUST_ROOT=str(mac.home / "Projects"),
+        AGENT_BRIDGE_ACCOUNTS=accounts,
+        AGENT_BRIDGE_MAX_AGENTS="3",
+        PATH="/usr/bin",
+    )
     mac.addresses = ("127.0.0.1",)
 
     run = setup(mac, capsys, "--name", "studio", "--enrollment", ENROLLMENT)
@@ -1157,11 +1400,15 @@ def test_an_upgrade_moves_the_plist_settings_into_the_env_file(mac: FakeMac, cap
     assert settings["AGENT_BRIDGE_ACCOUNTS"] == accounts
     assert settings["AGENT_BRIDGE_MAX_AGENTS"] == "3"
     assert "PATH" not in settings
-    assert plistlib.loads(mac.plist.read_bytes()) == macos.launch_agent(COMMAND, mac.home / "Library/Logs/agent-bridge.log")
+    assert plistlib.loads(mac.plist.read_bytes()) == macos.launch_agent(
+        COMMAND, mac.home / "Library/Logs/agent-bridge.log"
+    )
     assert "as studio" in run.out
 
 
-def test_an_upgrade_without_folder_trust_doesnt_ask_for_it(mac: FakeMac, capsys) -> None:
+def test_an_upgrade_without_folder_trust_doesnt_ask_for_it(
+    mac: FakeMac, capsys
+) -> None:
     old_plist(mac)
     mac.addresses = ("127.0.0.1",)
 
@@ -1185,7 +1432,9 @@ def test_a_rename_on_the_gateway_is_kept(mac: FakeMac, capsys) -> None:
     assert "as studio-2" in run.out
 
 
-def test_an_enrolled_host_with_no_name_installed_takes_the_gateways(mac: FakeMac, capsys) -> None:
+def test_an_enrolled_host_with_no_name_installed_takes_the_gateways(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac, NAME=None)
 
     run = setup(mac, capsys)
@@ -1195,7 +1444,9 @@ def test_an_enrolled_host_with_no_name_installed_takes_the_gateways(mac: FakeMac
 
 
 @pytest.mark.parametrize("lost", ["dropped", "other token"])
-def test_a_host_the_gateway_lost_is_asked_to_enroll_again(mac: FakeMac, capsys, lost: str) -> None:
+def test_a_host_the_gateway_lost_is_asked_to_enroll_again(
+    mac: FakeMac, capsys, lost: str
+) -> None:
     installed(mac)
     mac.gateway_token = None if lost == "dropped" else "o" * 64
 
@@ -1211,7 +1462,8 @@ def test_a_host_the_gateway_lost_is_asked_to_enroll_again(mac: FakeMac, capsys, 
 
 
 def test_a_host_the_gateway_lost_after_setup_asked_keeps_checks_advice(
-        mac: FakeMac, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+    mac: FakeMac, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Unreachable when setup asks first, so it keeps the enrollment; reinstalled by the checks.
     installed(mac)
     mac.gateway_token = None
@@ -1231,7 +1483,9 @@ def test_a_host_the_gateway_lost_after_setup_asked_keeps_checks_advice(
     assert f"isn't enrolled with the gateway. {ENROLL_AGAIN}" in run.out
 
 
-def test_a_host_the_gateway_lost_and_left_unenrolled_says_so(mac: FakeMac, capsys) -> None:
+def test_a_host_the_gateway_lost_and_left_unenrolled_says_so(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     mac.gateway_token = None
 
@@ -1241,7 +1495,9 @@ def test_a_host_the_gateway_lost_and_left_unenrolled_says_so(mac: FakeMac, capsy
     assert "didn't confirm it has it as studio (see the warning above)" in run.out
 
 
-def test_a_gateway_that_cant_be_asked_keeps_the_enrollment(mac: FakeMac, capsys) -> None:
+def test_a_gateway_that_cant_be_asked_keeps_the_enrollment(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     mac.gateway_down = True
 
@@ -1249,10 +1505,15 @@ def test_a_gateway_that_cant_be_asked_keeps_the_enrollment(mac: FakeMac, capsys)
 
     assert run.code == 0, run.out
     assert run.asked == []
-    assert "couldn't check with the gateway at http://10.0.0.1:8766 right now (ConnectError)" in run.out
+    assert (
+        "couldn't check with the gateway at http://10.0.0.1:8766 right now (ConnectError)"
+        in run.out
+    )
 
 
-def test_a_new_name_on_an_enrolled_host_renames_it_on_the_gateway(mac: FakeMac, capsys) -> None:
+def test_a_new_name_on_an_enrolled_host_renames_it_on_the_gateway(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
 
     run = setup(mac, capsys, "--name", "studio-2")
@@ -1264,7 +1525,9 @@ def test_a_new_name_on_an_enrolled_host_renames_it_on_the_gateway(mac: FakeMac, 
     assert "as studio-2" in run.out
 
 
-def test_a_new_name_with_a_bad_enrollment_string_isnt_renamed(mac: FakeMac, capsys) -> None:
+def test_a_new_name_with_a_bad_enrollment_string_isnt_renamed(
+    mac: FakeMac, capsys
+) -> None:
     settings = installed(mac)
 
     run = setup(mac, capsys, "--name", "studio-2", "--enrollment", "crm1@typo")
@@ -1289,19 +1552,26 @@ def test_a_new_name_taken_on_the_gateway_changes_nothing(mac: FakeMac, capsys) -
 
 
 @pytest.mark.parametrize("code", [4, 6])
-def test_a_new_name_the_gateway_cant_take_is_renamed_by_enrolling_again(mac: FakeMac, capsys, code: int) -> None:
+def test_a_new_name_the_gateway_cant_take_is_renamed_by_enrolling_again(
+    mac: FakeMac, capsys, code: int
+) -> None:
     installed(mac)
     mac.rename_codes = [code]
 
     run = setup(mac, capsys, "--name", "studio-2", answers=(ENROLLMENT,))
 
     assert run.code == 0, run.out
-    assert "The gateway has this host as studio; enrolling again renames it studio-2." in run.out
+    assert (
+        "The gateway has this host as studio; enrolling again renames it studio-2."
+        in run.out
+    )
     assert mac.ran("agent-bridge")[-1] == ("enroll", ENROLLMENT)
     assert "as studio-2" in run.out
 
 
-def test_a_new_name_left_unrenamed_says_the_gateway_kept_the_old_one(mac: FakeMac, capsys) -> None:
+def test_a_new_name_left_unrenamed_says_the_gateway_kept_the_old_one(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     mac.rename_codes = [4]
 
@@ -1311,7 +1581,9 @@ def test_a_new_name_left_unrenamed_says_the_gateway_kept_the_old_one(mac: FakeMa
     assert "The gateway still has it as studio, not studio-2" in run.out
 
 
-def test_a_rename_the_state_file_missed_isnt_asked_to_enroll(mac: FakeMac, capsys) -> None:
+def test_a_rename_the_state_file_missed_isnt_asked_to_enroll(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     mac.rename_codes = [5]
 
@@ -1322,14 +1594,19 @@ def test_a_rename_the_state_file_missed_isnt_asked_to_enroll(mac: FakeMac, capsy
     assert "as studio-2" in run.out
 
 
-def test_setup_stopping_after_a_rename_says_the_gateway_has_the_new_name(mac: FakeMac, capsys) -> None:
+def test_setup_stopping_after_a_rename_says_the_gateway_has_the_new_name(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     mac.bootstrap_failures = macos.BOOTSTRAPS
 
     run = setup(mac, capsys, "--name", "studio-2")
 
     assert run.code == 1
-    assert "note: the gateway has this host as studio-2 now; the next run takes that name." in run.out
+    assert (
+        "note: the gateway has this host as studio-2 now; the next run takes that name."
+        in run.out
+    )
 
 
 def test_a_taken_name_on_a_rerun_keeps_the_install(mac: FakeMac, capsys) -> None:
@@ -1346,7 +1623,9 @@ def test_a_taken_name_on_a_rerun_keeps_the_install(mac: FakeMac, capsys) -> None
 # --- A new token ----------------------------------------------------------------------
 
 
-def test_rotate_token_replaces_the_token_and_enrolls_again(mac: FakeMac, capsys) -> None:
+def test_rotate_token_replaces_the_token_and_enrolls_again(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
 
     run = setup(mac, capsys, "--rotate-token", "--enrollment", ENROLLMENT)
@@ -1359,7 +1638,9 @@ def test_rotate_token_replaces_the_token_and_enrolls_again(mac: FakeMac, capsys)
     assert ENROLL_AGAIN not in run.out
 
 
-def test_rotate_token_without_an_enrollment_string_changes_nothing(mac: FakeMac, capsys) -> None:
+def test_rotate_token_without_an_enrollment_string_changes_nothing(
+    mac: FakeMac, capsys
+) -> None:
     settings = installed(mac)
 
     run = setup(mac, capsys, "--rotate-token")
@@ -1371,7 +1652,9 @@ def test_rotate_token_without_an_enrollment_string_changes_nothing(mac: FakeMac,
 
 
 @pytest.mark.parametrize("codes", [[1], [3]])
-def test_rotate_token_puts_the_installed_token_back_when_enrolling_fails(mac: FakeMac, capsys, codes: list) -> None:
+def test_rotate_token_puts_the_installed_token_back_when_enrolling_fails(
+    mac: FakeMac, capsys, codes: list
+) -> None:
     installed(mac)
     mac.enroll_codes = codes
 
@@ -1383,7 +1666,9 @@ def test_rotate_token_puts_the_installed_token_back_when_enrolling_fails(mac: Fa
     assert mac.ran("launchctl")[-1][0] == "bootstrap"
 
 
-def test_rotate_token_puts_the_installed_token_back_when_launchd_wont_start_it(mac: FakeMac, capsys) -> None:
+def test_rotate_token_puts_the_installed_token_back_when_launchd_wont_start_it(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     mac.bootstrap_failures = 2 * macos.BOOTSTRAPS
 
@@ -1395,7 +1680,9 @@ def test_rotate_token_puts_the_installed_token_back_when_launchd_wont_start_it(m
     assert env(mac)["AGENT_BRIDGE_TOKEN"] == TOKEN
 
 
-def test_rotate_token_puts_the_installed_token_back_when_the_plist_cant_be_written(mac: FakeMac, capsys) -> None:
+def test_rotate_token_puts_the_installed_token_back_when_the_plist_cant_be_written(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     mac.plist.unlink()
     mac.plist.parent.rmdir()
@@ -1409,21 +1696,29 @@ def test_rotate_token_puts_the_installed_token_back_when_the_plist_cant_be_writt
     assert env(mac)["AGENT_BRIDGE_TOKEN"] == TOKEN
 
 
-def test_rotate_token_puts_the_installed_token_back_on_ctrl_c(mac: FakeMac, capsys) -> None:
+def test_rotate_token_puts_the_installed_token_back_on_ctrl_c(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     mac.enroll_codes = [1]
 
     def interrupted() -> str:
         raise KeyboardInterrupt
 
-    options = macos.Options.from_args(cli._parser().parse_args(["setup", "--rotate-token", "--enrollment", ENROLLMENT]))
+    options = macos.Options.from_args(
+        cli._parser().parse_args(
+            ["setup", "--rotate-token", "--enrollment", ENROLLMENT]
+        )
+    )
     with pytest.raises(KeyboardInterrupt):
         macos.setup(options, mac, interrupted)
 
     assert env(mac)["AGENT_BRIDGE_TOKEN"] == TOKEN
 
 
-def test_rotate_token_keeps_the_new_token_when_enroll_says_the_gateway_took_it(mac: FakeMac, capsys) -> None:
+def test_rotate_token_keeps_the_new_token_when_enroll_says_the_gateway_took_it(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     mac.enroll_codes = [5]
 
@@ -1433,11 +1728,15 @@ def test_rotate_token_keeps_the_new_token_when_enroll_says_the_gateway_took_it(m
     assert "state file couldn't be written" in run.out
 
 
-def test_rotate_token_keeps_the_new_token_when_the_gateway_has_it(mac: FakeMac, capsys) -> None:
+def test_rotate_token_keeps_the_new_token_when_the_gateway_has_it(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     original = mac.bridge
 
-    def took_it_but_lost_the_answer(*args: str, capture: bool = False) -> tuple[int, str]:
+    def took_it_but_lost_the_answer(
+        *args: str, capture: bool = False
+    ) -> tuple[int, str]:
         if args[0] == "enroll":
             mac.gateway_token = mac.env("TOKEN")
             return 1, ""
@@ -1451,7 +1750,9 @@ def test_rotate_token_keeps_the_new_token_when_the_gateway_has_it(mac: FakeMac, 
     assert env(mac)["AGENT_BRIDGE_TOKEN"] == mac.gateway_token != TOKEN
 
 
-def test_a_new_token_on_a_host_enrolled_before_asks_for_an_enrollment_string(mac: FakeMac, capsys) -> None:
+def test_a_new_token_on_a_host_enrolled_before_asks_for_an_enrollment_string(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac, TOKEN=None)
 
     run = setup(mac, capsys, answers=("",))
@@ -1469,9 +1770,13 @@ def uninstall(mac: FakeMac, capsys: pytest.CaptureFixture) -> tuple[int, str]:
     return code, out + err
 
 
-def test_uninstall_leaves_the_gateway_then_removes_the_service_and_files(mac: FakeMac, capsys) -> None:
+def test_uninstall_leaves_the_gateway_then_removes_the_service_and_files(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
-    mac.herdr_plist.write_bytes(plistlib.dumps(macos.herdr_launch_agent(COMMAND, str(mac.herdr), mac.herdr_log)))
+    mac.herdr_plist.write_bytes(
+        plistlib.dumps(macos.herdr_launch_agent(COMMAND, str(mac.herdr), mac.herdr_log))
+    )
     mac.log.parent.mkdir(parents=True)
     mac.log.write_text("log\n")
     mac.herdr_log.write_text("log\n")
@@ -1481,17 +1786,29 @@ def test_uninstall_leaves_the_gateway_then_removes_the_service_and_files(mac: Fa
     assert code == 0
     assert mac.ran("agent-bridge") == [("unenroll",)]
     assert mac.gateway_token is None
-    assert mac.ran("launchctl") == [("bootout", f"gui/501/{LABEL}"), ("bootout", f"gui/501/{HERDR_LABEL}")]
-    assert not any(path.exists() for path in (mac.plist, mac.log, mac.support, mac.herdr_plist, mac.herdr_log))
+    assert mac.ran("launchctl") == [
+        ("bootout", f"gui/501/{LABEL}"),
+        ("bootout", f"gui/501/{HERDR_LABEL}"),
+    ]
+    assert not any(
+        path.exists()
+        for path in (mac.plist, mac.log, mac.support, mac.herdr_plist, mac.herdr_log)
+    )
     assert mac.herdr_up
     assert "herdr's server, if it runs, keeps running" in out
     assert "agent-bridge is removed" in out
 
 
-def test_uninstall_gives_herdr_its_resume_back_and_removes_the_saved_agents(mac: FakeMac, capsys) -> None:
+def test_uninstall_gives_herdr_its_resume_back_and_removes_the_saved_agents(
+    mac: FakeMac, capsys
+) -> None:
     setup(mac, capsys, *every_flag(mac))
     agents = mac.state_file.with_name("agents.json")
-    for path in (agents, agents.with_name("agents.json.tmp"), agents.with_name("agents.json.lock")):
+    for path in (
+        agents,
+        agents.with_name("agents.json.tmp"),
+        agents.with_name("agents.json.lock"),
+    ):
         path.write_text("{}")
 
     code, out = uninstall(mac, capsys)
@@ -1502,7 +1819,9 @@ def test_uninstall_gives_herdr_its_resume_back_and_removes_the_saved_agents(mac:
     assert "Left" not in out
 
 
-def test_uninstall_after_no_herdr_service_removes_its_marker(mac: FakeMac, capsys) -> None:
+def test_uninstall_after_no_herdr_service_removes_its_marker(
+    mac: FakeMac, capsys
+) -> None:
     setup(mac, capsys, *every_flag(mac), "--no-herdr-service")
     assert (mac.support / "no-herdr-agent").exists()
 
@@ -1513,7 +1832,9 @@ def test_uninstall_after_no_herdr_service_removes_its_marker(mac: FakeMac, capsy
     assert "Left" not in out
 
 
-def test_uninstall_of_a_host_never_enrolled_says_how_to_remove_one_added_by_hand(mac: FakeMac, capsys) -> None:
+def test_uninstall_of_a_host_never_enrolled_says_how_to_remove_one_added_by_hand(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac, enrolled=False)
 
     _, out = uninstall(mac, capsys)
@@ -1544,11 +1865,14 @@ def test_uninstall_keeps_a_folder_with_other_files_in_it(mac: FakeMac, capsys) -
 
 
 @pytest.mark.parametrize("failure", ["unenroll fails", "the bridge can't run"])
-def test_uninstall_still_removes_the_service_and_files(mac: FakeMac, capsys, failure: str) -> None:
+def test_uninstall_still_removes_the_service_and_files(
+    mac: FakeMac, capsys, failure: str
+) -> None:
     installed(mac)
     if failure == "unenroll fails":
         mac.unenroll_code = 1
     else:
+
         def missing(*args: str, capture: bool = False) -> tuple[int, str]:
             raise macos.Refused(f"can't run {COMMAND} (No such file or directory)")
 
@@ -1561,7 +1885,9 @@ def test_uninstall_still_removes_the_service_and_files(mac: FakeMac, capsys, fai
     assert not mac.plist.exists() and not mac.support.exists()
 
 
-def test_uninstalling_twice_says_nothing_about_a_folder_that_is_gone(mac: FakeMac, capsys) -> None:
+def test_uninstalling_twice_says_nothing_about_a_folder_that_is_gone(
+    mac: FakeMac, capsys
+) -> None:
     installed(mac)
     uninstall(mac, capsys)
 
@@ -1606,7 +1932,9 @@ def nothing_changed(mac: FakeMac) -> bool:
         ({"claude_config_dir": "/tmp/${HOME}"}, "can't contain ${"),
     ],
 )
-def test_refuses_a_value_the_bridge_would_refuse(mac: FakeMac, capsys, change: dict, reason: str) -> None:
+def test_refuses_a_value_the_bridge_would_refuse(
+    mac: FakeMac, capsys, change: dict, reason: str
+) -> None:
     run = setup(mac, capsys, *every_flag(mac, **change))
 
     assert run.code == 1
@@ -1614,7 +1942,9 @@ def test_refuses_a_value_the_bridge_would_refuse(mac: FakeMac, capsys, change: d
     assert nothing_changed(mac)
 
 
-def test_writes_quotes_and_backslashes_as_the_bridge_reads_them(mac: FakeMac, capsys) -> None:
+def test_writes_quotes_and_backslashes_as_the_bridge_reads_them(
+    mac: FakeMac, capsys
+) -> None:
     roots = f"{mac.home}/O'Brien\\"
 
     run = setup(mac, capsys, *every_flag(mac, roots=roots))
@@ -1623,7 +1953,9 @@ def test_writes_quotes_and_backslashes_as_the_bridge_reads_them(mac: FakeMac, ca
     assert env(mac)["AGENT_BRIDGE_ALLOWED_ROOTS"] == roots
 
 
-def test_refuses_settings_that_wouldnt_read_back(mac: FakeMac, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_refuses_settings_that_wouldnt_read_back(
+    mac: FakeMac, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(common, "dotenv_values", lambda path: {})
 
     run = setup(mac, capsys, *every_flag(mac))
@@ -1676,7 +2008,7 @@ def test_refuses_under_uvx(mac: FakeMac, capsys) -> None:
 def test_refuses_without_a_lan_address(mac: FakeMac, capsys) -> None:
     mac.lan = None
     flags = every_flag(mac)
-    del flags[flags.index("--host"):flags.index("--host") + 2]
+    del flags[flags.index("--host") : flags.index("--host") + 2]
 
     run = setup(mac, capsys, *flags)
 
@@ -1688,7 +2020,7 @@ def test_refuses_without_a_lan_address(mac: FakeMac, capsys) -> None:
 def test_refuses_without_herdr(mac: FakeMac, capsys) -> None:
     mac.herdr = None
     flags = every_flag(mac)
-    del flags[flags.index("--herdr-bin"):flags.index("--herdr-bin") + 2]
+    del flags[flags.index("--herdr-bin") : flags.index("--herdr-bin") + 2]
 
     run = setup(mac, capsys, *flags)
 
@@ -1697,7 +2029,9 @@ def test_refuses_without_herdr(mac: FakeMac, capsys) -> None:
     assert nothing_changed(mac)
 
 
-def test_ignores_settings_in_the_environment(mac: FakeMac, capsys, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ignores_settings_in_the_environment(
+    mac: FakeMac, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("AGENT_BRIDGE_PORT", "not a port")
 
     run = setup(mac, capsys, *every_flag(mac))
@@ -1715,9 +2049,14 @@ def test_ignores_settings_in_the_environment(mac: FakeMac, capsys, monkeypatch: 
         # uv tool's shim, which `uv tool upgrade` keeps.
         ("/Users/me/.local/bin/agent-bridge", "/Users/me/.local/bin/agent-bridge"),
         # A Homebrew version's own folder goes at the next upgrade; its opt link stays.
-        ("/opt/homebrew/Cellar/agent-bridge/0.1.0/bin/agent-bridge", "/opt/homebrew/opt/agent-bridge/bin/agent-bridge"),
-        ("/opt/homebrew/Cellar/agent-bridge/0.1.0/libexec/bin/agent-bridge",
-         "/opt/homebrew/opt/agent-bridge/libexec/bin/agent-bridge"),
+        (
+            "/opt/homebrew/Cellar/agent-bridge/0.1.0/bin/agent-bridge",
+            "/opt/homebrew/opt/agent-bridge/bin/agent-bridge",
+        ),
+        (
+            "/opt/homebrew/Cellar/agent-bridge/0.1.0/libexec/bin/agent-bridge",
+            "/opt/homebrew/opt/agent-bridge/libexec/bin/agent-bridge",
+        ),
     ],
 )
 def test_runs_a_path_that_survives_upgrades(invoked: str, runs: str) -> None:
@@ -1730,7 +2069,9 @@ def test_finds_a_command_run_by_name_on_the_path(tmp_path: Path) -> None:
     command.parent.mkdir()
     command.touch()
 
-    assert macos.stable_command("agent-bridge", which=lambda name: str(tmp_path / "bin" / name)) == str(command)
+    assert macos.stable_command(
+        "agent-bridge", which=lambda name: str(tmp_path / "bin" / name)
+    ) == str(command)
 
 
 def install_link(link: Path, target: Path) -> None:
@@ -1745,21 +2086,31 @@ def test_runs_homebrews_opt_link_for_its_bin_link(tmp_path: Path) -> None:
     script = tmp_path / "Cellar/agent-bridge/0.2.3/libexec/bin/agent-bridge"
     install_link(tmp_path / "Cellar/agent-bridge/0.2.3/bin/agent-bridge", script)
     (tmp_path / "bin").mkdir()
-    (tmp_path / "bin/agent-bridge").symlink_to("../Cellar/agent-bridge/0.2.3/bin/agent-bridge")
+    (tmp_path / "bin/agent-bridge").symlink_to(
+        "../Cellar/agent-bridge/0.2.3/bin/agent-bridge"
+    )
 
-    assert macos.stable_command(str(tmp_path / "bin/agent-bridge")) == str(tmp_path / "opt/agent-bridge/bin/agent-bridge")
+    assert macos.stable_command(str(tmp_path / "bin/agent-bridge")) == str(
+        tmp_path / "opt/agent-bridge/bin/agent-bridge"
+    )
 
 
-def test_runs_homebrews_opt_link_for_a_bin_reached_through_a_linked_folder(tmp_path: Path) -> None:
+def test_runs_homebrews_opt_link_for_a_bin_reached_through_a_linked_folder(
+    tmp_path: Path,
+) -> None:
     # ~/bin links to Homebrew's bin, whose agent-bridge links to ../Cellar/...
     prefix = tmp_path / "homebrew"
     version = prefix / "Cellar/agent-bridge/0.2.3"
     install_link(version / "bin/agent-bridge", version / "libexec/bin/agent-bridge")
     (prefix / "bin").mkdir()
-    (prefix / "bin/agent-bridge").symlink_to("../Cellar/agent-bridge/0.2.3/bin/agent-bridge")
+    (prefix / "bin/agent-bridge").symlink_to(
+        "../Cellar/agent-bridge/0.2.3/bin/agent-bridge"
+    )
     (tmp_path / "bin").symlink_to(prefix / "bin")
 
-    assert macos.stable_command(str(tmp_path / "bin/agent-bridge")) == str(prefix / "opt/agent-bridge/bin/agent-bridge")
+    assert macos.stable_command(str(tmp_path / "bin/agent-bridge")) == str(
+        prefix / "opt/agent-bridge/bin/agent-bridge"
+    )
 
 
 def test_keeps_homebrews_opt_link(tmp_path: Path) -> None:
@@ -1778,7 +2129,11 @@ def test_keeps_homebrews_opt_link(tmp_path: Path) -> None:
 
 def test_keeps_uv_tools_link(tmp_path: Path) -> None:
     link = tmp_path / ".local/bin/agent-bridge"
-    install_link(link, tmp_path / ".local/share/uv/tools/claude-remote-mcp-agent-bridge/bin/agent-bridge")
+    install_link(
+        link,
+        tmp_path
+        / ".local/share/uv/tools/claude-remote-mcp-agent-bridge/bin/agent-bridge",
+    )
 
     assert macos.stable_command(str(link)) == str(link)
 
@@ -1796,7 +2151,9 @@ def outputs(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, ...], str]:
 
 LSOF = ("lsof", "-nP", "-iTCP:8765", "-sTCP:LISTEN", "-t")
 NETSTAT = ("netstat", "-anv", "-p", "tcp")
-NETSTAT_HEADER = "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)\n"
+NETSTAT_HEADER = (
+    "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)\n"
+)
 
 
 def test_names_your_own_program_on_the_port(outputs: dict) -> None:
@@ -1807,47 +2164,64 @@ def test_names_your_own_program_on_the_port(outputs: dict) -> None:
 
 
 def test_sees_another_users_program_on_the_port(outputs: dict) -> None:
-    outputs[NETSTAT] = NETSTAT_HEADER + "tcp4       0      0  *.8765                 *.*                    LISTEN\n"
+    outputs[NETSTAT] = (
+        NETSTAT_HEADER
+        + "tcp4       0      0  *.8765                 *.*                    LISTEN\n"
+    )
 
     assert macos.MacSystem().port_holder(8765) == "another user's program"
 
 
-@pytest.mark.parametrize(("job", "serves"), [("123", True), ("456", False), (None, False)])
+@pytest.mark.parametrize(
+    ("job", "serves"), [("123", True), ("456", False), (None, False)]
+)
 def test_the_service_holds_the_port_when_launchd_runs_the_listener(
     outputs: dict, monkeypatch: pytest.MonkeyPatch, job: str | None, serves: bool
 ) -> None:
     monkeypatch.setattr(macos.os, "getuid", lambda: 501)
     outputs[LSOF] = "123\n"
     if job is not None:
-        outputs[("launchctl", "print", f"gui/501/{LABEL}")] = f"gui/501/{LABEL} = {{\n\tstate = running\n\tpid = {job}\n}}\n"
+        outputs[("launchctl", "print", f"gui/501/{LABEL}")] = (
+            f"gui/501/{LABEL} = {{\n\tstate = running\n\tpid = {job}\n}}\n"
+        )
 
     assert macos.MacSystem().serves(8765) is serves
 
 
-@pytest.mark.parametrize(("listed", "disabled"), [
-    (f'\t"{LABEL}" => disabled\n', True),
-    (f'\t"{LABEL}" => true\n', True),
-    (f'\t"{LABEL}" => enabled\n', False),
-    (f'\t"{LABEL}-TEST" => disabled\n', False),
-    ("", False),
-])
+@pytest.mark.parametrize(
+    ("listed", "disabled"),
+    [
+        (f'\t"{LABEL}" => disabled\n', True),
+        (f'\t"{LABEL}" => true\n', True),
+        (f'\t"{LABEL}" => enabled\n', False),
+        (f'\t"{LABEL}-TEST" => disabled\n', False),
+        ("", False),
+    ],
+)
 def test_reads_whether_the_launch_agent_is_disabled(
     outputs: dict, monkeypatch: pytest.MonkeyPatch, listed: str, disabled: bool
 ) -> None:
     monkeypatch.setattr(macos.os, "getuid", lambda: 501)
-    outputs[("launchctl", "print-disabled", "gui/501")] = f"disabled services = {{\n{listed}}}\n"
+    outputs[("launchctl", "print-disabled", "gui/501")] = (
+        f"disabled services = {{\n{listed}}}\n"
+    )
 
     assert macos.MacSystem().disabled() is disabled
 
 
-@pytest.mark.parametrize(("printed", "running"), [
-    ('{"status":"running","running":true}', True),
-    ('{"status":"stopped","running":false}', False),
-    ("", False),
-    ("not json", False),
-    ("[]", False),
-])
-def test_reads_whether_herdrs_server_runs(outputs: dict, printed: str, running: bool) -> None:
+@pytest.mark.parametrize(
+    ("printed", "running"),
+    [
+        ('{"status":"running","running":true}', True),
+        ('{"status":"stopped","running":false}', False),
+        ("", False),
+        ("not json", False),
+        ("[]", False),
+    ],
+)
+def test_reads_whether_herdrs_server_runs(
+    outputs: dict, printed: str, running: bool
+) -> None:
     outputs[("/bin/herdr", "status", "server", "--json")] = printed
 
     assert macos.MacSystem().herdr_running("/bin/herdr") is running
@@ -1863,7 +2237,9 @@ def test_a_free_port_has_no_holder(outputs: dict) -> None:
 
 
 def test_finds_the_address_of_the_default_routes_interface(outputs: dict) -> None:
-    outputs[("route", "-n", "get", "default")] = "   route to: default\n   interface: en0\n"
+    outputs[("route", "-n", "get", "default")] = (
+        "   route to: default\n   interface: en0\n"
+    )
     outputs[("ipconfig", "getifaddr", "en0")] = "192.168.1.20\n"
 
     assert macos.MacSystem().lan_address() == "192.168.1.20"
@@ -1875,7 +2251,12 @@ def test_no_default_route_has_no_address(outputs: dict) -> None:
 
 @pytest.mark.parametrize(
     ("address", "has"),
-    [("192.168.1.20", True), ("fe80::1", True), ("127.0.0.1", True), ("192.168.1.2", False)],
+    [
+        ("192.168.1.20", True),
+        ("fe80::1", True),
+        ("127.0.0.1", True),
+        ("192.168.1.2", False),
+    ],
 )
 def test_knows_the_interfaces_addresses(outputs: dict, address: str, has: bool) -> None:
     outputs[("ifconfig",)] = (
@@ -1887,14 +2268,18 @@ def test_knows_the_interfaces_addresses(outputs: dict, address: str, has: bool) 
     assert macos.MacSystem().has_address(address) is has
 
 
-def test_knows_a_checkout_and_uvx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_knows_a_checkout_and_uvx(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     (tmp_path / "agent-bridge").mkdir()
     (tmp_path / "agent-bridge" / "pyproject.toml").write_text("")
     monkeypatch.setattr(sys, "prefix", str(tmp_path / ".venv"))
     assert macos.MacSystem().in_checkout()
     assert not macos.MacSystem().in_uv_cache()
 
-    monkeypatch.setattr(sys, "prefix", "/Users/me/.cache/uv/archive-v0/m4XVlWm3syEIKOSH")
+    monkeypatch.setattr(
+        sys, "prefix", "/Users/me/.cache/uv/archive-v0/m4XVlWm3syEIKOSH"
+    )
     assert not macos.MacSystem().in_checkout()
     assert macos.MacSystem().in_uv_cache()
 
@@ -1907,10 +2292,15 @@ def test_finds_the_homebrew_and_uv_installs(
     monkeypatch.setattr(macos.MacSystem, "homebrew_commands", (str(brew),))
     assert macos.MacSystem().installs() == []
 
-    install_link(brew, tmp_path / "opt/homebrew/Cellar/agent-bridge/0.2.3/bin/agent-bridge")
+    install_link(
+        brew, tmp_path / "opt/homebrew/Cellar/agent-bridge/0.2.3/bin/agent-bridge"
+    )
     assert macos.MacSystem().installs() == ["Homebrew"]
 
-    install_link(tmp_path / ".local/bin/agent-bridge", tmp_path / ".local/share/uv/tools/x/bin/agent-bridge")
+    install_link(
+        tmp_path / ".local/bin/agent-bridge",
+        tmp_path / ".local/share/uv/tools/x/bin/agent-bridge",
+    )
     assert macos.MacSystem().installs() == ["Homebrew", "uv"]
 
 
@@ -1919,7 +2309,10 @@ def test_tells_pipx_from_uv(
 ) -> None:
     set_home(tmp_path)
     monkeypatch.setattr(macos.MacSystem, "homebrew_commands", ())
-    install_link(tmp_path / ".local/bin/agent-bridge", tmp_path / ".local/pipx/venvs/x/bin/agent-bridge")
+    install_link(
+        tmp_path / ".local/bin/agent-bridge",
+        tmp_path / ".local/pipx/venvs/x/bin/agent-bridge",
+    )
 
     assert macos.MacSystem().installs() == ["pipx"]
 
@@ -1941,7 +2334,11 @@ def test_finds_herdr_on_the_path_else_in_the_usual_places(
 
     monkeypatch.setattr(flow.shutil, "which", lambda name: None)
     # Not executable: passed over.
-    assert macos.MacSystem().find_herdr() in (None, "/opt/homebrew/bin/herdr", "/usr/local/bin/herdr")
+    assert macos.MacSystem().find_herdr() in (
+        None,
+        "/opt/homebrew/bin/herdr",
+        "/usr/local/bin/herdr",
+    )
     local.chmod(0o755)
     assert macos.MacSystem().find_herdr() == str(local)
 
@@ -1953,11 +2350,15 @@ def test_cant_run_a_missing_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(flow.subprocess, "run", run)
     monkeypatch.setattr(sys, "argv", [COMMAND, "setup"])
 
-    with pytest.raises(macos.Refused, match=f"can't run {COMMAND} \\(No such file or directory\\)"):
+    with pytest.raises(
+        macos.Refused, match=f"can't run {COMMAND} \\(No such file or directory\\)"
+    ):
         macos.MacSystem().bridge("check", capture=True)
 
 
-def test_runs_the_bridge_without_its_settings_in_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_runs_the_bridge_without_its_settings_in_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     ran = {}
 
     def run(argv: list[str], **options) -> object:
@@ -1978,8 +2379,13 @@ def test_runs_the_bridge_without_its_settings_in_the_environment(monkeypatch: py
 
 
 @pytest.mark.parametrize("command", ["setup", "uninstall"])
-def test_setup_and_uninstall_are_not_for_other_platforms(monkeypatch: pytest.MonkeyPatch, capsys, command: str) -> None:
+def test_setup_and_uninstall_are_not_for_other_platforms(
+    monkeypatch: pytest.MonkeyPatch, capsys, command: str
+) -> None:
     monkeypatch.setattr(sys, "platform", "freebsd14")
 
     assert cli.main([command]) == 1
-    assert f"agent-bridge {command} is for macOS, Linux and Windows" in capsys.readouterr().err
+    assert (
+        f"agent-bridge {command} is for macOS, Linux and Windows"
+        in capsys.readouterr().err
+    )

@@ -103,7 +103,10 @@ def read_approval(snapshot: str) -> Approval:
     rules = [len(line.strip()) for line in snapshot.splitlines() if _RULE.match(line)]
     width = max(rules, default=None)
     lines = [line.rstrip() for line in snapshot.splitlines() if line.strip()]
-    fallback = Approval(question="\n".join(line.strip() for line in lines[-APPROVAL_FALLBACK_LINES:]), options=[])
+    fallback = Approval(
+        question="\n".join(line.strip() for line in lines[-APPROVAL_FALLBACK_LINES:]),
+        options=[],
+    )
     block = _option_block(lines, width)
     if block is None:
         return fallback
@@ -121,12 +124,19 @@ def read_approval(snapshot: str) -> Approval:
         if len(question) == APPROVAL_CONTEXT_LINES:
             break
     text = "\n".join(question)[-MAX_QUESTION_CHARS * 2 :]
-    return Approval(question=text, options=[ApprovalOption(key=key, label=label) for key, label in options])
+    return Approval(
+        question=text,
+        options=[ApprovalOption(key=key, label=label) for key, label in options],
+    )
 
 
-def _option_block(lines: list[str], width: int | None) -> tuple[int, list[tuple[str, str]]] | None:
+def _option_block(
+    lines: list[str], width: int | None
+) -> tuple[int, list[tuple[str, str]]] | None:
     """Where the last numbered block starts, and its options, if it counts 1, 2, … up."""
-    last = next((i for i in range(len(lines) - 1, -1, -1) if _OPTION.match(lines[i])), None)
+    last = next(
+        (i for i in range(len(lines) - 1, -1, -1) if _OPTION.match(lines[i])), None
+    )
     if last is None:
         return None
     # Walk up from the last option over options, the lines under them and rules.
@@ -144,7 +154,12 @@ def _option_block(lines: list[str], width: int | None) -> tuple[int, list[tuple[
         match = _OPTION.match(line)
         if match:
             options.append((match.group(1), match.group(2).strip()))
-        elif previous is not None and not _ANY_RULE.match(line) and width and _wraps(previous, line, width):
+        elif (
+            previous is not None
+            and not _ANY_RULE.match(line)
+            and width
+            and _wraps(previous, line, width)
+        ):
             # The label goes on here; otherwise this is a description.
             key, label = options[-1]
             options[-1] = (key, f"{label} {line.strip()}")
