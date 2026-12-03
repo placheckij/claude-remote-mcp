@@ -1166,6 +1166,30 @@ def test_emergency_broadcast_names_hosts_it_couldnt_reach(make) -> None:
     assert text == "Sent to 1 agent.\nCouldn't reach linux."
 
 
+@pytest.mark.parametrize("api_version", [0, 3])
+def test_emergency_broadcast_names_a_host_out_of_range_and_doesnt_call_it(make, api_version: int) -> None:
+    gateway = make(["mac", "old"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    gateway.route("old", "GET", "/info", httpx.Response(200, json=info("old", api_version)))
+    text = gateway.call("emergency_broadcast", text="stop", sender="owner")[1]
+    assert text == "Sent to 1 agent.\nCouldn't reach old."
+    assert gateway.paths("old") == ["/info"]
+
+
+@pytest.mark.parametrize("sender", ["w1:p1", "mac/w1:p1"])
+def test_emergency_broadcast_with_one_host_skips_the_sender_either_way(make, sender: str) -> None:
+    # With one host, ids are shown without it; the sender may still give it.
+    gateway = make(["mac"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1", "w2:p1"))
+    gateway.route("mac", "POST", "/agents/w2:p1/prompt", handed_over("queued"))
+    text = gateway.call("emergency_broadcast", text="stop", sender=sender)[1]
+    assert text == "Sent to 1 agent."
+    bodies = broadcast_bodies(gateway, "mac")
+    assert list(bodies) == ["w2:p1"]
+    assert bodies["w2:p1"]["sender"] == "w1:p1"
+
+
 def test_emergency_broadcast_with_no_agents(make) -> None:
     gateway = make(["mac", "linux"])
     gateway.route("mac", "GET", "/agents", agents("w1:p1"))

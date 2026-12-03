@@ -6,6 +6,7 @@ JSON file FAKE_HERDR_STATE, and appends each command line to FAKE_HERDR_LOG (one
 per line), so the check can see what reached herdr. Standard library only.
 """
 
+import fcntl
 import json
 import os
 import sys
@@ -43,6 +44,17 @@ def main(args: list[str]) -> int:
     if command == ["agent", "list"]:
         return ok({"agents": agents})
     if command == ["agent", "get"]:
+        found = [agent for agent in agents if agent["pane_id"] == args[2]]
+        return ok({"agent": found[0]}) if found else fail("agent_not_found", f"no agent {args[2]}")
+    if command == ["agent", "prompt"]:
+        found = [agent for agent in agents if agent["pane_id"] == args[2]]
+        if not found:
+            return fail("agent_not_found", f"no agent {args[2]}")
+        # Typed: the agent works on it. With --wait, its turn ends at once.
+        found[0]["agent_status"] = "done" if "--wait" in args else "working"
+        save(state)
+        return ok({"agent": found[0]})
+    if command == ["agent", "wait"]:
         found = [agent for agent in agents if agent["pane_id"] == args[2]]
         return ok({"agent": found[0]}) if found else fail("agent_not_found", f"no agent {args[2]}")
     if command == ["agent", "read"]:
@@ -84,4 +96,8 @@ def save(state: dict) -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    # One command at a time: agent-bridge runs several at once (a broadcast prompts every
+    # agent), and each reads and rewrites the state file.
+    with open(f"{STATE}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        sys.exit(main(sys.argv[1:]))

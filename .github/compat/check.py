@@ -243,8 +243,38 @@ class Run:
         self.expect("start_agent with a bad name is refused", error, text)
         self.expect("start_agent with a bad name starts nothing", started_in(commands) == [], commands)
 
+        # An older gateway has no broadcast.
+        if not self.old_gateway:
+            self.check_broadcast()
+
         if self.new_bridge:
             self.check_rename()
+
+    def check_broadcast(self) -> None:
+        """An emergency broadcast from the owner: a bridge that knows message types queues it
+        into every agent it may control, the working one too; an older one takes it as the
+        owner's prompt, so the working agent refuses it. Both name the agent outside every
+        root (w2:p1), which no bridge lets a prompt reach."""
+        schemas = self.bridge_dir / "agent-bridge/src/agent_bridge/schemas.py"
+        knows_types = "EMERGENCY_BROADCAST" in schemas.read_text()
+        state = json.loads((self.tmp / "herdr.json").read_text())
+        ids = sorted(agent["pane_id"] for agent in state["agents"] if agent["cwd"] != OUTSIDE)
+        (error, text), commands = self.call_logged("emergency_broadcast", text="stop", sender="owner")
+        prompts = {command[2]: command[3:] for command in commands if command[:2] == ["agent", "prompt"]}
+        self.expect("emergency_broadcast answers", not error, text)
+        if knows_types:
+            reached = f"Sent to {len(ids)} agents.\nNot received by 1 agent: w2:p1."
+            self.expect("emergency_broadcast reaches every agent it may control", text == reached, text)
+            self.expect("emergency_broadcast types it into them", sorted(prompts) == ids, commands)
+            self.expect("emergency_broadcast is queued with its prefix",
+                        all(rest == ["[broadcast from owner] stop"] for rest in prompts.values()), commands)
+        else:
+            missed = f"Sent to {len(ids) - 1} agents.\nNot received by 2 agents: w1:p1, w2:p1."
+            self.expect("emergency_broadcast names the working agent", text == missed, text)
+            self.expect("emergency_broadcast types it into the others",
+                        sorted(prompts) == [i for i in ids if i != "w1:p1"], commands)
+            self.expect("emergency_broadcast reaches the others as the owner's prompt",
+                        all(rest[0] == "stop" and "--wait" in rest for rest in prompts.values()), commands)
 
     def check_rename(self) -> None:
         """Enrolls the bridge, then renames it from the bridge: this branch's gateway must
