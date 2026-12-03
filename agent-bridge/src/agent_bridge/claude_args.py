@@ -9,26 +9,81 @@ never come back, so both go.
 import uuid
 from collections.abc import Iterator, Sequence
 
-REQUIRED = frozenset({
-    "--agent", "--agents", "--append-system-prompt", "--autocompact", "--debug-file", "--effort",
-    "--environment", "--fallback-model", "--input-format", "--json-schema", "--max-budget-usd",
-    "--model", "-n", "--name", "--output-format", "--permission-mode", "--permission-prompts",
-    "--plugin-dir", "--plugin-url", "--remote-control-session-name-prefix", "--session-id",
-    "--setting-sources", "--settings", "--system-prompt", "--system-prompt-snapshot",
-})
-OPTIONAL = frozenset({
-    "--cloud", "-d", "--debug", "--from-pr", "--prompt-suggestions", "--remote-control", "-r",
-    "--resume", "--teleport", "-w", "--worktree",
-})
-VARIADIC = frozenset({
-    "--add-dir", "--allowedTools", "--allowed-tools", "--betas", "--disallowedTools",
-    "--disallowed-tools", "--file", "--mcp-config", "--tools",
-})
+REQUIRED = frozenset(
+    {
+        "--agent",
+        "--agents",
+        "--append-system-prompt",
+        "--autocompact",
+        "--debug-file",
+        "--effort",
+        "--environment",
+        "--fallback-model",
+        "--input-format",
+        "--json-schema",
+        "--max-budget-usd",
+        "--model",
+        "-n",
+        "--name",
+        "--output-format",
+        "--permission-mode",
+        "--permission-prompts",
+        "--plugin-dir",
+        "--plugin-url",
+        "--remote-control-session-name-prefix",
+        "--session-id",
+        "--setting-sources",
+        "--settings",
+        "--system-prompt",
+        "--system-prompt-snapshot",
+    }
+)
+OPTIONAL = frozenset(
+    {
+        "--cloud",
+        "-d",
+        "--debug",
+        "--from-pr",
+        "--prompt-suggestions",
+        "--remote-control",
+        "-r",
+        "--resume",
+        "--teleport",
+        "-w",
+        "--worktree",
+    }
+)
+VARIADIC = frozenset(
+    {
+        "--add-dir",
+        "--allowedTools",
+        "--allowed-tools",
+        "--betas",
+        "--disallowedTools",
+        "--disallowed-tools",
+        "--file",
+        "--mcp-config",
+        "--tools",
+    }
+)
 # Flags that pick a session or a command-line prompt: a restore must not carry them.
-DROPPED = frozenset({
-    "-r", "--resume", "-c", "--continue", "--session-id", "--fork-session", "-p", "--print",
-    "--from-pr", "--teleport", "--cloud", "-w", "--worktree",
-})
+DROPPED = frozenset(
+    {
+        "-r",
+        "--resume",
+        "-c",
+        "--continue",
+        "--session-id",
+        "--fork-session",
+        "-p",
+        "--print",
+        "--from-pr",
+        "--teleport",
+        "--cloud",
+        "-w",
+        "--worktree",
+    }
+)
 SESSION_FLAGS = frozenset({"--session-id", "--resume", "-r"})
 PICKS_SESSION = SESSION_FLAGS | {"--continue", "-c"}
 
@@ -51,7 +106,11 @@ def _flags(args: Sequence[str]) -> Iterator[tuple[str, list[str], str | None]]:
             yield name, [token], value
             i += 1
             continue
-        if not token.startswith("--") and len(token) > 2 and token[:2] in REQUIRED | OPTIONAL:
+        if (
+            not token.startswith("--")
+            and len(token) > 2
+            and token[:2] in REQUIRED | OPTIONAL
+        ):
             # A short flag with its value attached, as commander takes it: -r<value>.
             yield token[:2], [token], token[2:]
             i += 1
@@ -74,7 +133,9 @@ def _flags(args: Sequence[str]) -> Iterator[tuple[str, list[str], str | None]]:
 
 def clean_args(args: Sequence[str]) -> list[str]:
     """The arguments after `claude` without session flags, print mode or a positional prompt."""
-    return [t for name, tokens, _ in _flags(args) if _kept(name, tokens) for t in tokens]
+    return [
+        t for name, tokens, _ in _flags(args) if _kept(name, tokens) for t in tokens
+    ]
 
 
 def _kept(name: str, tokens: list[str]) -> bool:

@@ -18,26 +18,56 @@ OTHER = "99999999-2222-3333-4444-555555555555"
 
 def entry(terminal_id: str = "t1", misses: int = 0, **fields) -> SavedAgent:
     values = {
-        "name": "webapp", "cwd": "/work/webapp", "config_dir": None, "args": [], "session_id": None,
-        "pane_id": "w1:p1", "terminal_id": terminal_id, "misses": misses, **fields,
+        "name": "webapp",
+        "cwd": "/work/webapp",
+        "config_dir": None,
+        "args": [],
+        "session_id": None,
+        "pane_id": "w1:p1",
+        "terminal_id": terminal_id,
+        "misses": misses,
+        **fields,
     }
     return SavedAgent(**values)
 
 
-def herdr_with(agents: list[dict], argv: list[str] | None = None, pid: int = os.getpid()) -> Herdr:
-    process = {"pid": pid, "name": "claude", "argv0": "claude", "argv": argv or ["claude"], "cwd": "/x"}
-    node = {"pid": pid + 1, "name": "node", "argv0": "node", "argv": ["node", "mcp.js"], "cwd": "/x"}
+def herdr_with(
+    agents: list[dict], argv: list[str] | None = None, pid: int = os.getpid()
+) -> Herdr:
+    process = {
+        "pid": pid,
+        "name": "claude",
+        "argv0": "claude",
+        "argv": argv or ["claude"],
+        "cwd": "/x",
+    }
+    node = {
+        "pid": pid + 1,
+        "name": "node",
+        "argv0": "node",
+        "argv": ["node", "mcp.js"],
+        "cwd": "/x",
+    }
     info = {"foreground_process_group_id": pid, "foreground_processes": [node, process]}
-    return Herdr(runner=FakeRunner({
-        ("agent", "list"): ok({"agents": agents}),
-        ("pane", "process-info"): ok({"process_info": info}),
-    }))
+    return Herdr(
+        runner=FakeRunner(
+            {
+                ("agent", "list"): ok({"agents": agents}),
+                ("pane", "process-info"): ok({"process_info": info}),
+            }
+        )
+    )
 
 
 def claude_agent(session: dict | None = None) -> dict:
     agent = {
-        "agent": "claude", "name": "webapp", "pane_id": "w1:p1", "terminal_id": "t1",
-        "cwd": "/work/webapp", "foreground_cwd": "/work/webapp/sub", "workspace_id": "w1",
+        "agent": "claude",
+        "name": "webapp",
+        "pane_id": "w1:p1",
+        "terminal_id": "t1",
+        "cwd": "/work/webapp",
+        "foreground_cwd": "/work/webapp/sub",
+        "workspace_id": "w1",
     }
     if session is not None:
         agent["agent_session"] = session
@@ -45,9 +75,21 @@ def claude_agent(session: dict | None = None) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_snapshot_reads_name_cwd_account_args_and_session(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(psutil.Process, "environ", lambda self: {"CLAUDE_CONFIG_DIR": "/cfg"})
-    argv = ["claude", "--permission-mode", "auto", "--remote-control", "webapp", "--session-id", UUID]
+async def test_snapshot_reads_name_cwd_account_args_and_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        psutil.Process, "environ", lambda self: {"CLAUDE_CONFIG_DIR": "/cfg"}
+    )
+    argv = [
+        "claude",
+        "--permission-mode",
+        "auto",
+        "--remote-control",
+        "webapp",
+        "--session-id",
+        UUID,
+    ]
     herdr = herdr_with([claude_agent()], argv)
 
     [saved] = await saved_agents.snapshot(herdr)
@@ -56,50 +98,88 @@ async def test_snapshot_reads_name_cwd_account_args_and_session(monkeypatch: pyt
     assert saved.session_id == UUID
     assert saved.config_dir == "/cfg"
     assert not saved.config_dir_unknown
-    assert (saved.name, saved.cwd, saved.pane_id, saved.terminal_id) == ("webapp", "/work/webapp", "w1:p1", "t1")
+    assert (saved.name, saved.cwd, saved.pane_id, saved.terminal_id) == (
+        "webapp",
+        "/work/webapp",
+        "w1:p1",
+        "t1",
+    )
 
-    session = {"agent": "claude", "kind": "id", "source": "herdr:claude", "value": OTHER}
+    session = {
+        "agent": "claude",
+        "kind": "id",
+        "source": "herdr:claude",
+        "value": OTHER,
+    }
     [saved] = await saved_agents.snapshot(herdr_with([claude_agent(session)], argv))
     assert saved.session_id == OTHER
 
 
 @pytest.mark.asyncio
-async def test_snapshot_skips_non_claude_agents(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_snapshot_skips_non_claude_agents(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(psutil.Process, "environ", lambda self: {})
     other = {**claude_agent(), "agent": "codex"}
     assert await saved_agents.snapshot(herdr_with([other])) == []
 
 
 @pytest.mark.asyncio
-async def test_snapshot_unreadable_environ_marks_config_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_snapshot_unreadable_environ_marks_config_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     def denied(self):
         raise psutil.AccessDenied(self.pid)
 
     monkeypatch.setattr(psutil.Process, "environ", denied)
-    [saved] = await saved_agents.snapshot(herdr_with([claude_agent()], ["claude", "--model", "opus"]))
+    [saved] = await saved_agents.snapshot(
+        herdr_with([claude_agent()], ["claude", "--model", "opus"])
+    )
     assert saved.config_dir is None
     assert saved.config_dir_unknown
     assert saved.args == ["--model", "opus"]
 
 
 @pytest.mark.asyncio
-async def test_snapshot_skips_a_pane_whose_process_info_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_snapshot_skips_a_pane_whose_process_info_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(psutil.Process, "environ", lambda self: {})
     second = {**claude_agent(), "pane_id": "w2:p1", "terminal_id": "t2"}
-    infos = [err("pane_not_found"), ok({"process_info": {
-        "foreground_process_group_id": 7,
-        "foreground_processes": [{"pid": 7, "name": "claude", "argv0": "claude", "argv": ["claude"]}],
-    }})]
-    herdr = Herdr(runner=FakeRunner({
-        ("agent", "list"): ok({"agents": [claude_agent(), second]}),
-        ("pane", "process-info"): infos,
-    }))
+    infos = [
+        err("pane_not_found"),
+        ok(
+            {
+                "process_info": {
+                    "foreground_process_group_id": 7,
+                    "foreground_processes": [
+                        {
+                            "pid": 7,
+                            "name": "claude",
+                            "argv0": "claude",
+                            "argv": ["claude"],
+                        }
+                    ],
+                }
+            }
+        ),
+    ]
+    herdr = Herdr(
+        runner=FakeRunner(
+            {
+                ("agent", "list"): ok({"agents": [claude_agent(), second]}),
+                ("pane", "process-info"): infos,
+            }
+        )
+    )
     assert [saved.terminal_id for saved in await saved_agents.snapshot(herdr)] == ["t2"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("missing", ["cwd", "terminal_id"])
-async def test_snapshot_skips_an_agent_without_cwd_or_terminal(monkeypatch: pytest.MonkeyPatch, missing: str) -> None:
+async def test_snapshot_skips_an_agent_without_cwd_or_terminal(
+    monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
     monkeypatch.setattr(psutil.Process, "environ", lambda self: {})
     lacking = {key: value for key, value in claude_agent().items() if key != missing}
     nulled = {**claude_agent(), "pane_id": "w2:p1", missing: None}
@@ -116,9 +196,12 @@ async def test_snapshot_lets_a_failing_agent_list_propagate() -> None:
 
 
 def test_merge_new_entry_and_seen_resets_misses() -> None:
-    merged = saved_agents.merge([entry("t1", misses=1)], [entry("t1", name="renamed"), entry("t2")], False)
+    merged = saved_agents.merge(
+        [entry("t1", misses=1)], [entry("t1", name="renamed"), entry("t2")], False
+    )
     assert {saved.terminal_id: (saved.name, saved.misses) for saved in merged} == {
-        "t1": ("renamed", 0), "t2": ("webapp", 0),
+        "t1": ("renamed", 0),
+        "t2": ("webapp", 0),
     }
 
 
@@ -128,7 +211,11 @@ def test_a_seen_agent_whose_account_couldnt_be_read_keeps_the_saved_account() ->
     saved = entry("t1", config_dir="/cfg")
     seen = entry("t1", name="renamed", config_dir=None, config_dir_unknown=True)
     [merged] = saved_agents.merge([saved], [seen], False)
-    assert (merged.name, merged.config_dir, merged.config_dir_unknown) == ("renamed", "/cfg", False)
+    assert (merged.name, merged.config_dir, merged.config_dir_unknown) == (
+        "renamed",
+        "/cfg",
+        False,
+    )
     # Unknown before too, it stays unknown.
     [merged] = saved_agents.merge([entry("t1", config_dir_unknown=True)], [seen], False)
     assert merged.config_dir_unknown is True
@@ -155,14 +242,19 @@ def test_a_failed_restore_entry_is_kept_unchanged_however_often_it_is_missed() -
 
 
 def test_a_failed_restore_entry_that_is_seen_is_replaced_by_what_is_seen() -> None:
-    [merged] = saved_agents.merge([entry("t1", restore_failed=True)], [entry("t1")], False)
+    [merged] = saved_agents.merge(
+        [entry("t1", restore_failed=True)], [entry("t1")], False
+    )
     assert merged.restore_failed is False
 
 
 @pytest.mark.parametrize(
-    "content", [b"{", b"", b'{"version": 99, "agents": [{"unknown": 1}], "extra": true}']
+    "content",
+    [b"{", b"", b'{"version": 99, "agents": [{"unknown": 1}], "extra": true}'],
 )
-def test_corrupt_file_reads_as_empty(tmp_path: Path, caplog: pytest.LogCaptureFixture, content: bytes) -> None:
+def test_corrupt_file_reads_as_empty(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, content: bytes
+) -> None:
     path = tmp_path / "agents.json"
     path.write_bytes(content)
     assert saved_agents.load(path) == SavedAgents()
@@ -171,12 +263,19 @@ def test_corrupt_file_reads_as_empty(tmp_path: Path, caplog: pytest.LogCaptureFi
 
 def newer_file(path: Path) -> bytes:
     """A file a newer agent-bridge wrote: valid agents, a higher version."""
-    content = SavedAgents(agents=[entry("t1")]).model_copy(update={"version": 2}).model_dump_json().encode()
+    content = (
+        SavedAgents(agents=[entry("t1")])
+        .model_copy(update={"version": 2})
+        .model_dump_json()
+        .encode()
+    )
     path.write_bytes(content)
     return content
 
 
-def test_a_newer_agent_bridges_file_reads_as_empty(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_a_newer_agent_bridges_file_reads_as_empty(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     path = tmp_path / "agents.json"
     newer_file(path)
     assert saved_agents.load(path) == SavedAgents()
@@ -220,7 +319,9 @@ def test_writers_replace_a_corrupt_file(tmp_path: Path) -> None:
     assert saved_agents.load(path) == SavedAgents()
 
 
-def test_missing_file_reads_as_empty_without_warning(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_missing_file_reads_as_empty_without_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     assert saved_agents.load(tmp_path / "agents.json") == SavedAgents()
     assert not caplog.records
 

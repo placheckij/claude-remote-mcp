@@ -17,7 +17,7 @@ invitation**: only the people listed below can open them.
 - Work on a branch and open a pull request against `main`. Keep each one to one change.
 - Every pull request needs the maintainer's approval, resolved review conversations and
   passing CI (tests on Linux and macOS, plus agent-bridge's on Windows, each on Python
-  3.11 and 3.13; `ruff check`; `shellcheck` on the gateway's setup script). New commits after an
+  3.11 and 3.13; `ruff check` and `ruff format --check`; `shellcheck` on the gateway's setup script). New commits after an
   approval need a new one.
 - Pull requests that touch `agent-bridge/src/`, the gateway's modules that talk to it or
   the check itself (the paths in `.github/workflows/compat.yml`) also run the mixed-versions check in `.github/compat/` against the last releases

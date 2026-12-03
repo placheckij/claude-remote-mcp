@@ -37,9 +37,15 @@ OUTSIDE = "/elsewhere/tool"
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--new", type=Path, required=True, help="checkout of this branch")
-    parser.add_argument("--old-gateway", type=Path, required=True, help="checkout of the old gateway")
-    parser.add_argument("--old-bridge", type=Path, required=True, help="checkout of the old bridge")
+    parser.add_argument(
+        "--new", type=Path, required=True, help="checkout of this branch"
+    )
+    parser.add_argument(
+        "--old-gateway", type=Path, required=True, help="checkout of the old gateway"
+    )
+    parser.add_argument(
+        "--old-bridge", type=Path, required=True, help="checkout of the old bridge"
+    )
     args = parser.parse_args()
     gateways = {"new": args.new.resolve(), "old": args.old_gateway.resolve()}
     bridges = {"new": args.new.resolve(), "old": args.old_bridge.resolve()}
@@ -48,7 +54,13 @@ def main() -> int:
         for root_set in (True, False):
             name = f"gateway {gateway} / bridge {bridge}, projects root {'set' if root_set else 'unset'}"
             print(f"\n== {name}", flush=True)
-            run = Run(gateways[gateway], bridges[bridge], root_set, old_gateway=gateway == "old", new_bridge=bridge == "new")
+            run = Run(
+                gateways[gateway],
+                bridges[bridge],
+                root_set,
+                old_gateway=gateway == "old",
+                new_bridge=bridge == "new",
+            )
             if not run.check():
                 failed.append(name)
     print()
@@ -63,7 +75,14 @@ class Skip(Exception):
 
 
 class Run:
-    def __init__(self, gateway: Path, bridge: Path, root_set: bool, old_gateway: bool, new_bridge: bool):
+    def __init__(
+        self,
+        gateway: Path,
+        bridge: Path,
+        root_set: bool,
+        old_gateway: bool,
+        new_bridge: bool,
+    ):
         self.gateway_dir = gateway
         self.bridge_dir = bridge
         self.root_set = root_set
@@ -132,7 +151,9 @@ class Run:
             "AGENT_BRIDGE_STATE_FILE": str(self.tmp / "bridge-state.json"),
         }
         self.bridge_env = env
-        process = self.serve("bridge", self.bridge_dir, "agent_bridge.app:main", self.bridge_url, env)
+        process = self.serve(
+            "bridge", self.bridge_dir, "agent_bridge.app:main", self.bridge_url, env
+        )
         self.wait_until_up("bridge", process, f"{self.bridge_url}/info", BRIDGE_TOKEN)
 
     def start_gateway(self) -> None:
@@ -148,21 +169,41 @@ class Run:
         self.gateway_env = env
         if self.root_set:
             env["MCP_GATEWAY_PROJECTS_ROOT"] = str(self.root)
-        process = self.serve("gateway", self.gateway_dir, "mcp_gateway.server:main", self.gateway_url, env)
+        process = self.serve(
+            "gateway",
+            self.gateway_dir,
+            "mcp_gateway.server:main",
+            self.gateway_url,
+            env,
+        )
         try:
             self.wait_until_up("gateway", process, f"{self.gateway_url}/healthz", None)
         except RuntimeError:
             output = (self.tmp / "gateway.out").read_text()
-            if self.old_gateway and not self.root_set and "MCP_GATEWAY_PROJECTS_ROOT" in output:
+            if (
+                self.old_gateway
+                and not self.root_set
+                and "MCP_GATEWAY_PROJECTS_ROOT" in output
+            ):
                 raise Skip("this gateway needs MCP_GATEWAY_PROJECTS_ROOT") from None
             raise
 
-    def serve(self, name: str, checkout: Path, factory: str, url: str, env: dict) -> subprocess.Popen:
+    def serve(
+        self, name: str, checkout: Path, factory: str, url: str, env: dict
+    ) -> subprocess.Popen:
         uvicorn = checkout / ".venv" / "bin" / "uvicorn"
         port = url.rsplit(":", 1)[1]
         with open(self.tmp / f"{name}.out", "w") as output:
             process = subprocess.Popen(
-                [str(uvicorn), factory, "--factory", "--host", "127.0.0.1", "--port", port],
+                [
+                    str(uvicorn),
+                    factory,
+                    "--factory",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    port,
+                ],
                 cwd=self.tmp,
                 env=self.environment(env),
                 stdout=output,
@@ -182,13 +223,21 @@ class Run:
         }
         return {**inherited, **env}
 
-    def command(self, checkout: Path, program: str, args: list[str], env: dict) -> subprocess.CompletedProcess:
+    def command(
+        self, checkout: Path, program: str, args: list[str], env: dict
+    ) -> subprocess.CompletedProcess:
         return subprocess.run(
             [str(checkout / ".venv" / "bin" / program), *args],
-            cwd=self.tmp, env=self.environment(env), capture_output=True, text=True, timeout=60,
+            cwd=self.tmp,
+            env=self.environment(env),
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
 
-    def wait_until_up(self, name: str, process: subprocess.Popen, url: str, token: str | None) -> None:
+    def wait_until_up(
+        self, name: str, process: subprocess.Popen, url: str, token: str | None
+    ) -> None:
         deadline = time.monotonic() + START_TIMEOUT_S
         while time.monotonic() < deadline:
             if process.poll() is not None:
@@ -213,35 +262,89 @@ class Run:
         alpha_api = "alpha/api" if names_resolve else str(self.root / "alpha/api")
         self.expect("list_agents answers", not error, text)
         self.expect("list_agents counts both agents", text.startswith("2 agents"), text)
-        self.expect("list_agents shows the project agent's folder", f"w1:p1 · alpha-api · working · {alpha_api}" in text, text)
-        self.expect("list_agents shows the outside agent's path", f"w2:p1 · tool · idle · {OUTSIDE}" in text, text)
+        self.expect(
+            "list_agents shows the project agent's folder",
+            f"w1:p1 · alpha-api · working · {alpha_api}" in text,
+            text,
+        )
+        self.expect(
+            "list_agents shows the outside agent's path",
+            f"w2:p1 · tool · idle · {OUTSIDE}" in text,
+            text,
+        )
 
         alpha = self.root / "alpha"
         (error, text), commands = self.call_logged("start_agent", project="alpha")
         if names_resolve:
-            self.expect("start_agent by name starts", not error and text.startswith("Started"), text)
-            self.expect("start_agent by name reports the project", "· idle · alpha" in text, text)
-            self.expect("start_agent by name starts in its folder", started_in(commands) == [str(alpha)], commands)
-            self.expect("start_agent by name is named after it", started_as(commands) == ["alpha"], commands)
+            self.expect(
+                "start_agent by name starts",
+                not error and text.startswith("Started"),
+                text,
+            )
+            self.expect(
+                "start_agent by name reports the project",
+                "· idle · alpha" in text,
+                text,
+            )
+            self.expect(
+                "start_agent by name starts in its folder",
+                started_in(commands) == [str(alpha)],
+                commands,
+            )
+            self.expect(
+                "start_agent by name is named after it",
+                started_as(commands) == ["alpha"],
+                commands,
+            )
         else:
-            self.expect("start_agent by name is refused", error and "absolute path" in text, text)
-            self.expect("start_agent by name starts nothing", started_in(commands) == [], commands)
+            self.expect(
+                "start_agent by name is refused",
+                error and "absolute path" in text,
+                text,
+            )
+            self.expect(
+                "start_agent by name starts nothing",
+                started_in(commands) == [],
+                commands,
+            )
 
         beta = self.root / "beta"
-        (error, text), commands = self.call_logged("start_agent", project=str(beta), name="Beta test")
-        self.expect("start_agent by path starts", not error and text.startswith("Started"), text)
-        self.expect("start_agent by path starts in it", started_in(commands) == [str(beta)], commands)
-        self.expect("start_agent by path takes the name", started_as(commands) == ["beta-test"], commands)
+        (error, text), commands = self.call_logged(
+            "start_agent", project=str(beta), name="Beta test"
+        )
+        self.expect(
+            "start_agent by path starts", not error and text.startswith("Started"), text
+        )
+        self.expect(
+            "start_agent by path starts in it",
+            started_in(commands) == [str(beta)],
+            commands,
+        )
+        self.expect(
+            "start_agent by path takes the name",
+            started_as(commands) == ["beta-test"],
+            commands,
+        )
         # The released versions know Remote Control too, so every pairing turns it on. A bridge from before
         # Remote Control and the gateway's "update" note are covered by mcp-gateway's tests.
-        self.expect("start_agent by path turns on Remote Control",
-                    remote_controlled(commands) == [True], commands)
-        self.expect("start_agent by path doesn't say Remote Control is off",
-                    "Remote Control is off" not in text, text)
+        self.expect(
+            "start_agent by path turns on Remote Control",
+            remote_controlled(commands) == [True],
+            commands,
+        )
+        self.expect(
+            "start_agent by path doesn't say Remote Control is off",
+            "Remote Control is off" not in text,
+            text,
+        )
 
         (error, text), commands = self.call_logged("start_agent", project="nope")
         self.expect("start_agent with a bad name is refused", error, text)
-        self.expect("start_agent with a bad name starts nothing", started_in(commands) == [], commands)
+        self.expect(
+            "start_agent with a bad name starts nothing",
+            started_in(commands) == [],
+            commands,
+        )
 
         # An older gateway has no broadcast.
         if not self.old_gateway:
@@ -258,65 +361,147 @@ class Run:
         schemas = self.bridge_dir / "agent-bridge/src/agent_bridge/schemas.py"
         knows_types = "EMERGENCY_BROADCAST" in schemas.read_text()
         state = json.loads((self.tmp / "herdr.json").read_text())
-        ids = sorted(agent["pane_id"] for agent in state["agents"] if agent["cwd"] != OUTSIDE)
-        (error, text), commands = self.call_logged("emergency_broadcast", text="stop", sender="owner")
-        prompts = {command[2]: command[3:] for command in commands if command[:2] == ["agent", "prompt"]}
+        ids = sorted(
+            agent["pane_id"] for agent in state["agents"] if agent["cwd"] != OUTSIDE
+        )
+        (error, text), commands = self.call_logged(
+            "emergency_broadcast", text="stop", sender="owner"
+        )
+        prompts = {
+            command[2]: command[3:]
+            for command in commands
+            if command[:2] == ["agent", "prompt"]
+        }
         self.expect("emergency_broadcast answers", not error, text)
         if knows_types:
             reached = f"Sent to {len(ids)} agents.\nNot received by 1 agent: w2:p1."
-            self.expect("emergency_broadcast reaches every agent it may control", text == reached, text)
-            self.expect("emergency_broadcast types it into them", sorted(prompts) == ids, commands)
-            self.expect("emergency_broadcast is queued with its prefix",
-                        all(rest == ["[broadcast from owner] stop"] for rest in prompts.values()), commands)
+            self.expect(
+                "emergency_broadcast reaches every agent it may control",
+                text == reached,
+                text,
+            )
+            self.expect(
+                "emergency_broadcast types it into them",
+                sorted(prompts) == ids,
+                commands,
+            )
+            self.expect(
+                "emergency_broadcast is queued with its prefix",
+                all(
+                    rest == ["[broadcast from owner] stop"] for rest in prompts.values()
+                ),
+                commands,
+            )
         else:
             missed = f"Sent to {len(ids) - 1} agents.\nNot received by 2 agents: w1:p1, w2:p1."
-            self.expect("emergency_broadcast names the working agent", text == missed, text)
-            self.expect("emergency_broadcast types it into the others",
-                        sorted(prompts) == [i for i in ids if i != "w1:p1"], commands)
-            self.expect("emergency_broadcast reaches the others as the owner's prompt",
-                        all(rest[0] == "stop" and "--wait" in rest for rest in prompts.values()), commands)
+            self.expect(
+                "emergency_broadcast names the working agent", text == missed, text
+            )
+            self.expect(
+                "emergency_broadcast types it into the others",
+                sorted(prompts) == [i for i in ids if i != "w1:p1"],
+                commands,
+            )
+            self.expect(
+                "emergency_broadcast reaches the others as the owner's prompt",
+                all(
+                    rest[0] == "stop" and "--wait" in rest for rest in prompts.values()
+                ),
+                commands,
+            )
 
     def check_rename(self) -> None:
         """Enrolls the bridge, then renames it from the bridge: this branch's gateway must
         take it; an older one may lack the route, and the bridge must then exit 6 with the
         command to run on the gateway host, renaming nothing."""
         port = self.gateway_url.rsplit(":", 1)[1]
-        opened = self.command(self.gateway_dir, "mcp-gateway", ["enroll", "--address", "127.0.0.1", "--port", port],
-                              self.gateway_env)
-        string = next((word.strip("'") for word in opened.stdout.split() if word.startswith("'crm1@")), None)
+        opened = self.command(
+            self.gateway_dir,
+            "mcp-gateway",
+            ["enroll", "--address", "127.0.0.1", "--port", port],
+            self.gateway_env,
+        )
+        string = next(
+            (
+                word.strip("'")
+                for word in opened.stdout.split()
+                if word.startswith("'crm1@")
+            ),
+            None,
+        )
         if string is None:
-            self.fail(f"mcp-gateway enroll printed no enrollment string\n      got: {opened.stdout}{opened.stderr}")
+            self.fail(
+                f"mcp-gateway enroll printed no enrollment string\n      got: {opened.stdout}{opened.stderr}"
+            )
             return
         bridge_port = self.bridge_url.rsplit(":", 1)[1]
-        env = {**self.bridge_env, "AGENT_BRIDGE_HOST": "127.0.0.1", "AGENT_BRIDGE_PORT": bridge_port,
-               "AGENT_BRIDGE_NAME": "compat"}
-        enrolled = self.command(self.bridge_dir, "agent-bridge", ["enroll", string], env)
-        self.expect("agent-bridge enroll enrolls", enrolled.returncode == 0, enrolled.stdout + enrolled.stderr)
+        env = {
+            **self.bridge_env,
+            "AGENT_BRIDGE_HOST": "127.0.0.1",
+            "AGENT_BRIDGE_PORT": bridge_port,
+            "AGENT_BRIDGE_NAME": "compat",
+        }
+        enrolled = self.command(
+            self.bridge_dir, "agent-bridge", ["enroll", string], env
+        )
+        self.expect(
+            "agent-bridge enroll enrolls",
+            enrolled.returncode == 0,
+            enrolled.stdout + enrolled.stderr,
+        )
 
-        renamed = self.command(self.bridge_dir, "agent-bridge", ["rename", "studio"], env)
+        renamed = self.command(
+            self.bridge_dir, "agent-bridge", ["rename", "studio"], env
+        )
         output = renamed.stdout + renamed.stderr
-        name = json.loads((self.tmp / "bridge-state.json").read_text())["gateway"]["name"]
-        hosts = self.command(self.gateway_dir, "mcp-gateway", ["bridges", "list"], self.gateway_env).stdout
+        name = json.loads((self.tmp / "bridge-state.json").read_text())["gateway"][
+            "name"
+        ]
+        hosts = self.command(
+            self.gateway_dir, "mcp-gateway", ["bridges", "list"], self.gateway_env
+        ).stdout
         if renamed.returncode == 0 or not self.old_gateway:
             self.expect("agent-bridge rename renames", renamed.returncode == 0, output)
             self.expect("agent-bridge rename saves the name", name == "studio", name)
-            self.expect("the gateway has the new name", "studio" in hosts and "compat" not in hosts, hosts)
+            self.expect(
+                "the gateway has the new name",
+                "studio" in hosts and "compat" not in hosts,
+                hosts,
+            )
         else:
-            self.expect("agent-bridge rename says the gateway is too old", renamed.returncode == 6, output)
-            self.expect("agent-bridge rename prints the gateway's command",
-                        "sudo mcp-gateway bridges rename compat studio" in output, output)
+            self.expect(
+                "agent-bridge rename says the gateway is too old",
+                renamed.returncode == 6,
+                output,
+            )
+            self.expect(
+                "agent-bridge rename prints the gateway's command",
+                "sudo mcp-gateway bridges rename compat studio" in output,
+                output,
+            )
             self.expect("agent-bridge rename keeps the name", name == "compat", name)
-            self.expect("the gateway keeps the name", "compat" in hosts and "studio" not in hosts, hosts)
+            self.expect(
+                "the gateway keeps the name",
+                "compat" in hosts and "studio" not in hosts,
+                hosts,
+            )
 
     def call(self, tool: str, **arguments) -> tuple[bool, str]:
-        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
+        body = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments},
+        }
         status, reply = http("POST", f"{self.gateway_url}/mcp", GATEWAY_TOKEN, body)
         if status != 200:
             raise RuntimeError(f"{tool}: HTTP {status}: {reply}")
         result = json.loads(reply)["result"]
         return result.get("isError", False), result["content"][0]["text"]
 
-    def call_logged(self, tool: str, **arguments) -> tuple[tuple[bool, str], list[list[str]]]:
+    def call_logged(
+        self, tool: str, **arguments
+    ) -> tuple[tuple[bool, str], list[list[str]]]:
         """The reply, and the herdr commands the call led to."""
         seen = len(self.herdr_log.read_text().splitlines())
         reply = self.call(tool, **arguments)
@@ -348,7 +533,9 @@ def agent(pane_id: str, name: str, status: str, cwd: str) -> dict:
 
 def started_in(commands: list[list[str]]) -> list[str]:
     """The folders herdr was asked to create a workspace in."""
-    return [c[c.index("--cwd") + 1] for c in commands if c[:2] == ["workspace", "create"]]
+    return [
+        c[c.index("--cwd") + 1] for c in commands if c[:2] == ["workspace", "create"]
+    ]
 
 
 def started_as(commands: list[list[str]]) -> list[str]:
@@ -361,9 +548,14 @@ def remote_controlled(commands: list[list[str]]) -> list[bool]:
     return ["--remote-control" in c for c in commands if c[:2] == ["agent", "start"]]
 
 
-def http(method: str, url: str, token: str | None, body: dict | None = None) -> tuple[int, str]:
+def http(
+    method: str, url: str, token: str | None, body: dict | None = None
+) -> tuple[int, str]:
     """Status and body; raises OSError only when nothing answered."""
-    headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+    }
     if token:
         headers["Authorization"] = f"Bearer {token}"
     data = json.dumps(body).encode() if body is not None else None

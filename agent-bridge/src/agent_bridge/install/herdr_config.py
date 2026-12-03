@@ -79,10 +79,17 @@ def turn_off_resume(path: Path) -> str:
         return "yours"
     newline = "\r\n" if "\r\n" in text else "\n"
     ours = [f"{MARKER}{newline}", f"{KEY_LINE}{newline}"]
-    header = next((index for index, line in enumerate(lines) if SESSION_HEADER.fullmatch(line.rstrip("\r\n"))), None)
+    header = next(
+        (
+            index
+            for index, line in enumerate(lines)
+            if SESSION_HEADER.fullmatch(line.rstrip("\r\n"))
+        ),
+        None,
+    )
     if header is not None:
         lines[header] = _ended(lines[header], newline)
-        lines[header + 1:header + 1] = ours
+        lines[header + 1 : header + 1] = ours
     else:
         if lines:
             lines[-1] = _ended(lines[-1], newline)
@@ -90,7 +97,10 @@ def turn_off_resume(path: Path) -> str:
         lines += [f"[session]{newline}", *ours]
     edited = "".join(lines)
     # Never a file herdr can't read, e.g. where [session] was an inline table already.
-    if tomllib.loads(edited).get("session", {}).get("resume_agents_on_restore") is not False:
+    if (
+        tomllib.loads(edited).get("session", {}).get("resume_agents_on_restore")
+        is not False
+    ):
         raise ValueError("its [session] table couldn't be found to add the setting to")
     _write(path, edited)
     return "written"
@@ -107,9 +117,13 @@ def undo_resume(path: Path) -> bool:
     index = _ours(lines)
     if index is None:
         return False
-    del lines[index:index + 2]
+    del lines[index : index + 2]
     header = index - 1
-    if header >= 0 and SESSION_HEADER.fullmatch(lines[header].rstrip("\r\n")) and _empty_table(lines[index:]):
+    if (
+        header >= 0
+        and SESSION_HEADER.fullmatch(lines[header].rstrip("\r\n"))
+        and _empty_table(lines[index:])
+    ):
         # The blank line it put before the table too.
         start = header - 1 if header > 0 and not lines[header - 1].strip() else header
         del lines[start:index]
@@ -121,7 +135,9 @@ def has_claude_hook(config_dir: Path) -> bool:
     """Whether `<config_dir>/settings.json` runs herdr's hook script at SessionStart. herdr's own
     `integration status` misses a hook that runs another config's copy of the script."""
     try:
-        settings = json.loads((config_dir / "settings.json").read_text(encoding="utf-8"))
+        settings = json.loads(
+            (config_dir / "settings.json").read_text(encoding="utf-8")
+        )
     except (OSError, ValueError):
         return False
     hooks = settings.get("hooks") if isinstance(settings, dict) else None
@@ -140,12 +156,17 @@ def hook_config_dirs(values: dict[str, str]) -> list[Path]:
     found = [values.get(f"{PREFIX}CLAUDE_CONFIG_DIR") or ""]
     try:
         accounts = json.loads(values.get(f"{PREFIX}ACCOUNTS") or "{}")
-        if not isinstance(accounts, dict) or not all(isinstance(account, dict) for account in accounts.values()):
+        if not isinstance(accounts, dict) or not all(
+            isinstance(account, dict) for account in accounts.values()
+        ):
             raise ValueError("not an object of accounts")
         found += [account.get("config_dir") or "" for account in accounts.values()]
     except ValueError as error:
-        print(f"warning: {PREFIX}ACCOUNTS can't be read ({error}), so herdr's Claude hook isn't installed in the "
-              "accounts' configs", file=sys.stderr)
+        print(
+            f"warning: {PREFIX}ACCOUNTS can't be read ({error}), so herdr's Claude hook isn't installed in the "
+            "accounts' configs",
+            file=sys.stderr,
+        )
     dirs: list[Path] = []
     for value in found:
         config_dir = Path(value).expanduser() if value else None
@@ -185,7 +206,10 @@ def _write(path: Path, text: str) -> None:
 def _ours(lines: list[str]) -> int | None:
     """Where our marker is, followed by our exact key line."""
     for index, line in enumerate(lines[:-1]):
-        if line.rstrip("\r\n") == MARKER and lines[index + 1].rstrip("\r\n") == KEY_LINE:
+        if (
+            line.rstrip("\r\n") == MARKER
+            and lines[index + 1].rstrip("\r\n") == KEY_LINE
+        ):
             return index
     return None
 

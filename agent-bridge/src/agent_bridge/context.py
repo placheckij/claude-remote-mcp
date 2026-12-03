@@ -49,7 +49,11 @@ def config_dir() -> Path:
 
 
 def context_file(config: Path, session_id: str) -> Path | None:
-    return config / CONTEXT_FOLDER / f"{session_id}.json" if SESSION_ID.fullmatch(session_id) else None
+    return (
+        config / CONTEXT_FOLDER / f"{session_id}.json"
+        if SESSION_ID.fullmatch(session_id)
+        else None
+    )
 
 
 def save(data: bytes, config: Path) -> None:
@@ -60,7 +64,10 @@ def save(data: bytes, config: Path) -> None:
     path = context_file(config, session_id) if isinstance(session_id, str) else None
     if path is None:
         return
-    saved = {"context_window": status.get("context_window"), "model": (status.get("model") or {}).get("id")}
+    saved = {
+        "context_window": status.get("context_window"),
+        "model": (status.get("model") or {}).get("id"),
+    }
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
     try:
@@ -113,7 +120,14 @@ def context_use(saved: object) -> tuple[int, int, int] | None:
     usage = window.get("current_usage")
     tokens = None
     if isinstance(usage, dict):
-        parts = [usage.get(key) for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")]
+        parts = [
+            usage.get(key)
+            for key in (
+                "input_tokens",
+                "cache_creation_input_tokens",
+                "cache_read_input_tokens",
+            )
+        ]
         if all(_count(part) is not None for part in parts):
             tokens = sum(int(part) for part in parts)
     if not tokens:
@@ -127,12 +141,19 @@ def context_use(saved: object) -> tuple[int, int, int] | None:
 
 
 def _count(value: object) -> int | float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0 or not math.isfinite(value):
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or value < 0
+        or not math.isfinite(value)
+    ):
         return None
     return value
 
 
-def read_context(session_id: str | None, configs: Iterable[Path]) -> tuple[int, int, int] | None:
+def read_context(
+    session_id: str | None, configs: Iterable[Path]
+) -> tuple[int, int, int] | None:
     """The context use saved for `session_id` in any of `configs`; the newest when several have it."""
     if not session_id:
         return None

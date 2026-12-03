@@ -7,7 +7,9 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def no_settings_from_the_shell(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> None:
+def no_settings_from_the_shell(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
     # Settings reads AGENT_BRIDGE_* even when built directly; keep the caller's own out,
     # and their env and state files too.
     for name in list(os.environ):
@@ -44,7 +46,9 @@ def symlink() -> Callable[[Path, Path], None]:
             if sys.platform != "win32" or error.winerror != 1314:
                 raise
             if not target.is_dir():
-                pytest.skip("symlinks to files need Developer Mode or admin rights on Windows")
+                pytest.skip(
+                    "symlinks to files need Developer Mode or admin rights on Windows"
+                )
             import _winapi
 
             _winapi.CreateJunction(str(target), str(link))
@@ -58,7 +62,9 @@ def no_real_setup(monkeypatch: pytest.MonkeyPatch) -> None:
     service of whoever runs the tests: they get a system that refuses. Tests pass a fake one."""
 
     def refuse() -> None:
-        raise AssertionError("a test reached the real system's setup or uninstall; pass a fake system")
+        raise AssertionError(
+            "a test reached the real system's setup or uninstall; pass a fake system"
+        )
 
     from agent_bridge.install import linux, macos, windows
 

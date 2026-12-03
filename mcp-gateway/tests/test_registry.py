@@ -11,7 +11,8 @@ INFO = {"api_version": 2, "name": "mac", "platform": "darwin"}
 
 # Windows ignores a folder's mode bits for writes, and root ignores them anywhere.
 needs_unwritable_folders = pytest.mark.skipif(
-    os.name != "posix" or os.geteuid() == 0, reason="needs a folder this user can't write to"
+    os.name != "posix" or os.geteuid() == 0,
+    reason="needs a folder this user can't write to",
 )
 
 
@@ -47,14 +48,23 @@ def test_starts_empty_without_a_file(tmp_path: Path, clock: Clock) -> None:
     assert not (tmp_path / "bridges.json").exists()
 
 
-def test_adds_a_bridge_to_memory_and_disk_together(tmp_path: Path, clock: Clock) -> None:
+def test_adds_a_bridge_to_memory_and_disk_together(
+    tmp_path: Path, clock: Clock
+) -> None:
     registry = open_registry(tmp_path, clock)
     bridge = registry.add("mac", "http://192.168.1.20:8765", "t" * 32, INFO)
     assert registry.bridges == [bridge]
-    assert saved(tmp_path) == [{
-        "bridge_id": bridge.bridge_id, "name": "mac", "url": "http://192.168.1.20:8765", "token": "t" * 32,
-        "info": INFO, "enrolled_at": 1_000_000, "last_seen": None,
-    }]
+    assert saved(tmp_path) == [
+        {
+            "bridge_id": bridge.bridge_id,
+            "name": "mac",
+            "url": "http://192.168.1.20:8765",
+            "token": "t" * 32,
+            "info": INFO,
+            "enrolled_at": 1_000_000,
+            "last_seen": None,
+        }
+    ]
     # It holds tokens: only the gateway's user may read it.
     if os.name == "posix":
         assert stat.S_IMODE((tmp_path / "bridges.json").stat().st_mode) == 0o600
@@ -62,24 +72,38 @@ def test_adds_a_bridge_to_memory_and_disk_together(tmp_path: Path, clock: Clock)
 
 
 def test_a_bridge_that_never_answered_has_no_info(tmp_path: Path, clock: Clock) -> None:
-    assert open_registry(tmp_path, clock).add("mac", "http://mac:8765", "t", None).info is None
+    assert (
+        open_registry(tmp_path, clock).add("mac", "http://mac:8765", "t", None).info
+        is None
+    )
 
 
 def test_last_seen_is_kept_only_as_null(tmp_path: Path, clock: Clock) -> None:
     # An older gateway needs the key to read the file; what it saved there is dropped.
     record = {
-        "bridge_id": "1" * 32, "name": "mac", "url": "http://mac:8765", "token": "t", "info": INFO,
-        "enrolled_at": 1_000_000, "last_seen": 1_000_500,
+        "bridge_id": "1" * 32,
+        "name": "mac",
+        "url": "http://mac:8765",
+        "token": "t",
+        "info": INFO,
+        "enrolled_at": 1_000_000,
+        "last_seen": 1_000_500,
     }
-    (tmp_path / "bridges.json").write_text(json.dumps({"version": 1, "bridges": [record]}))
+    (tmp_path / "bridges.json").write_text(
+        json.dumps({"version": 1, "bridges": [record]})
+    )
     registry = open_registry(tmp_path, clock)
     assert registry.bridges[0].last_seen is None
     registry.rename("mac", "studio")
     assert saved(tmp_path)[0]["last_seen"] is None
 
 
-@pytest.mark.parametrize("name", ["", "Mac", "1mac", "mac_book", "mac/1", "m" * 33, "-mac"])
-def test_refuses_names_that_cant_qualify_an_agent_id(tmp_path: Path, clock: Clock, name: str) -> None:
+@pytest.mark.parametrize(
+    "name", ["", "Mac", "1mac", "mac_book", "mac/1", "m" * 33, "-mac"]
+)
+def test_refuses_names_that_cant_qualify_an_agent_id(
+    tmp_path: Path, clock: Clock, name: str
+) -> None:
     with pytest.raises(RegistryError, match="lowercase letter"):
         open_registry(tmp_path, clock).add(name, "http://mac:8765", "t", INFO)
 
@@ -131,10 +155,14 @@ def test_reloads_only_when_the_file_changed(tmp_path: Path, clock: Clock) -> Non
     assert gateway.reload() and gateway.bridges == []
 
 
-def test_a_broken_file_stops_startup_but_not_a_running_gateway(tmp_path: Path, clock: Clock) -> None:
+def test_a_broken_file_stops_startup_but_not_a_running_gateway(
+    tmp_path: Path, clock: Clock
+) -> None:
     registry = open_registry(tmp_path, clock)
     registry.add("mac", "http://mac:8765", "secret-token", INFO)
-    (tmp_path / "bridges.json").write_text('{"version": 1, "bridges": [{"name": "mac", "token": "secret-token"}]}')
+    (tmp_path / "bridges.json").write_text(
+        '{"version": 1, "bridges": [{"name": "mac", "token": "secret-token"}]}'
+    )
     with pytest.raises(RegistryError, match="bridges.json") as error:
         open_registry(tmp_path, clock)
     assert "secret-token" not in str(error.value)
@@ -143,7 +171,10 @@ def test_a_broken_file_stops_startup_but_not_a_running_gateway(tmp_path: Path, c
     assert [bridge.name for bridge in registry.bridges] == ["mac"]
 
 
-@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a folder this user can't enter")
+@pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0,
+    reason="needs a folder this user can't enter",
+)
 def test_a_file_it_cant_even_look_at_stops_startup_but_not_a_running_gateway(
     tmp_path: Path, clock: Clock, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -164,35 +195,52 @@ def test_a_file_it_cant_even_look_at_stops_startup_but_not_a_running_gateway(
 
 @pytest.mark.parametrize(
     ("edit", "says"),
-    [(lambda records: records[0].update(name="Mac"), "must be a host name"),
-     (lambda records: records[1].update(name="mac"), "two hosts have the same name"),
-     (lambda records: records[1].update(url="http://mac:8765"), "two hosts have the same url")],
+    [
+        (lambda records: records[0].update(name="Mac"), "must be a host name"),
+        (lambda records: records[1].update(name="mac"), "two hosts have the same name"),
+        (
+            lambda records: records[1].update(url="http://mac:8765"),
+            "two hosts have the same url",
+        ),
+    ],
 )
-def test_a_file_with_names_the_tools_cant_use_is_refused(tmp_path: Path, clock: Clock, edit, says: str) -> None:
+def test_a_file_with_names_the_tools_cant_use_is_refused(
+    tmp_path: Path, clock: Clock, edit, says: str
+) -> None:
     # A hand edit like these would leave a host unreachable, or let remove drop two.
     registry = open_registry(tmp_path, clock)
     registry.add("mac", "http://mac:8765", "t", INFO)
     registry.add("linux", "http://linux:8765", "t", INFO)
     records = saved(tmp_path)
     edit(records)
-    (tmp_path / "bridges.json").write_text(json.dumps({"version": 1, "bridges": records}))
+    (tmp_path / "bridges.json").write_text(
+        json.dumps({"version": 1, "bridges": records})
+    )
     with pytest.raises(RegistryError, match=says):
         open_registry(tmp_path, clock)
     assert not registry.reload() and registry.names() == ["mac", "linux"]
 
 
-@pytest.mark.parametrize("info", [{"platform": "darwin"}, {"api_version": "2"}, {"api_version": 2.5}])
-def test_a_record_whose_info_has_no_api_version_is_refused(tmp_path: Path, clock: Clock, info: dict) -> None:
+@pytest.mark.parametrize(
+    "info", [{"platform": "darwin"}, {"api_version": "2"}, {"api_version": 2.5}]
+)
+def test_a_record_whose_info_has_no_api_version_is_refused(
+    tmp_path: Path, clock: Clock, info: dict
+) -> None:
     # The gateway compares api_version as a whole number to decide whether to call the host.
     registry = open_registry(tmp_path, clock)
     registry.add("mac", "http://mac:8765", "t", INFO)
     records = saved(tmp_path)
     records[0]["info"] = info
-    (tmp_path / "bridges.json").write_text(json.dumps({"version": 1, "bridges": records}))
+    (tmp_path / "bridges.json").write_text(
+        json.dumps({"version": 1, "bridges": records})
+    )
     assert not registry.reload() and registry.bridges[0].info == INFO
 
 
-@pytest.mark.parametrize(("field", "value"), [("url", "http://192.168.1.20:87a5"), ("token", "abcą")])
+@pytest.mark.parametrize(
+    ("field", "value"), [("url", "http://192.168.1.20:87a5"), ("token", "abcą")]
+)
 def test_a_record_no_client_can_be_made_for_is_refused(
     tmp_path: Path, clock: Clock, field: str, value: str
 ) -> None:
@@ -201,10 +249,17 @@ def test_a_record_no_client_can_be_made_for_is_refused(
     registry.add("mac", "http://mac:8765", "t", INFO)
     records = saved(tmp_path)
     records[0][field] = value
-    (tmp_path / "bridges.json").write_text(json.dumps({"version": 1, "bridges": records}))
+    (tmp_path / "bridges.json").write_text(
+        json.dumps({"version": 1, "bridges": records})
+    )
     assert not registry.reload() and registry.bridges[0].url == "http://mac:8765"
     with pytest.raises(RegistryError, match=f"The {field} must be") as error:
-        registry.add("linux", value if field == "url" else "http://linux:8765", value if field == "token" else "t", INFO)
+        registry.add(
+            "linux",
+            value if field == "url" else "http://linux:8765",
+            value if field == "token" else "t",
+            INFO,
+        )
     assert value not in str(error.value)
 
 
@@ -242,7 +297,9 @@ def test_move_refuses_a_bridge_removed_meanwhile(tmp_path: Path, clock: Clock) -
     assert saved(tmp_path) == [] and gateway.bridges == []
 
 
-def test_update_info_ignores_a_bridge_removed_meanwhile(tmp_path: Path, clock: Clock) -> None:
+def test_update_info_ignores_a_bridge_removed_meanwhile(
+    tmp_path: Path, clock: Clock
+) -> None:
     gateway, cli = open_registry(tmp_path, clock), open_registry(tmp_path, clock)
     bridge = gateway.add("mac", "http://mac:8765", "t", None)
     cli.remove("mac")
@@ -269,7 +326,9 @@ def test_update_info_survives_a_disk_that_cant_be_written(
 
 
 @needs_unwritable_folders
-def test_info_kept_in_memory_outlasts_other_changes(tmp_path: Path, clock: Clock) -> None:
+def test_info_kept_in_memory_outlasts_other_changes(
+    tmp_path: Path, clock: Clock
+) -> None:
     gateway, cli = open_registry(tmp_path, clock), open_registry(tmp_path, clock)
     bridge = gateway.add("mac", "http://mac:8765", "t", INFO)
     newer = {**INFO, "api_version": 3}
@@ -293,7 +352,9 @@ def test_info_kept_in_memory_outlasts_other_changes(tmp_path: Path, clock: Clock
 
 
 @needs_unwritable_folders
-def test_info_another_process_saves_replaces_info_kept_in_memory(tmp_path: Path, clock: Clock) -> None:
+def test_info_another_process_saves_replaces_info_kept_in_memory(
+    tmp_path: Path, clock: Clock
+) -> None:
     # E.g. `bridges list`, which asks every host, after the bridge was updated again.
     gateway = open_registry(tmp_path, clock)
     bridge = gateway.add("mac", "http://mac:8765", "t", INFO)
@@ -310,8 +371,12 @@ def test_info_another_process_saves_replaces_info_kept_in_memory(tmp_path: Path,
 
 
 @needs_unwritable_folders
-@pytest.mark.parametrize("answer", [INFO, {**INFO, "platform": "linux"}], ids=["same", "new"])
-def test_re_enrolling_replaces_info_kept_in_memory(tmp_path: Path, clock: Clock, answer: dict) -> None:
+@pytest.mark.parametrize(
+    "answer", [INFO, {**INFO, "platform": "linux"}], ids=["same", "new"]
+)
+def test_re_enrolling_replaces_info_kept_in_memory(
+    tmp_path: Path, clock: Clock, answer: dict
+) -> None:
     registry = open_registry(tmp_path, clock)
     bridge = registry.enroll("1" * 32, "mac", "http://mac:8765", "t", INFO)
     registry.add("linux", "http://linux:8765", "t", INFO)
@@ -334,7 +399,9 @@ def test_re_enrolling_replaces_info_kept_in_memory(tmp_path: Path, clock: Clock,
 
 
 @needs_unwritable_folders
-def test_a_change_that_cant_be_saved_keeps_info_kept_in_memory(tmp_path: Path, clock: Clock) -> None:
+def test_a_change_that_cant_be_saved_keeps_info_kept_in_memory(
+    tmp_path: Path, clock: Clock
+) -> None:
     registry = open_registry(tmp_path, clock)
     bridge = registry.enroll("1" * 32, "mac", "http://mac:8765", "t", INFO)
     newer = {**INFO, "api_version": 3}
@@ -352,8 +419,12 @@ def test_a_change_that_cant_be_saved_keeps_info_kept_in_memory(tmp_path: Path, c
     assert saved(tmp_path)[0]["info"] == newer
 
 
-@pytest.mark.skipif(os.name != "posix", reason="no root-run CLI to guard, and links need privilege")
-def test_never_follows_a_link_in_place_of_the_file(tmp_path: Path, clock: Clock) -> None:
+@pytest.mark.skipif(
+    os.name != "posix", reason="no root-run CLI to guard, and links need privilege"
+)
+def test_never_follows_a_link_in_place_of_the_file(
+    tmp_path: Path, clock: Clock
+) -> None:
     # The state folder's owner could plant one for a root-run CLI to read or write through.
     elsewhere = tmp_path / "elsewhere.json"
     elsewhere.write_text('{"version": 1, "bridges": []}')

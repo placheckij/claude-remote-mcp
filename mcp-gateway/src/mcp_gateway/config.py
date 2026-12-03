@@ -55,7 +55,9 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _bridge_url_and_token_together(self) -> "Settings":
         if (self.bridge_url is None) != (self.bridge_token is None):
-            raise ValueError("MCP_GATEWAY_BRIDGE_URL and MCP_GATEWAY_BRIDGE_TOKEN go together: set both or neither")
+            raise ValueError(
+                "MCP_GATEWAY_BRIDGE_URL and MCP_GATEWAY_BRIDGE_TOKEN go together: set both or neither"
+            )
         return self
 
     @classmethod
@@ -63,7 +65,9 @@ class Settings(BaseSettings):
         try:
             return cls(_env_file=ENV_FILE)
         except ValidationError as error:
-            raise StartupError(describe(error, cls.model_config["env_prefix"])) from None
+            raise StartupError(
+                describe(error, cls.model_config["env_prefix"])
+            ) from None
 
 
 def describe(error: ValidationError, prefix: str) -> str:
