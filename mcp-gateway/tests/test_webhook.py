@@ -23,6 +23,7 @@ from mcp_gateway.enrollment import Refused
 from mcp_gateway.registry import Registry
 from mcp_gateway.server import create_app
 from mcp_gateway.webhook import SEQ_MAX, Deliverer, Registration, WebhookState
+from oauth_seed import seed_access_token
 
 SECRET = "s" * 32
 
@@ -741,6 +742,7 @@ class Gateway:
             else {("GET", "/info"): httpx.Response(200, json=INFO)}
         )
         Registry(state_dir / "bridges.json").add("mac", BRIDGE_URL, BRIDGE_TOKEN, INFO)
+        seed_access_token(state_dir, MCP_TOKEN)
         self.posts: list[httpx.Request] = []
         self.hanging = False
         self.plain: Gateway | None = None
@@ -756,7 +758,6 @@ class Gateway:
             transport=httpx.MockTransport(consume),
         )
         settings = Settings(
-            token=MCP_TOKEN,
             oauth_passphrase="p" * 24,
             state_dir=state_dir,
             public_host=MCP_HOST,

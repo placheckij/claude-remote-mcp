@@ -19,6 +19,7 @@ from mcp_gateway.hosts import Hosts
 from mcp_gateway.registry import Registry
 from mcp_gateway.server import create_app
 from mcp_gateway.tools import listing
+from oauth_seed import seed_access_token
 
 # Test modules can't import each other under the root run's importlib mode, so these
 # repeat test_server.py's.
@@ -27,7 +28,6 @@ HOST = "mcp.example.com"
 # Requests come through the local cloudflared; only it reaches /mcp.
 CLOUDFLARED = ("127.0.0.1", 50000)
 SETTINGS = Settings(
-    token=MCP_TOKEN,
     oauth_passphrase="p" * 24,
     state_dir=Path("/nonexistent"),
     public_host=HOST,
@@ -120,6 +120,7 @@ class Gateway:
         for name in names:
             self.registry.add(name, url(name), TOKEN, info(name))
         self.connected: list[str] = []
+        seed_access_token(tmp_path, MCP_TOKEN)
         settings = SETTINGS.model_copy(update={"state_dir": tmp_path, **settings})
         # Off unless a test is about it: its /info requests would come at any time.
         app = create_app(settings, self.connect, check_hosts=check_hosts)
@@ -1178,127 +1179,8 @@ def test_a_broken_registry_file_stops_startup(tmp_path: Path) -> None:
         create_app(SETTINGS.model_copy(update={"state_dir": tmp_path}))
 
 
-# --- Legacy import --------------------------------------------------------------------
-
-
-def legacy_gateway(tmp_path: Path, fake: FakeAgentBridge) -> TestClient:
-    settings = SETTINGS.model_copy(
-        update={"state_dir": tmp_path, "bridge_url": url("mac"), "bridge_token": TOKEN}
-    )
-
-    def connect(bridge_url: str, token: str) -> AgentBridge:
-        return AgentBridge(
-            httpx.AsyncClient(
-                base_url=bridge_url,
-                transport=httpx.MockTransport(fake),
-                headers={"Authorization": f"Bearer {token}"},
-            )
-        )
-
-    return TestClient(
-        create_app(settings, connect, check_hosts=False),
-        base_url=f"https://{HOST}",
-        client=CLOUDFLARED,
-    )
-
-
 def saved(tmp_path: Path) -> list[dict]:
     return json.loads((tmp_path / "bridges.json").read_text())["bridges"]
-
-
-def test_the_first_start_imports_the_legacy_bridge_by_its_name(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    fake = FakeAgentBridge(
-        {
-            ("GET", "/info"): httpx.Response(200, json=INFO),
-            ("GET", "/agents"): agents("w1:p1"),
-        }
-    )
-    with caplog.at_level(logging.WARNING), legacy_gateway(tmp_path, fake) as client:
-        # Imported at startup, before any request, so `bridges list` shows it at once.
-        (bridge,) = saved(tmp_path)
-        assert (bridge["name"], bridge["url"], bridge["token"], bridge["info"]) == (
-            "mac",
-            url("mac"),
-            TOKEN,
-            INFO,
-        )
-        # Bare ids, as before.
-        assert call_tool(client, "list_agents") == (
-            False,
-            "1 agent:\nw1:p1 · webapp · idle · webapp",
-        )
-    assert (
-        "MCP_GATEWAY_BRIDGE_URL and MCP_GATEWAY_BRIDGE_TOKEN are no longer needed"
-        in caplog.text
-    )
-
-
-def test_a_legacy_bridge_that_cant_say_its_name_is_imported_as_host(
-    tmp_path: Path,
-) -> None:
-    fake = FakeAgentBridge({("GET", "/info"): httpx.ConnectError("refused")})
-    with legacy_gateway(tmp_path, fake):
-        (bridge,) = saved(tmp_path)
-    assert (bridge["name"], bridge["info"]) == ("host", None)
-
-
-@pytest.mark.parametrize("status", [401, 403, 500])
-def test_a_legacy_bridge_that_refuses_isnt_imported(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, status: int
-) -> None:
-    # A wrong token would make every call fail; left in the settings, setup.sh reports it.
-    fake = FakeAgentBridge(
-        {("GET", "/info"): httpx.Response(status, json={"detail": "Invalid token."})}
-    )
-    with caplog.at_level(logging.ERROR), legacy_gateway(tmp_path, fake) as client:
-        is_error, text = call_tool(client, "list_agents")
-    assert not (tmp_path / "bridges.json").exists()
-    assert is_error and text.endswith(
-        "Add one on the gateway host with `sudo mcp-gateway bridges add <url>`."
-    )
-    assert "refused the import (Invalid token.)" in caplog.text
-
-
-def test_the_legacy_bridge_is_ignored_once_there_are_hosts(tmp_path: Path) -> None:
-    Registry(tmp_path / "bridges.json").add("linux", url("linux"), TOKEN, info("linux"))
-    fake = FakeAgentBridge({})
-    with legacy_gateway(tmp_path, fake):
-        assert [bridge["name"] for bridge in saved(tmp_path)] == ["linux"]
-    assert fake.requests == []
-
-
-def test_a_legacy_import_that_cant_be_saved_leaves_the_gateway_running(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    def full_disk(*args, **kwargs):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(Registry, "add", full_disk)
-    fake = FakeAgentBridge({("GET", "/info"): httpx.Response(200, json=INFO)})
-    with caplog.at_level(logging.ERROR), legacy_gateway(tmp_path, fake) as client:
-        is_error, text = call_tool(client, "list_agents")
-    assert is_error and text.endswith(
-        "Add one on the gateway host with `sudo mcp-gateway bridges add <url>`."
-    )
-    assert "Couldn't import MCP_GATEWAY_BRIDGE_URL" in caplog.text
-
-
-def test_an_unexpected_failure_at_the_legacy_import_still_serves_mcp(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    # Raised during the lifespan startup, it would leave /mcp unserved; logged instead.
-    def broken(request: httpx.Request) -> httpx.Response:
-        raise RuntimeError("unforeseen")
-
-    fake = FakeAgentBridge({("GET", "/info"): broken})
-    with caplog.at_level(logging.ERROR), legacy_gateway(tmp_path, fake) as client:
-        is_error, text = call_tool(client, "list_agents")
-    assert is_error and text.endswith(
-        "Add one on the gateway host with `sudo mcp-gateway bridges add <url>`."
-    )
-    assert "Couldn't import MCP_GATEWAY_BRIDGE_URL" in caplog.text
 
 
 @pytest.mark.parametrize("answer", [{}, {"cwd": 5}, ["/srv/webapp"]])
@@ -1315,18 +1197,6 @@ def test_a_projects_answer_without_a_folder_is_a_host_failing(answer) -> None:
     )
     with pytest.raises(BridgeError, match="answered /projects without a folder"):
         asyncio.run(bridge.find_project("webapp"))
-
-
-def test_the_legacy_bridge_stays_removed(tmp_path: Path) -> None:
-    # Once imported, removing it empties the registry; a restart with the old settings
-    # still set must not bring it back.
-    registry = Registry(tmp_path / "bridges.json")
-    registry.add("mac", url("mac"), TOKEN, INFO)
-    registry.remove("mac")
-    fake = FakeAgentBridge({})
-    with legacy_gateway(tmp_path, fake):
-        assert saved(tmp_path) == []
-    assert fake.requests == []
 
 
 # --- Clients --------------------------------------------------------------------------

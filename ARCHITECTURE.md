@@ -33,8 +33,7 @@ Cloudflare Tunnel. See [mcp-gateway/README.md](mcp-gateway/README.md).
 - **OAuth.** It is its own authorization server for one user: claude.ai registers
   itself, and the user signs in once with a passphrase. Access tokens last an hour and
   refresh tokens 90 days, replaced on every refresh.
-- **Authentication.** Every `/mcp` request needs a valid access token (or the static
-  `MCP_GATEWAY_TOKEN` from before OAuth, while it is still set). The tunnel only
+- **Authentication.** Every `/mcp` request needs a valid access token. The tunnel only
   publishes `/mcp` and the OAuth paths, and the server only accepts its own hostname (or
   a loopback one) and requests from claude.ai or claude.com (or with no origin).
 - **Tool routing.** The gateway keeps its agent hosts in `bridges.json`, each with its own
@@ -126,8 +125,7 @@ What each file holds and where it is: [mcp-gateway](mcp-gateway/README.md#what-i
 ## Trust boundaries
 
 1. **Internet to gateway:** Cloudflare terminates TLS. The tunnel forwards only `/mcp`
-   and the OAuth paths, and `/mcp` needs an access token from the passphrase sign-in (or
-   the static `MCP_GATEWAY_TOKEN`, while it is set).
+   and the OAuth paths, and `/mcp` needs an access token from the passphrase sign-in.
 2. **Gateway to agent host:** a separate bearer token, over the LAN (enrollment takes
    only LAN addresses; `mcp-gateway bridges add` takes any). agent-bridge isn't
    reachable from the internet.

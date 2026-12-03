@@ -45,7 +45,6 @@ or with a NUL character) come back the same way as one sentence.
 - [Cloudflare Tunnel](#cloudflare-tunnel)
   - [Optional: Cloudflare Access with a service token](#optional-cloudflare-access-with-a-service-token)
 - [Add the connector in claude.ai](#add-the-connector-in-claudeai)
-  - [Move a connector to OAuth](#move-a-connector-to-oauth)
 - [Development](#development)
   - [Releasing mcp-gateway](#releasing-mcp-gateway)
 <!-- /toc -->
@@ -99,15 +98,14 @@ the tools to *Always allow* in the connector's settings in claude.ai.
 
 Read from the environment (with the setup script: `/etc/mcp-gateway/env`), or from a
 `.env` file in the working directory (the environment wins). An empty variable counts as
-unset. An invalid setting stops startup with one line per problem, naming the variable.
+unset. An invalid setting stops startup with one line per problem, naming the variable;
+other `MCP_GATEWAY_*` variables are ignored.
 
 | Variable | |
 |---|---|
 | `MCP_GATEWAY_OAUTH_PASSPHRASE` | required, 16+ chars; typed on the [sign-in page](#oauth-sign-in) when the connector is added |
 | `MCP_GATEWAY_STATE_DIR` | required; where the gateway keeps its state, all mode 600: signed-in clients and token hashes (`oauth.json`), agent hosts (`bridges.json`), the enrollment window (`enrollment.json`) and the webhook's key hash and registration (`webhook.json`), e.g. `/var/lib/mcp-gateway`. The running gateway locks it (`oauth.lock`); see [One process](#one-process) |
-| `MCP_GATEWAY_TOKEN` | optional, 32+ chars (the setup script takes only letters, digits, `. _ ~ + / -` and trailing `=`); the static token from before OAuth, still accepted as `Authorization: Bearer …` while set. Leave it unset unless a connector added with request headers still uses it |
 | `MCP_GATEWAY_PUBLIC_HOST` | required; the tunnel hostname in lowercase, e.g. `mcp.example.com`, as the `Host` check is exact (the setup script lowercases it). `/mcp` refuses any other `Host` but `127.0.0.1:*` and `localhost:*`. The OAuth issuer is `https://<host>` and the connector URL `https://<host>/mcp` |
-| `MCP_GATEWAY_BRIDGE_URL`, `MCP_GATEWAY_BRIDGE_TOKEN` | legacy, both or neither; see [Agent hosts](#agent-hosts) |
 | `MCP_GATEWAY_PORT` | optional, CLI only, and read from the environment only, not from `.env`; the port `mcp-gateway enroll` puts in the enrollment string (default 8766; the setup script's wrapper sets it to `PORT`) |
 
 ## Agent hosts
@@ -145,10 +143,6 @@ running gateway picks up each change before its next request.
   version it also calls bridges one behind, so hosts can be updated one at a time. Any
   other shows in `list_agents` as needing an update and isn't called. A host without
   `GET /info` is refused, with a note to update its agent-bridge.
-- **Upgrading from one bridge:** if `MCP_GATEWAY_BRIDGE_URL` and `_TOKEN` are set and
-  there is no `bridges.json` yet, the first start imports them as one host, named by its
-  `/info` (`host` if it doesn't answer or its name can't name a host; one that refuses,
-  e.g. a wrong token, isn't imported). The setup script then drops them from the env file.
 
 ### Enrollment
 
@@ -284,8 +278,7 @@ What stands between the internet and an agent:
    404 from cloudflared on the gateway host and never reaches mcp-gateway.
 3. **OAuth access token.** mcp-gateway refuses any `/mcp` request without
    `Authorization: Bearer <token>`, where the token is an unexpired access token it
-   issued (or `MCP_GATEWAY_TOKEN`, while set; constant-time compare). The word `Bearer`
-   may be in any case. The 401 carries
+   issued. The word `Bearer` may be in any case. The 401 carries
    `WWW-Authenticate: Bearer resource_metadata="https://<host>/.well-known/oauth-protected-resource/mcp"`,
    from which claude.ai starts the sign-in, and each refusal is logged with the request's
    headers, secrets redacted.
@@ -403,15 +396,12 @@ comes from `/etc/mcp-gateway/env` instead (see [Update and rotate](#update-and-r
 succeeded; see below) with
 `mcp-gateway bridges add`, which asks for its token without showing it, or takes it
 from an exported `AGENT_BRIDGE_TOKEN`. setup passes these variables on through sudo.
-`AGENT_BRIDGE_TOKEN` without `AGENT_BRIDGE_URL` fails the run (except to give a legacy
-`MCP_GATEWAY_BRIDGE_URL` a new token at its import), and so does a new token for a URL
-that is already a host, or an `AGENT_BRIDGE_URL` other than a legacy one not yet imported:
-change a host's URL or token with `sudo mcp-gateway bridges remove <name>`, then
-`bridges add <url>`.
+`AGENT_BRIDGE_TOKEN` without `AGENT_BRIDGE_URL` fails the run, and so does a new token
+for a URL that is already a host: change a host's URL or token with
+`sudo mcp-gateway bridges remove <name>`, then `bridges add <url>`.
 Keep tokens out of the command itself: there they end up in your shell history and, while
 the script runs, in the process list that other users on the host can read. Optional variables: `TUNNEL_NAME` (default `claude-remote`), `PORT` (default `8766`),
-`MCP_GATEWAY_OAUTH_PASSPHRASE`, `ROTATE_PASSPHRASE=1`, `MCP_GATEWAY_TOKEN` and
-`REMOVE_TOKEN=1`.
+`MCP_GATEWAY_OAUTH_PASSPHRASE` and `ROTATE_PASSPHRASE=1`.
 
 The script generates the sign-in passphrase (`MCP_GATEWAY_OAUTH_PASSPHRASE`, 96 random
 bits as six groups of four hex digits) itself. To choose your own instead, read it
@@ -424,11 +414,6 @@ PUBLIC_HOST=mcp.example.com mcp-gateway setup
 
 It must be 16+ characters from letters, digits, spaces and `. _ ~ + / = : , ! ? @ # % ^ & * ( ) -`,
 and can't start or end with a space.
-
-The script makes no static token. One already in `/etc/mcp-gateway/env` is kept, so a
-connector added with request headers keeps working until it is replaced (see
-[Move a connector to OAuth](#move-a-connector-to-oauth)); `MCP_GATEWAY_TOKEN` passed the
-same way sets one.
 
 On the first run `cloudflared tunnel login` prints a URL. Open it in any browser, log in
 to Cloudflare and pick the zone (domain) that contains `PUBLIC_HOST`: `example.com` for
@@ -444,9 +429,8 @@ At the end it checks that mcp-gateway is up (waiting up to 30 s) and that the tu
 answers `401` on `/mcp` without a token, serves the OAuth metadata, and answers `404`
 elsewhere, `/enroll` included. It waits up to 30 s for each tunnel check only if
 mcp-gateway is up and the DNS route was made; otherwise they run once. It adds
-`AGENT_BRIDGE_URL` and lists the agent hosts only if nothing has failed before, a legacy
-agent-bridge's import included. If all pass, it prints the connector settings and opens an
-[enrollment](#enrollment) window on the address of the gateway host's default route,
+`AGENT_BRIDGE_URL` and lists the agent hosts only if nothing has failed before. If all
+pass, it prints the connector settings and opens an [enrollment](#enrollment) window on the address of the gateway host's default route,
 printing the string for the agent hosts' setups. That address must be private and reach
 the gateway; if it isn't (e.g. on a VPS, whose default route is usually public), setup
 prints `Couldn't open an enrollment window` and still succeeds: open one with
@@ -484,10 +468,8 @@ another, that name replaces it in the tunnel's files and its `cloudflared-<name>
   service moves to the tool's version only with that re-run; `sudo mcp-gateway
   --version` prints the one it runs. setup takes `PUBLIC_HOST` from
   `/etc/mcp-gateway/env` and says it keeps it, keeps the
-  passphrase, the OAuth tokens, the static token if there is one and the agent hosts,
-  and reuses the tunnel. An agent-bridge set up before `bridges.json` is imported as a
-  host and dropped from the env file (see [Agent hosts](#agent-hosts)). Any other line
-  in the env file is dropped: setup writes it anew.
+  passphrase, the OAuth tokens and the agent hosts, and reuses the tunnel. Any other
+  line in the env file is dropped: setup writes it anew.
 - **Move an install from a checkout** (one set up with `mcp-gateway/deploy/setup.sh`):
   `uv tool install claude-remote-mcp-gateway`, then `~/.local/bin/mcp-gateway setup`
   with its full path: until this run, `mcp-gateway` may be the old install's
@@ -505,7 +487,6 @@ another, that name replaces it in the tunnel's files and its `cloudflared-<name>
   or with `MCP_GATEWAY_OAUTH_PASSPHRASE` as above. Connectors already signed in stay
   signed in; to sign them out too, `sudo systemctl stop mcp-gateway && sudo rm -f
   /var/lib/mcp-gateway/oauth.json && sudo systemctl start mcp-gateway`.
-- **Stop accepting the static token:** re-run with `REMOVE_TOKEN=1`.
 - **Change an agent-bridge's URL or token:** an enrolled bridge sends a new address
   itself when it starts; after a new token, enroll it again (`sudo mcp-gateway enroll`,
   then `agent-bridge enroll '<string>'` on the agent host). One added by hand:
@@ -717,18 +698,6 @@ claude.ai keeps the connector signed in by refreshing its token; if it was signe
 that couldn't be saved; see [Failed saves](#oauth-sign-in)), it asks you to connect again.
 See [Claude's connector docs](https://claude.com/docs/connectors/custom/add-unlisted).
 
-### Move a connector to OAuth
-
-A connector added before OAuth sends the static token as a request header, which can't
-be edited. To move it over:
-
-1. Update the gateway (re-run the setup script; it keeps the static token, so the old
-   connector keeps working meanwhile). It prints a new passphrase; one it kept, it
-   doesn't, and says to read it with `sudo grep PASSPHRASE /etc/mcp-gateway/env`.
-2. In claude.ai, remove the old connector and add it again as above, signing in with the
-   passphrase.
-3. Re-run the setup script with `REMOVE_TOKEN=1`, so the static token stops working.
-
 Connectors added on claude.ai are available in the Claude apps on the same account,
 including the mobile app (and with it, on iPhone, CarPlay).
 
@@ -742,10 +711,16 @@ uv run --exact pytest
 
 # Local run against an agent-bridge on this machine
 uv run --package claude-remote-mcp-gateway mcp-gateway --state-dir /tmp/mcp-gateway-state bridges add http://127.0.0.1:8765
-MCP_GATEWAY_OAUTH_PASSPHRASE=$(openssl rand -hex 12) MCP_GATEWAY_STATE_DIR=/tmp/mcp-gateway-state \
-MCP_GATEWAY_TOKEN=$(openssl rand -hex 32) MCP_GATEWAY_PUBLIC_HOST=localhost \
+MCP_GATEWAY_OAUTH_PASSPHRASE='<16+ characters>' MCP_GATEWAY_STATE_DIR=/tmp/mcp-gateway-state \
+MCP_GATEWAY_PUBLIC_HOST=mcp-dev.example.com \
   uv run --package claude-remote-mcp-gateway uvicorn mcp_gateway.server:main --factory --host 127.0.0.1 --port 8766
 ```
+
+`/mcp` takes only access tokens from the [sign-in](#oauth-sign-in), which claude.ai
+reaches over HTTPS at `MCP_GATEWAY_PUBLIC_HOST`. To call it from claude.ai, route a
+[Cloudflare Tunnel](#cloudflare-tunnel) hostname to port 8766, use that hostname as
+`MCP_GATEWAY_PUBLIC_HOST`, and add the connector with its URL, signing in with the
+passphrase.
 
 Tests drive the real MCP app over JSON-RPC with a fake agent-bridge behind
 `httpx.MockTransport`; `test_oauth.py` goes through the whole sign-in the way claude.ai

@@ -11,14 +11,15 @@ from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.config import Settings
 from mcp_gateway.registry import Registry
 from mcp_gateway.server import LevelFormatter, create_app, main
+from oauth_seed import seed_access_token
 
+# An OAuth access token, seeded by app().
 TOKEN = "g" * 32
 HOST = "mcp.example.com"
 # Requests come through the local cloudflared; only it reaches /mcp.
 CLOUDFLARED = ("127.0.0.1", 50000)
 BRIDGE_URL = "http://agents.lan:8765"
 SETTINGS = Settings(
-    token=TOKEN,
     oauth_passphrase="p" * 24,
     # Replaced with a test's own folder by app(): the gateway locks it at startup.
     state_dir=Path("/nonexistent/mcp-gateway-state"),
@@ -73,8 +74,9 @@ class FakeAgentBridge:
 
 
 def app(bridge: AgentBridge, state_dir: Path, **settings):
-    """The gateway with one host, "mac", whose client is `bridge`."""
+    """The gateway with one host, "mac", whose client is `bridge`, and TOKEN signed in."""
     Registry(state_dir / "bridges.json").add("mac", BRIDGE_URL, "b" * 32, INFO)
+    seed_access_token(state_dir, TOKEN)
     return create_app(
         SETTINGS.model_copy(update={"state_dir": state_dir, **settings}),
         lambda url, token: bridge,

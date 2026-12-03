@@ -53,13 +53,7 @@ def create_app(
     except RegistryError as error:
         oauth.close()
         raise StartupError(str(error)) from None
-    # Settings has both or neither.
-    legacy = (
-        (settings.bridge_url, settings.bridge_token)
-        if settings.bridge_url and settings.bridge_token is not None
-        else None
-    )
-    hosts = Hosts(registry, connect, legacy)
+    hosts = Hosts(registry, connect)
     deliverer = deliverer or Deliverer(
         WebhookState(settings.state_dir / "webhook.json")
     )
@@ -162,7 +156,6 @@ class StatelessEdges:
         await self.app(scope, receive, send)
 
     def _refreshing_hosts_on_startup(self, receive: Receive) -> Receive:
-        # Imports the legacy bridge before the first request, so `bridges list` shows it.
         async def wrapped() -> Message:
             message = await receive()
             if message["type"] == "lifespan.startup":

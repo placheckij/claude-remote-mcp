@@ -3,13 +3,12 @@ agent ids that name them ("mac/w1:p1"), and which bridge versions the gateway ca
 
 import asyncio
 import logging
-import re
 from collections.abc import Awaitable, Callable
 
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_gateway.bridge import INFO_TIMEOUT_S, AgentBridge, BridgeError
-from mcp_gateway.registry import NAME_PATTERN, Bridge, Registry, RegistryError
+from mcp_gateway.registry import Bridge, Registry
 
 log = logging.getLogger(__name__)
 
@@ -17,8 +16,6 @@ log = logging.getLogger(__name__)
 # gateway keeps calling bridges one version behind, so hosts can be updated one at a time.
 API_VERSION = 2
 OLDEST_API_VERSION = 2
-# Used when the legacy bridge can't say its own name at the import.
-LEGACY_NAME = "host"
 NO_HOSTS = "No agent hosts are set up. Add one on the gateway host with `sudo mcp-gateway bridges add <url>`."
 
 
@@ -45,13 +42,10 @@ class Hosts:
         self,
         registry: Registry,
         connect: Callable[[str, str], AgentBridge] = AgentBridge.connect,
-        legacy: tuple[str, str] | None = None,
         on_change: Callable[[list[str]], None] | None = None,
     ):
         self.registry = registry
         self.connect = connect
-        # MCP_GATEWAY_BRIDGE_URL and _TOKEN from before the registry, imported once.
-        self.legacy = legacy
         self.on_change = on_change
         self._hosts: dict[str, Host] = {}
         # Clients of removed hosts, closed at shutdown: a request may still be using one.
@@ -61,16 +55,6 @@ class Hosts:
 
     async def refresh(self) -> None:
         """Takes in changes to the registry file; called before every MCP request."""
-        # Taken before awaiting, so requests at the same time don't import it twice.
-        legacy, self.legacy = self.legacy, None
-        # Only before there was ever a registry: one emptied with `bridges remove` stays empty.
-        if legacy and not self.registry.path.exists():
-            try:
-                await self._import_legacy(*legacy)
-            except Exception:
-                # Raised from the lifespan startup, it would leave /mcp unserved with only
-                # an INFO line from uvicorn; logged whole instead, and the gateway runs on.
-                log.exception("Couldn't import MCP_GATEWAY_BRIDGE_URL")
         self.registry.reload()
         self._sync()
 
@@ -187,48 +171,6 @@ class Hosts:
                 )
         if self.on_change:
             self.on_change(self.registry.names())
-
-    async def _import_legacy(self, url: str, token: str) -> None:
-        bridge = self.connect(url, token)
-        try:
-            info = await bridge.info()
-        except BridgeError as error:
-            if error.status is not None:
-                # It answered and refused, e.g. 401 for a wrong token: importing that would
-                # only fail every call. Left in the settings to fix and import at a restart.
-                log.error(
-                    "The agent host at %s refused the import (%s); fix MCP_GATEWAY_BRIDGE_URL or "
-                    "MCP_GATEWAY_BRIDGE_TOKEN and restart, or add it with `mcp-gateway bridges add`.",
-                    url,
-                    error,
-                )
-                return
-            # Imported anyway: the host may only be asleep, and nothing would work without it.
-            log.warning(
-                "The agent host at %s didn't answer at the import (%s).", url, error
-            )
-            info = None
-        finally:
-            await bridge.aclose()
-        name = (info or {}).get("name")
-        if not isinstance(name, str) or not re.fullmatch(NAME_PATTERN, name):
-            name = LEGACY_NAME
-        try:
-            self.registry.add(name, url, token, info)
-        except (OSError, RegistryError) as error:
-            log.error(
-                "Couldn't import MCP_GATEWAY_BRIDGE_URL into %s (%s).",
-                self.registry.path,
-                error,
-            )
-            return
-        log.warning(
-            "Imported the agent host at %s as %s into %s; MCP_GATEWAY_BRIDGE_URL and "
-            "MCP_GATEWAY_BRIDGE_TOKEN are no longer needed.",
-            url,
-            name,
-            self.registry.path,
-        )
 
 
 def version_problem(name: str, api_version: int | None) -> str | None:

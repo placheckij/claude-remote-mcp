@@ -2,8 +2,9 @@
 """Checks that mcp-gateway and agent-bridge from different checkouts work together.
 
 Runs each pairing (gateway / bridge: new / new, new / old, old / new). The bridge runs
-against a stand-in herdr (fake_herdr.py); the gateway takes a static token. Each run calls
-the MCP tools over JSON-RPC and checks the replies and the herdr commands they led to.
+against a stand-in herdr (fake_herdr.py); the gateway starts with the bridge as its one
+host and a connector signed in, both written to its state folder. Each run calls the MCP
+tools over JSON-RPC and checks the replies and the herdr commands they led to.
 With this branch's bridge, it then enrolls and renames itself (`agent-bridge rename`): an
 older gateway may lack that route, and the bridge must then say how to rename it there.
 
@@ -13,6 +14,7 @@ Each checkout needs its .venv (`uv sync --all-packages --frozen`). Standard libr
 """
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -145,12 +147,11 @@ class Run:
 
     def start_gateway(self) -> None:
         self.gateway_url = f"http://127.0.0.1:{free_port()}"
+        state_dir = self.tmp / "gateway-state"
+        seed_gateway_state(state_dir, self.bridge_url)
         env = {
             "MCP_GATEWAY_OAUTH_PASSPHRASE": "compat-check-passphrase",
-            "MCP_GATEWAY_STATE_DIR": str(self.tmp / "gateway-state"),
-            "MCP_GATEWAY_TOKEN": GATEWAY_TOKEN,
-            "MCP_GATEWAY_BRIDGE_URL": self.bridge_url,
-            "MCP_GATEWAY_BRIDGE_TOKEN": BRIDGE_TOKEN,
+            "MCP_GATEWAY_STATE_DIR": str(state_dir),
             "MCP_GATEWAY_PUBLIC_HOST": "compat.invalid",
         }
         self.gateway_env = env
@@ -473,6 +474,50 @@ class Run:
     def fail(self, message: str) -> None:
         self.failures += 1
         print(f"FAIL  {message}")
+
+
+def seed_gateway_state(state_dir: Path, bridge_url: str) -> None:
+    """oauth.json with GATEWAY_TOKEN as a signed-in connector's access token, and
+    bridges.json with the bridge as the one host, as the gateway (this branch's and the last
+    release) reads them at startup."""
+    now = int(time.time())
+    client = "compat"
+    oauth = {
+        "clients": {
+            client: {
+                "client_id": client,
+                "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"],
+            }
+        },
+        "tokens": {
+            hashlib.sha256(GATEWAY_TOKEN.encode()).hexdigest(): {
+                "kind": "access",
+                "client_id": client,
+                "grant": "compat",
+                "scopes": ["agents"],
+                "expires_at": now + 3600,
+            }
+        },
+    }
+    bridges = {
+        "version": 1,
+        "bridges": [
+            {
+                "bridge_id": "compat-check",
+                "name": "host",
+                "url": bridge_url,
+                "token": BRIDGE_TOKEN,
+                "info": None,
+                "enrolled_at": now,
+                "last_seen": None,
+            }
+        ],
+    }
+    state_dir.mkdir(mode=0o700, parents=True)
+    for name, state in (("oauth.json", oauth), ("bridges.json", bridges)):
+        path = state_dir / name
+        path.write_text(json.dumps(state))
+        path.chmod(0o600)
 
 
 def agent(pane_id: str, name: str, status: str, cwd: str) -> dict:

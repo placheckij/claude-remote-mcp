@@ -3,10 +3,8 @@ directory (the environment wins)."""
 
 from pathlib import Path
 
-from pydantic import Field, ValidationError, field_validator, model_validator
+from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-from mcp_gateway.registry import check_token, check_url
 
 ENV_FILE = ".env"
 
@@ -26,35 +24,8 @@ class Settings(BaseSettings):
     oauth_passphrase: str = Field(min_length=16)
     # Where the OAuth clients and tokens are kept, so a restart doesn't sign the connector out.
     state_dir: Path
-    # The static token from before OAuth, sent by claude.ai as `Authorization: Bearer <token>`
-    # (connector request header); still accepted while set, for moving connectors over.
-    token: str | None = Field(default=None, min_length=32)
-    # The one agent-bridge from before the registry (bridges.json): imported as a host at
-    # the first start with no hosts, then no longer read.
-    bridge_url: str | None = None
-    bridge_token: str | None = None
     # Host header the tunnel forwards, e.g. mcp.example.com; checked against DNS rebinding.
     public_host: str
-
-    # Checked here as in the registry, so a typo stops startup with one line rather than
-    # failing at the import.
-    @field_validator("bridge_url")
-    @classmethod
-    def _bridge_url_parses(cls, value: str | None) -> str | None:
-        return value if value is None else check_url(value)
-
-    @field_validator("bridge_token")
-    @classmethod
-    def _bridge_token_fits_a_header(cls, value: str | None) -> str | None:
-        return value if value is None else check_token(value)
-
-    @model_validator(mode="after")
-    def _bridge_url_and_token_together(self) -> "Settings":
-        if (self.bridge_url is None) != (self.bridge_token is None):
-            raise ValueError(
-                "MCP_GATEWAY_BRIDGE_URL and MCP_GATEWAY_BRIDGE_TOKEN go together: set both or neither"
-            )
-        return self
 
     @classmethod
     def from_env(cls) -> "Settings":

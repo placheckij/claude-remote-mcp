@@ -23,6 +23,7 @@ from agent_bridge.state import load, load_or_create
 from mcp_gateway import cli as gateway_cli
 from mcp_gateway.config import Settings as GatewaySettings
 from mcp_gateway.server import create_app as gateway_app
+from oauth_seed import seed_access_token
 
 MCP_TOKEN = "g" * 32
 
@@ -199,11 +200,11 @@ def hosts(
     monkeypatch.setattr(bridge_gateway, "REPORT_DELAYS", (0.1, 0.2, 0.4, 0.8))
     gateway = Gateway("", tmp_path / "gateway")
     sock = loopback_socket()
+    seed_access_token(gateway.state_dir, MCP_TOKEN)
     settings = GatewaySettings(
         oauth_passphrase="p" * 24,
         state_dir=gateway.state_dir,
         public_host="mcp.example.com",
-        token=MCP_TOKEN,
     )
     # As mcp-gateway setup starts it.
     served = Served(sock, gateway_app(settings), proxy_headers=False)
