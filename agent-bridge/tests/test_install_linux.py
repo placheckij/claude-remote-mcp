@@ -16,6 +16,7 @@ import pytest
 from dotenv import dotenv_values
 
 from agent_bridge import cli
+from agent_bridge.cli import commands
 from agent_bridge.install import common, herdr_config, linux
 
 pytestmark = pytest.mark.skipif(
@@ -254,7 +255,7 @@ def setup(
     answers: tuple[str, ...] = (),
 ) -> Run:
     lines = iter(answers)
-    options = linux.Options.from_args(cli._parser().parse_args(["setup", *flags]))
+    options = linux.Options.from_args(commands._parser().parse_args(["setup", *flags]))
     code = linux.setup(options, host, lambda: next(lines, None))
     out, err = capsys.readouterr()
     asked = [line for line in err.split("]: ") if "[" in line]

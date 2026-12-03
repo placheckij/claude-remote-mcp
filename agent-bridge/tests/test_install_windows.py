@@ -17,6 +17,7 @@ import pytest
 from dotenv import dotenv_values
 
 from agent_bridge import cli
+from agent_bridge.cli import commands
 from agent_bridge.install import common, herdr_config, windows
 from agent_bridge.install.common import Refused
 from agent_bridge.install.windows import Listener, machine
@@ -396,7 +397,9 @@ def setup(
     answers: tuple[str, ...] = (),
 ) -> Run:
     lines = iter(answers)
-    options = windows.Options.from_args(cli._parser().parse_args(["setup", *flags]))
+    options = windows.Options.from_args(
+        commands._parser().parse_args(["setup", *flags])
+    )
     code = windows.setup(options, host, lambda: next(lines, None))
     out, err = capsys.readouterr()
     asked = [line for line in err.split("]: ") if "[" in line]
