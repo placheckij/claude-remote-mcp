@@ -223,7 +223,7 @@ class Deliverer:
             )
         except (httpx.TimeoutException, TimeoutError):
             return f"didn't answer within {self._timeout_s:g} s"
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - any failure is the test's answer
             return f"couldn't be reached ({type(error).__name__})"
         return None if 200 <= status < 300 else f"answered {status}"
 
@@ -285,7 +285,7 @@ class Deliverer:
     ) -> None:
         try:
             await self._post(registration, type_, body)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - reported, not raised to the caller
             self._problem(error=error)
 
     async def _post(self, registration: Registration, type_: str, body: bytes) -> int:

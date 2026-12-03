@@ -12,6 +12,7 @@ import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from importlib import resources
+from itertools import pairwise
 from pathlib import Path
 from typing import Protocol
 
@@ -303,7 +304,7 @@ class LinuxSystem(PosixSystem):
             return True
         for line in output("ip", "-o", "addr", "show").splitlines():
             words = line.split()
-            for kind, value in zip(words, words[1:], strict=False):
+            for kind, value in pairwise(words):
                 if (
                     kind in ("inet", "inet6")
                     and flow.canonical(value.split("/")[0]) == address

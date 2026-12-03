@@ -388,7 +388,7 @@ def test_serve_logs_only_the_type_of_an_error_it_stops_on(
     def serve(app, **options) -> None:
         raise ValueError(f"a message with {TOKEN} in it")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="a message with"):
         cli.main(["serve", "--log-file", str(log_file)], run=serve)
 
     text = log_file.read_text(encoding="utf-8")
@@ -1494,7 +1494,7 @@ def test_save_agents_leaves_out_an_agent_stopped_during_its_snapshot(
         live=["t1"],
     )
 
-    code, out, err = run(capsys, "save-agents")
+    code, _, err = run(capsys, "save-agents")
 
     assert code == 0, err
     assert [agent.terminal_id for agent in load_agents(path).agents] == ["t1"]
