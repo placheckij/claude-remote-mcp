@@ -97,13 +97,15 @@ class AgentBridge:
             _approval(response),
         )
 
-    async def info(self) -> dict | None:
-        """What the agent host says about itself; None from an agent-bridge before /info."""
+    async def info(self) -> dict:
+        """What the agent host says about itself."""
         try:
             info = await self._request("GET", "/info", timeout=INFO_TIMEOUT_S)
         except BridgeError as error:
             if error.status == 404:
-                return None
+                raise BridgeError(
+                    "The agent host has no /info: update its agent-bridge.", 404
+                ) from error
             raise
         # The gateway decides by api_version whether to call the host at all.
         if not isinstance(info, dict) or type(info.get("api_version")) is not int:
@@ -181,17 +183,16 @@ class AgentBridge:
     async def start_agent(
         self,
         *,
-        project: str | None = None,
-        cwd: str | None = None,
+        project: str,
         name: str | None = None,
         account: str | None = None,
         remote_control: bool = False,
         timeout: float = START_TIMEOUT_S,
     ) -> dict:
-        """Start in `project` (agent-bridge resolves it), or in `cwd` on an agent-bridge
-        before /info. Without a name the agent is named after its folder. An agent-bridge
-        before Remote Control ignores `remote_control` and leaves it out of its answer."""
-        fields = {"project": project, "cwd": cwd, "name": name, "account": account}
+        """Start in `project` (agent-bridge resolves it). Without a name the agent is named
+        after its folder. An agent-bridge before Remote Control ignores `remote_control` and
+        leaves it out of its answer."""
+        fields = {"project": project, "name": name, "account": account}
         body: dict[str, object] = {key: value for key, value in fields.items() if value}
         if remote_control:
             body["remote_control"] = True

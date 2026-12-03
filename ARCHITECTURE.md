@@ -42,14 +42,13 @@ Cloudflare Tunnel. See [mcp-gateway/README.md](mcp-gateway/README.md).
   each tool becomes a call to that host's agent-bridge. `list_agents` asks every host at
   once, and `start_agent` without a host, among several, asks each one for the project
   by name (`GET /projects/{name}`; a path needs the host). Hosts first say about
-  themselves (`GET /info`), and only those at the gateway's API version or one behind
-  are called (one that hasn't answered yet is tried; one recorded at another version is
-  asked again before it is refused).
+  themselves (`GET /info`), and only those at the gateway's API version are called (one
+  that hasn't answered yet is tried; one recorded at another version is asked again
+  before it is refused). At the next API version the gateway also calls bridges one
+  behind, so hosts can be updated one at a time.
   Arguments (agent ids, prompt length, waits) are checked before anything is sent.
   Project names and paths go to agent-bridge as given: it resolves and checks them, and
   reports each agent's project.
-  For an agent-bridge from before `/info`, the gateway resolves names itself, under
-  `MCP_GATEWAY_PROJECTS_ROOT`.
 - **Enrollment.** Agent hosts add themselves, or are added by hand on the gateway host
   (`sudo mcp-gateway bridges add <url>`; `bridges list`, `rename` and `remove` manage
   them). `sudo mcp-gateway enroll` opens a 30-minute window and prints a string with the

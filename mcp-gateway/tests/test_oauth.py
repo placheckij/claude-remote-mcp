@@ -63,7 +63,6 @@ def settings(state_dir: Path, token: str | None = None) -> Settings:
         oauth_passphrase=PASSPHRASE,
         state_dir=state_dir,
         public_host=HOST,
-        projects_root="/home/me/projects",
     )
 
 
@@ -1097,7 +1096,7 @@ from pathlib import Path
 from mcp_gateway.config import Settings
 from mcp_gateway.oauth import GatewayOAuth
 GatewayOAuth(Settings(oauth_passphrase="p" * 16, state_dir=Path(sys.argv[1]),
-                      public_host="host", projects_root="/projects"))
+                      public_host="host"))
 print("started", flush=True)
 sys.stdin.read()
 """

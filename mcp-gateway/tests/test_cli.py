@@ -119,7 +119,7 @@ def test_add_takes_another_name(bridges: Bridges) -> None:
     [
         (
             httpx.Response(404, json={"detail": "Not Found"}),
-            "has no /info: update agent-bridge on it first",
+            "http://mac:8765 didn't answer /info (HTTP 404): is it an agent-bridge?",
         ),
         (
             httpx.Response(

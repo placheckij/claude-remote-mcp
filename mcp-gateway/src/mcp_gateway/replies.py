@@ -7,13 +7,13 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 
-def describe(agent: dict, projects_root: str | None) -> str:
+def describe(agent: dict) -> str:
     label = agent.get("name") or agent.get("title") or "unnamed"
     # agent-bridge finds the question an idle or done agent ended its turn with; herdr's
     # status alone would make it sound finished.
     question = agent.get("question")
     status = "waiting for an answer" if question else agent["status"]
-    line = f"{agent['id']} · {label} · {status} · {folder(agent, projects_root)}"
+    line = f"{agent['id']} · {label} · {status} · {folder(agent)}"
     if agent.get("account"):
         line += f" · {agent['account']} account"
     return f"{line}\n  Asked: {question}" if question else line
@@ -42,24 +42,17 @@ def tokens(n: int) -> str:
     return f"{round(n / 1_000_000, 1):g}M"
 
 
-def folder(agent: dict, projects_root: str | None) -> str:
+def folder(agent: dict) -> str:
     """Where the agent works: its project, as the user said it to start_agent ("webapp"),
     not the whole path; outside every project, its full path."""
-    cwd = agent.get("cwd")
-    if "project" in agent:
-        return agent["project"] or cwd or "?"
-    # An agent-bridge before /info doesn't say; the legacy projects root does.
-    prefix = projects_root.rstrip("/") + "/" if projects_root else None
-    if cwd and prefix and cwd.startswith(prefix) and cwd != prefix:
-        return cwd.removeprefix(prefix)
-    return cwd or "?"
+    return agent.get("project") or agent.get("cwd") or "?"
 
 
 def count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
-def report(result: dict, wait_seconds: int, projects_root: str | None) -> str:
+def report(result: dict, wait_seconds: int) -> str:
     """Status headline, the agent line, then its latest output."""
     agent = result["agent"]
     if result.get("unconfirmed"):
@@ -77,7 +70,7 @@ def report(result: dict, wait_seconds: int, projects_root: str | None) -> str:
         head = "The agent asked a question. Tell the user, then send their answer with send_prompt."
     else:
         head = f"Agent is {agent['status']}."
-    return f"{head}\n{describe(agent, projects_root)}\n---\n{with_truncation_note(result['output'])}"
+    return f"{head}\n{describe(agent)}\n---\n{with_truncation_note(result['output'])}"
 
 
 BLOCKED = "the agent is waiting for an approval"
@@ -100,7 +93,7 @@ def not_sent_blocked(approval: dict | None) -> str:
     return f"Not sent: {BLOCKED}; read it with read_output."
 
 
-def handed_over(result: dict, agent: dict, projects_root: str | None) -> str:
+def handed_over(result: dict, agent: dict) -> str:
     """An agent's prompt, sent without waiting: how it went, and the agent."""
     if result.get("unconfirmed"):
         head = "Typed, but the agent hasn't started on it yet. Don't send it again: check later with wait_for_agent."
@@ -118,7 +111,7 @@ def handed_over(result: dict, agent: dict, projects_root: str | None) -> str:
         head = "Sent: the agent was idle and is starting on it."
     if not result.get("unconfirmed") and agent["status"] != "blocked":
         head += " Not waited for: use wait_for_agent to see its answer."
-    return f"{head}\n{describe(agent, projects_root)}"
+    return f"{head}\n{describe(agent)}"
 
 
 def with_truncation_note(output: dict) -> str:

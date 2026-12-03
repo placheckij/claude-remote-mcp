@@ -23,7 +23,6 @@ SETTINGS = Settings(
     # Replaced with a test's own folder by app(): the gateway locks it at startup.
     state_dir=Path("/nonexistent/mcp-gateway-state"),
     public_host=HOST,
-    projects_root="/home/me/projects",
 )
 MCP_HEADERS = {
     "Authorization": f"Bearer {TOKEN}",
@@ -52,9 +51,6 @@ INFO = {
     "accounts": [],
     "max_agents": 10,
 }
-# What an agent-bridge from before /info answers there, and its agents.
-NO_INFO = httpx.Response(404, json={"detail": "Not Found"})
-OLD_AGENT = {key: value for key, value in AGENT.items() if key != "project"}
 
 
 class FakeAgentBridge:
@@ -896,6 +892,7 @@ def test_start_agent_passes_a_bad_project_refusal_through(
 @pytest.mark.parametrize(
     "answer",
     [
+        httpx.Response(404, json={"detail": "Not Found"}),
         httpx.Response(500, json={"error": {"message": "boom"}}),
         httpx.ReadTimeout("read timed out"),
     ],
@@ -903,7 +900,7 @@ def test_start_agent_passes_a_bad_project_refusal_through(
 def test_start_agent_starts_nothing_when_the_host_cannot_describe_itself(
     client: TestClient, fake: FakeAgentBridge, answer
 ) -> None:
-    # Only a 404 means an agent-bridge from before /info; anything else is a failed start.
+    # Any failing answer, a 404 from a bridge without /info included, is a failed start.
     fake.routes[("GET", "/info")] = answer
     is_error, _ = call_tool(client, "start_agent", project="webapp")
     assert is_error and [r.url.path for r in fake.requests] == ["/info"]
@@ -1436,116 +1433,6 @@ def test_folders_are_named_by_their_project(
         "w2:p1 · notes · idle · C:\\Users\\me\\notes\n"
         "w3:p1 · lost · idle · ?",
     )
-
-
-# --- An agent-bridge from before /info ------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "project",
-    ["..", "../../../etc", ".", "./", "~/foo", "~", "webapp/../..", "a/b", "x..y"],
-)
-def test_start_agent_refuses_project_names_that_leave_the_projects_root(
-    client: TestClient, fake: FakeAgentBridge, project: str
-) -> None:
-    # Relative names are documented as "a name under the projects root": ".." would climb
-    # out of it, "." would start an agent over every project, and "~" is not expanded.
-    fake.routes[("GET", "/info")] = NO_INFO
-    is_error, text = call_tool(client, "start_agent", project=project)
-    assert is_error and [r.url.path for r in fake.requests] == ["/info"]
-    assert text.endswith(
-        'Give the project as one folder name, like "webapp", or as an absolute path.'
-    )
-
-
-@pytest.mark.parametrize(
-    ("project", "cwd", "name"),
-    [
-        ("/home/me/projects/webapp", "/home/me/projects/webapp", "webapp"),
-        ("/srv/work/app/", "/srv/work/app", "app"),
-        ("my-app.v2", "/home/me/projects/my-app.v2", "my-app.v2"),
-        # Such a bridge needs a name; it refuses the folder itself.
-        ("/", "/", "agent"),
-    ],
-)
-def test_start_agent_passes_absolute_paths_and_plain_names(
-    client: TestClient, fake: FakeAgentBridge, project: str, cwd: str, name: str
-) -> None:
-    # agent-bridge checks absolute paths against its own allowlist.
-    fake.routes[("GET", "/info")] = NO_INFO
-    fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
-    )
-    assert not call_tool(client, "start_agent", project=project)[0]
-    assert start_body(fake) == {"cwd": cwd, "name": name, "remote_control": True}
-
-
-def test_without_a_projects_root_only_absolute_paths_start(
-    fake: FakeAgentBridge, tmp_path: Path
-) -> None:
-    fake.routes[("GET", "/info")] = NO_INFO
-    fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
-    )
-    gateway = app(bridge_for(fake), tmp_path, projects_root=None)
-    with TestClient(gateway, base_url=f"https://{HOST}", client=CLOUDFLARED) as c:
-        is_error, text = call_tool(c, "start_agent", project="webapp")
-        assert is_error and text.endswith(
-            "This agent host can't look up project names; give the project as an absolute path."
-        )
-        assert not call_tool(c, "start_agent", project="/srv/webapp")[0]
-    assert start_body(fake) == {
-        "cwd": "/srv/webapp",
-        "name": "webapp",
-        "remote_control": True,
-    }
-
-
-def test_folders_are_named_relative_to_the_projects_root(
-    client: TestClient, fake: FakeAgentBridge
-) -> None:
-    # Agents from an agent-bridge before /info say nothing of their project.
-    fake.routes[("GET", "/agents")] = httpx.Response(
-        200,
-        json=[
-            {**OLD_AGENT, "cwd": "/home/me/projects/webapp/api"},
-            {
-                **OLD_AGENT,
-                "id": "w2:p1",
-                "name": "notes",
-                "cwd": "/home/me/projects-old/notes",
-            },
-            {**OLD_AGENT, "id": "w3:p1", "name": "root", "cwd": "/home/me/projects"},
-        ],
-    )
-    assert call_tool(client, "list_agents") == (
-        False,
-        "3 agents:\n"
-        "w1:p1 · webapp · idle · webapp/api\n"
-        "w2:p1 · notes · idle · /home/me/projects-old/notes\n"
-        "w3:p1 · root · idle · /home/me/projects",
-    )
-    fake.routes[("POST", "/agents/w1:p1/wait")] = httpx.Response(
-        200,
-        json={
-            "agent": OLD_AGENT,
-            "output": {"text": "", "truncated": False},
-            "timed_out": False,
-        },
-    )
-    assert (
-        "\nw1:p1 · webapp · idle · webapp\n"
-        in call_tool(client, "wait_for_agent", agent_id="w1:p1")[1]
-    )
-
-
-def test_without_a_projects_root_old_agents_show_their_folder(
-    fake: FakeAgentBridge, tmp_path: Path
-) -> None:
-    fake.routes[("GET", "/agents")] = httpx.Response(200, json=[OLD_AGENT])
-    gateway = app(bridge_for(fake), tmp_path, projects_root=None)
-    with TestClient(gateway, base_url=f"https://{HOST}", client=CLOUDFLARED) as c:
-        assert call_tool(c, "list_agents")[1].endswith("· /home/me/projects/webapp")
 
 
 @pytest.mark.parametrize(

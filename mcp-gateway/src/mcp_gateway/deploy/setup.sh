@@ -15,8 +15,7 @@
 # every interface for that; the tunnel publishes only /mcp and the OAuth paths.
 # Don't put tokens on the command line (shell history, process list): let the script ask,
 # or export them; mcp-gateway setup passes them on. Optional: AGENT_BRIDGE_URL
-# (an agent host to add now; its token is asked for, or AGENT_BRIDGE_TOKEN), PROJECTS_ROOT (only for an agent-bridge without /info: the
-# folder on the agent host that project names given to start_agent resolve against), TUNNEL_NAME
+# (an agent host to add now; its token is asked for, or AGENT_BRIDGE_TOKEN), TUNNEL_NAME
 # (claude-remote), PORT (8766), MCP_GATEWAY_OAUTH_PASSPHRASE (use this sign-in passphrase
 # instead of generating one), ROTATE_PASSPHRASE=1, MCP_GATEWAY_TOKEN (also accept this
 # static token, from before OAuth), REMOVE_TOKEN=1 (stop accepting the static token).
@@ -72,13 +71,10 @@ REQUIREMENTS=("$@")
 # A re-run keeps the last run's values for anything not given: updating the code needs no
 # retyping, and a typo can't move the hostname.
 kept=()
-for name in PUBLIC_HOST PROJECTS_ROOT; do
-  [[ -z ${!name:-} ]] || continue
-  value="$(env_value "MCP_GATEWAY_$name")"
-  [[ -n $value ]] || continue
-  printf -v "$name" '%s' "$value"
-  kept+=("$name=$value")
-done
+if [[ -z ${PUBLIC_HOST:-} ]]; then
+  PUBLIC_HOST="$(env_value MCP_GATEWAY_PUBLIC_HOST)"
+  [[ -z $PUBLIC_HOST ]] || kept+=("PUBLIC_HOST=$PUBLIC_HOST")
+fi
 # The one agent-bridge from before bridges.json: kept in the env file until the gateway
 # has imported it into the registry at its first start, then dropped (see the end).
 LEGACY_URL=""
@@ -100,11 +96,6 @@ fi
 if [[ ${#kept[@]} -gt 0 ]]; then
   log "Keeping from $ENV_FILE (pass a variable to change it):"
   printf '    %s\n' "${kept[@]}"
-fi
-# Kept from before agent-bridge had /info, it now does nothing there: say so, since names
-# then resolve under the agent host's allowed roots, which may hold other folders.
-if [[ -n ${PROJECTS_ROOT:-} ]]; then
-  log "PROJECTS_ROOT is only used with an agent-bridge without /info. A newer one looks project names up in its own AGENT_BRIDGE_ALLOWED_ROOTS (the first root that has the folder)."
 fi
 
 ask PUBLIC_HOST "Public hostname for the MCP server (e.g. mcp.example.com)"
@@ -213,7 +204,6 @@ ${TOKEN:+MCP_GATEWAY_TOKEN=$TOKEN}
 MCP_GATEWAY_PUBLIC_HOST=$PUBLIC_HOST
 ${LEGACY_URL:+MCP_GATEWAY_BRIDGE_URL=$LEGACY_URL}
 ${LEGACY_URL:+MCP_GATEWAY_BRIDGE_TOKEN=$LEGACY_TOKEN}
-${PROJECTS_ROOT:+MCP_GATEWAY_PROJECTS_ROOT=$PROJECTS_ROOT}
 EOF
 umask 022
 chown root:"$SERVICE_USER" "$ENV_FILE"

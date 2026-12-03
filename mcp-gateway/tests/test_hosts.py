@@ -31,7 +31,6 @@ SETTINGS = Settings(
     oauth_passphrase="p" * 24,
     state_dir=Path("/nonexistent"),
     public_host=HOST,
-    projects_root="/home/me/projects",
 )
 AGENT = {
     "id": "w1:p1",
@@ -53,7 +52,6 @@ INFO = {
     "accounts": [],
     "max_agents": 10,
 }
-NO_INFO = httpx.Response(404, json={"detail": "Not Found"})
 TOKEN = "b" * 32
 
 
@@ -263,6 +261,11 @@ def test_list_agents_on_an_unknown_host_names_the_hosts(make) -> None:
     assert is_error and text.endswith("No host named pc; hosts: mac, linux.")
 
 
+def unplatformed(name: str) -> dict:
+    """An answer about itself without the platform."""
+    return {key: value for key, value in info(name).items() if key != "platform"}
+
+
 def says(gateway: Gateway, name: str, answer: dict) -> None:
     """The host recorded as having said `answer` about itself, and saying it again."""
     bridge_id = next(
@@ -273,7 +276,7 @@ def says(gateway: Gateway, name: str, answer: dict) -> None:
         name,
         "GET",
         "/info",
-        httpx.Response(200, json=answer) if answer["api_version"] > 1 else NO_INFO,
+        httpx.Response(200, json=answer),
     )
 
 
@@ -283,8 +286,8 @@ def test_list_agents_by_platform_asks_only_hosts_that_run_it(make) -> None:
         says(gateway, name, {**info(name), "platform": "linux"})
     gateway.route("linux", "GET", "/agents", agents("w1:p1"))
     gateway.route("box", "GET", "/agents", agents())
-    # A bridge from before /info can't say its platform: it's asked, left out and named.
-    says(gateway, "old", {"api_version": 1})
+    # A bridge that can't say its platform: it's asked, left out and named.
+    says(gateway, "old", unplatformed("old"))
     gateway.route("old", "GET", "/agents", agents("w1:p1"))
     assert gateway.call("list_agents", platform="linux") == (
         False,
@@ -302,13 +305,9 @@ def test_list_agents_by_platform_asks_only_hosts_that_run_it(make) -> None:
 def test_list_agents_by_platform_with_only_a_down_host_left_doesnt_fail(make) -> None:
     # Two were asked; the one that may run it is down, which never fails the call.
     gateway = make(["old", "pc"])
-    says(gateway, "old", {"api_version": 1})
+    says(gateway, "old", unplatformed("old"))
     gateway.route("old", "GET", "/agents", agents("w1:p1"))
-    says(
-        gateway,
-        "pc",
-        {key: value for key, value in info("pc").items() if key != "platform"},
-    )
+    says(gateway, "pc", unplatformed("pc"))
     gateway.fakes["pc"].down = True
     assert gateway.call("list_agents", platform="linux") == (
         False,
@@ -336,7 +335,7 @@ def test_list_agents_by_platform_names_the_one_host_left_when_it_is_down(
 
 def test_list_agents_by_platform_on_a_host_that_cant_say(make) -> None:
     gateway = make(["mac", "old"])
-    says(gateway, "old", {"api_version": 1})
+    says(gateway, "old", unplatformed("old"))
     gateway.route("old", "GET", "/agents", agents("w1:p1"))
     assert gateway.call("list_agents", host="old", platform="linux") == (
         False,
@@ -357,7 +356,7 @@ def test_list_agents_by_platform_goes_by_what_a_host_says_when_asked(
     # Recorded before it could say (updated since): asked, then kept or left out by its answer.
     gateway = make(["mac", "box"])
     box = next(r.bridge_id for r in gateway.registry.bridges if r.name == "box")
-    gateway.registry.update_info(box, {"api_version": 1})
+    gateway.registry.update_info(box, unplatformed("box"))
     gateway.route("mac", "GET", "/agents", agents())
     gateway.route(
         "box",
@@ -390,11 +389,7 @@ def test_list_agents_by_platform_names_a_host_that_never_said_and_is_down(make) 
     # It may run the platform, so it isn't left out silently.
     gateway = make(["mac", "pc"])
     gateway.route("mac", "GET", "/agents", agents("w1:p1"))
-    says(
-        gateway,
-        "pc",
-        {key: value for key, value in info("pc").items() if key != "platform"},
-    )
+    says(gateway, "pc", unplatformed("pc"))
     gateway.fakes["pc"].down = True
     is_error, text = gateway.call("list_agents", platform="macos")
     assert not is_error
@@ -464,7 +459,7 @@ def test_list_agents_by_project_on_several_hosts(make) -> None:
 @pytest.mark.parametrize(
     ("api_version", "says"),
     [
-        (0, "old needs an update: its agent-bridge is too old for this gateway."),
+        (1, "old needs an update: its agent-bridge is too old for this gateway."),
         (
             3,
             "old needs an update: its agent-bridge is newer than this gateway, so update the gateway.",
@@ -512,13 +507,17 @@ def test_list_agents_with_one_host_waits_past_the_several_host_limit(
     )
 
 
-def test_one_version_behind_is_still_called(make) -> None:
-    # An agent-bridge from before /info is API 1, one behind this gateway's 2.
+def test_list_agents_names_a_host_without_info_and_doesnt_call_it(make) -> None:
     gateway = make(["mac", "old"])
-    gateway.route("mac", "GET", "/agents", agents())
-    gateway.route("old", "GET", "/info", NO_INFO)
-    gateway.route("old", "GET", "/agents", agents("w1:p1"))
-    assert "old/w1:p1 · webapp" in gateway.call("list_agents")[1]
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route(
+        "old", "GET", "/info", httpx.Response(404, json={"detail": "Not Found"})
+    )
+    is_error, text = gateway.call("list_agents")
+    assert not is_error and text.endswith(
+        "\nold didn't answer: The agent host has no /info: update its agent-bridge."
+    )
+    assert gateway.paths("old") == ["/info"]
 
 
 def test_list_agents_with_no_hosts_says_how_to_add_one(make) -> None:
@@ -604,7 +603,7 @@ def test_replies_qualify_the_agent_id(make) -> None:
 
 def test_a_host_out_of_range_is_refused_unless_it_was_updated(make) -> None:
     gateway = make(["mac", "old"])
-    gateway.route("old", "GET", "/info", httpx.Response(200, json=info("old", 0)))
+    gateway.route("old", "GET", "/info", httpx.Response(200, json=info("old", 1)))
     gateway.call("list_agents")
     is_error, text = gateway.call("stop_agent", agent_id="old/w1:p1")
     assert is_error and text.endswith(
@@ -619,9 +618,24 @@ def test_a_host_out_of_range_is_refused_unless_it_was_updated(make) -> None:
     )
 
 
+def test_a_host_without_info_is_refused_as_needing_an_update(make) -> None:
+    # Recorded at API 1 by an older gateway: asked again, and its 404 refuses it.
+    gateway = make(["mac", "old"])
+    old = next(r.bridge_id for r in gateway.registry.bridges if r.name == "old")
+    gateway.registry.update_info(old, {"api_version": 1})
+    gateway.route(
+        "old", "GET", "/info", httpx.Response(404, json={"detail": "Not Found"})
+    )
+    is_error, text = gateway.call("stop_agent", agent_id="old/w1:p1")
+    assert is_error and text.endswith(
+        "The agent host has no /info: update its agent-bridge."
+    )
+    assert gateway.paths("old") == ["/info"]
+
+
 def test_an_outdated_host_that_is_down_says_so(make) -> None:
     gateway = make(["mac", "old"])
-    gateway.route("old", "GET", "/info", httpx.Response(200, json=info("old", 0)))
+    gateway.route("old", "GET", "/info", httpx.Response(200, json=info("old", 1)))
     gateway.call("list_agents")
     gateway.fakes["old"].down = True
     is_error, text = gateway.call("stop_agent", agent_id="old/w1:p1")
@@ -961,7 +975,7 @@ def test_start_agent_says_when_no_host_has_the_project(make) -> None:
     assert is_error and text.endswith("No host has a folder webapp. Couldn't ask down.")
 
 
-@pytest.mark.parametrize("api_version", [0, 3])
+@pytest.mark.parametrize("api_version", [1, 3])
 def test_start_agent_refuses_a_host_out_of_range(make, api_version: int) -> None:
     gateway = make(["mac", "old"])
     gateway.route(
@@ -973,11 +987,13 @@ def test_start_agent_refuses_a_host_out_of_range(make, api_version: int) -> None
 
 
 def test_start_agent_names_the_hosts_it_couldnt_ask_for_the_project(make) -> None:
-    # One needs an update; one is from before /info, so it can't look project names up.
+    # One needs an update; one has no /info.
     gateway = make(["mac", "new", "old"])
     gateway.route("mac", "GET", "/projects/webapp", project(None))
     gateway.route("new", "GET", "/info", httpx.Response(200, json=info("new", 3)))
-    gateway.route("old", "GET", "/info", NO_INFO)
+    gateway.route(
+        "old", "GET", "/info", httpx.Response(404, json={"detail": "Not Found"})
+    )
     is_error, text = gateway.call("start_agent", project="webapp")
     assert is_error and text.endswith(
         "No host has a folder webapp. Couldn't ask new and old."
@@ -1219,17 +1235,13 @@ def test_the_first_start_imports_the_legacy_bridge_by_its_name(
     )
 
 
-@pytest.mark.parametrize(
-    ("answer", "stored"),
-    [(NO_INFO, {"api_version": 1}), (httpx.ConnectError("refused"), None)],
-)
 def test_a_legacy_bridge_that_cant_say_its_name_is_imported_as_host(
-    tmp_path: Path, answer, stored
+    tmp_path: Path,
 ) -> None:
-    fake = FakeAgentBridge({("GET", "/info"): answer})
+    fake = FakeAgentBridge({("GET", "/info"): httpx.ConnectError("refused")})
     with legacy_gateway(tmp_path, fake):
         (bridge,) = saved(tmp_path)
-    assert (bridge["name"], bridge["info"]) == ("host", stored)
+    assert (bridge["name"], bridge["info"]) == ("host", None)
 
 
 @pytest.mark.parametrize("status", [401, 403, 500])
@@ -1605,7 +1617,7 @@ def test_emergency_broadcast_names_hosts_it_couldnt_reach(make) -> None:
     assert text == "Sent to 1 agent.\nCouldn't reach linux."
 
 
-@pytest.mark.parametrize("api_version", [0, 3])
+@pytest.mark.parametrize("api_version", [1, 3])
 def test_emergency_broadcast_names_a_host_out_of_range_and_doesnt_call_it(
     make, api_version: int
 ) -> None:

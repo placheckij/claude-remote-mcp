@@ -112,8 +112,8 @@ restarts the service on the new version.
   task, from agents' prompts, which are queued so a team of agents can talk without
   waiting (see [send_prompt](mcp-gateway/README.md#tools)).
 
-Update the gateway first: it calls agent-bridges at its own API version and one behind, but
-not newer ones. The agent hosts can then follow one at a time. A gateway and an
+Update the gateway first: when the bridge API changes, it still calls agent-bridges one
+version behind, but not newer ones. The agent hosts can then follow one at a time. A gateway and an
 agent-bridge with the same major version work together as designed.
 
 ## Development

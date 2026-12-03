@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Checks that mcp-gateway and agent-bridge from different checkouts work together.
 
-Runs each pairing (gateway / bridge: new / new, new / old, old / new), each with
-MCP_GATEWAY_PROJECTS_ROOT set and unset. The bridge runs against a stand-in herdr
-(fake_herdr.py); the gateway takes a static token. Each run calls the MCP tools over
-JSON-RPC and checks the replies and the herdr commands they led to. What a reply should
-say follows from the bridge under test: one without /info can't look up project names.
+Runs each pairing (gateway / bridge: new / new, new / old, old / new). The bridge runs
+against a stand-in herdr (fake_herdr.py); the gateway takes a static token. Each run calls
+the MCP tools over JSON-RPC and checks the replies and the herdr commands they led to.
 With this branch's bridge, it then enrolls and renames itself (`agent-bridge rename`): an
 older gateway may lack that route, and the bridge must then say how to rename it there.
 
@@ -51,18 +49,16 @@ def main() -> int:
     bridges = {"new": args.new.resolve(), "old": args.old_bridge.resolve()}
     failed = []
     for gateway, bridge in (("new", "new"), ("new", "old"), ("old", "new")):
-        for root_set in (True, False):
-            name = f"gateway {gateway} / bridge {bridge}, projects root {'set' if root_set else 'unset'}"
-            print(f"\n== {name}", flush=True)
-            run = Run(
-                gateways[gateway],
-                bridges[bridge],
-                root_set,
-                old_gateway=gateway == "old",
-                new_bridge=bridge == "new",
-            )
-            if not run.check():
-                failed.append(name)
+        name = f"gateway {gateway} / bridge {bridge}"
+        print(f"\n== {name}", flush=True)
+        run = Run(
+            gateways[gateway],
+            bridges[bridge],
+            old_gateway=gateway == "old",
+            new_bridge=bridge == "new",
+        )
+        if not run.check():
+            failed.append(name)
     print()
     for name in failed:
         print(f"FAILED: {name}")
@@ -70,23 +66,16 @@ def main() -> int:
     return 1 if failed else 0
 
 
-class Skip(Exception):
-    """The old gateway can't run in this setup, e.g. one that needs a projects root."""
-
-
 class Run:
     def __init__(
         self,
         gateway: Path,
         bridge: Path,
-        root_set: bool,
         old_gateway: bool,
         new_bridge: bool,
     ):
         self.gateway_dir = gateway
         self.bridge_dir = bridge
-        self.root_set = root_set
-        # Only the old gateway may skip: this branch's must run in every setup.
         self.old_gateway = old_gateway
         self.new_bridge = new_bridge
         self.failures = 0
@@ -106,8 +95,6 @@ class Run:
                 self.start_bridge()
                 self.start_gateway()
                 self.run_checks()
-            except Skip as reason:
-                print(f"skipped: {reason}")
             except Exception as error:  # noqa: BLE001 - any error fails this check
                 self.fail(f"{type(error).__name__}: {error}")
             finally:
@@ -167,8 +154,6 @@ class Run:
             "MCP_GATEWAY_PUBLIC_HOST": "compat.invalid",
         }
         self.gateway_env = env
-        if self.root_set:
-            env["MCP_GATEWAY_PROJECTS_ROOT"] = str(self.root)
         process = self.serve(
             "gateway",
             self.gateway_dir,
@@ -176,17 +161,7 @@ class Run:
             self.gateway_url,
             env,
         )
-        try:
-            self.wait_until_up("gateway", process, f"{self.gateway_url}/healthz", None)
-        except RuntimeError:
-            output = (self.tmp / "gateway.out").read_text()
-            if (
-                self.old_gateway
-                and not self.root_set
-                and "MCP_GATEWAY_PROJECTS_ROOT" in output
-            ):
-                raise Skip("this gateway needs MCP_GATEWAY_PROJECTS_ROOT") from None
-            raise
+        self.wait_until_up("gateway", process, f"{self.gateway_url}/healthz", None)
 
     def serve(
         self, name: str, checkout: Path, factory: str, url: str, env: dict
@@ -252,19 +227,12 @@ class Run:
     # --- Checks ------------------------------------------------------------------------
 
     def run_checks(self) -> None:
-        status, _ = http("GET", f"{self.bridge_url}/info", BRIDGE_TOKEN)
-        has_info = status == 200
-        # A bridge without /info can't look up names; the gateway's projects root does.
-        names_resolve = has_info or self.root_set
-        print(f"bridge has /info: {has_info}")
-
         error, text = self.call("list_agents")
-        alpha_api = "alpha/api" if names_resolve else str(self.root / "alpha/api")
         self.expect("list_agents answers", not error, text)
         self.expect("list_agents counts both agents", text.startswith("2 agents"), text)
         self.expect(
             "list_agents shows the project agent's folder",
-            f"w1:p1 · alpha-api · working · {alpha_api}" in text,
+            "w1:p1 · alpha-api · working · alpha/api" in text,
             text,
         )
         self.expect(
@@ -275,38 +243,26 @@ class Run:
 
         alpha = self.root / "alpha"
         (error, text), commands = self.call_logged("start_agent", project="alpha")
-        if names_resolve:
-            self.expect(
-                "start_agent by name starts",
-                not error and text.startswith("Started"),
-                text,
-            )
-            self.expect(
-                "start_agent by name reports the project",
-                "· idle · alpha" in text,
-                text,
-            )
-            self.expect(
-                "start_agent by name starts in its folder",
-                started_in(commands) == [str(alpha)],
-                commands,
-            )
-            self.expect(
-                "start_agent by name is named after it",
-                started_as(commands) == ["alpha"],
-                commands,
-            )
-        else:
-            self.expect(
-                "start_agent by name is refused",
-                error and "absolute path" in text,
-                text,
-            )
-            self.expect(
-                "start_agent by name starts nothing",
-                started_in(commands) == [],
-                commands,
-            )
+        self.expect(
+            "start_agent by name starts",
+            not error and text.startswith("Started"),
+            text,
+        )
+        self.expect(
+            "start_agent by name reports the project",
+            "· idle · alpha" in text,
+            text,
+        )
+        self.expect(
+            "start_agent by name starts in its folder",
+            started_in(commands) == [str(alpha)],
+            commands,
+        )
+        self.expect(
+            "start_agent by name is named after it",
+            started_as(commands) == ["alpha"],
+            commands,
+        )
 
         beta = self.root / "beta"
         (error, text), commands = self.call_logged(

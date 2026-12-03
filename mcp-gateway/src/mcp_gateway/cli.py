@@ -41,7 +41,6 @@ PACKAGE = "claude-remote-mcp-gateway"
 # What setup.sh reads from its environment, which sudo would otherwise drop.
 SETUP_VARIABLES = (
     "PUBLIC_HOST",
-    "PROJECTS_ROOT",
     "TUNNEL_NAME",
     "PORT",
     "AGENT_BRIDGE_URL",
@@ -361,11 +360,7 @@ def _add(
         raise _Refused(
             "That isn't an agent-bridge token: it has characters other than printable ASCII."
         )
-    info = asyncio.run(_info(connect(url, token)))
-    if info is None:
-        raise _Refused(
-            f"The agent-bridge at {url} has no /info: update agent-bridge on it first."
-        )
+    info = asyncio.run(_info(url, connect(url, token)))
     if name is None:
         name = info.get("name")
         # The bridge names itself after its hostname, which may not fit a host name here.
@@ -385,10 +380,14 @@ def _add(
         )
 
 
-async def _info(bridge: AgentBridge) -> dict | None:
+async def _info(url: str, bridge: AgentBridge) -> dict:
     try:
         return await bridge.info()
     except BridgeError as error:
+        if error.status == 404:
+            raise _Refused(
+                f"{url} didn't answer /info (HTTP 404): is it an agent-bridge?"
+            ) from None
         raise _Refused(f"Couldn't add it: {error}") from None
     finally:
         await bridge.aclose()
@@ -409,9 +408,8 @@ def _list(registry: Registry, connect: Callable[[str, str], AgentBridge]) -> Non
         about = []
         # What it said last: just now, or before for one that doesn't answer.
         if (info := bridge.info) is not None:
-            about.append(
-                f"{info.get('platform', 'agent-bridge before /info')}, API {info['api_version']}"
-            )
+            platform = f"{info['platform']}, " if "platform" in info else ""
+            about.append(f"{platform}API {info['api_version']}")
             if "bridge_version" in info:
                 about[0] += f", agent-bridge {info['bridge_version']}"
         if isinstance(answer := answers.get(bridge.bridge_id), BridgeError):

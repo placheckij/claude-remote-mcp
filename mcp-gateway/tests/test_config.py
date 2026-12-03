@@ -21,20 +21,17 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 
 
 def test_reads_every_setting(env: pytest.MonkeyPatch) -> None:
-    env.setenv("MCP_GATEWAY_PROJECTS_ROOT", "/home/me/projects")
     env.setenv("MCP_GATEWAY_BRIDGE_URL", "http://agents.lan:8765")
     env.setenv("MCP_GATEWAY_BRIDGE_TOKEN", "b" * 32)
     settings = Settings.from_env()
-    assert (settings.bridge_url, settings.projects_root) == (
-        "http://agents.lan:8765",
-        "/home/me/projects",
-    )
+    assert settings.bridge_url == "http://agents.lan:8765"
     assert settings.state_dir == Path("/var/lib/mcp-gateway")
 
 
-def test_the_projects_root_is_optional(env: pytest.MonkeyPatch) -> None:
-    # Only an agent-bridge from before /info needs it, to start agents by project name.
-    assert Settings.from_env().projects_root is None
+def test_an_unknown_setting_is_ignored(env: pytest.MonkeyPatch) -> None:
+    # E.g. one an env file kept from an older gateway: it doesn't stop startup.
+    env.setenv("MCP_GATEWAY_PROJECTS_ROOT", "/home/me/projects")
+    assert not hasattr(Settings.from_env(), "projects_root")
 
 
 def test_the_legacy_bridge_is_optional_but_whole(env: pytest.MonkeyPatch) -> None:
@@ -101,12 +98,13 @@ def test_refuses_a_short_passphrase(env: pytest.MonkeyPatch) -> None:
 
 
 def test_reads_a_dotenv_file_under_the_environment(env: pytest.MonkeyPatch) -> None:
+    env.delenv("MCP_GATEWAY_STATE_DIR")
     Path(".env").write_text(
-        "MCP_GATEWAY_PROJECTS_ROOT=/srv/projects\nMCP_GATEWAY_PUBLIC_HOST=dotenv.example.com\n"
+        "MCP_GATEWAY_STATE_DIR=/srv/state\nMCP_GATEWAY_PUBLIC_HOST=dotenv.example.com\n"
         "AGENT_BRIDGE_TOKEN=not-ours\n"
     )
     settings = Settings.from_env()
-    assert (settings.projects_root, settings.public_host) == (
-        "/srv/projects",
+    assert (settings.state_dir, settings.public_host) == (
+        Path("/srv/state"),
         "mcp.example.com",
     )

@@ -43,9 +43,9 @@ log = logging.getLogger(__name__)
 EMERGENCY_BROADCAST = "emergency_broadcast"
 
 
-def register(mcp: MCPServer, hosts: Hosts, root: str | None) -> None:
+def register(mcp: MCPServer, hosts: Hosts) -> None:
     """Add send_prompt, emergency_broadcast, wait_for_agent and answer_agent to `mcp`."""
-    call, _, reported = helpers(hosts, root)
+    call, _, reported = helpers(hosts)
 
     @mcp.tool(annotations=ACTION)
     async def send_prompt(
@@ -104,7 +104,7 @@ def register(mcp: MCPServer, hosts: Hosts, root: str | None) -> None:
             raise ToolError(str(error)) from error
         if result.get("delivery") in ("queued", "sent"):
             agent = {**result["agent"], "id": hosts.show(host, result["agent"]["id"])}
-            return handed_over(result, agent, root)
+            return handed_over(result, agent)
         if shown_sender is not None:
             return (
                 f"{reported(host, result, timeout_s)}\n{old_bridge}: the agent got the text without "
@@ -167,7 +167,7 @@ def register(mcp: MCPServer, hosts: Hosts, root: str | None) -> None:
                 raise BridgeError(
                     "The agent host answered /agents with something other than a list of agents."
                 )
-            return [agent["id"] for agent in agents if wanted.matches(agent, root)]
+            return [agent["id"] for agent in agents if wanted.matches(agent)]
 
         answers = await gather_hosts(asked, recipients_on, LIST_TIMEOUT_S)
         unreached = [
