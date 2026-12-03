@@ -353,13 +353,23 @@ def test_a_new_registration_replaces_the_old(hook: Hook) -> None:
 
 @pytest.mark.parametrize(
     "url", ["https://192.168.1.20/x", "http://example.com/x", "http://8.8.8.8/x", "http://192.168.1.20/x?q=1",
-            "http://192.168.1.20/x#f", "nonsense"]
+            "http://192.168.1.20/x#f", "nonsense", "http://127.0.0.1:9000/x", "http://169.254.169.254/x",
+            "http://[fe80::1]/x", "http://[::1]/x", "http://0.0.0.0/x", "http://[::ffff:8.8.8.8]/x",
+            "http://user:pass@192.168.1.20/x"]
 )
 def test_refuses_a_url_off_the_lan(hook: Hook, url: str) -> None:
     response = hook.register(url=url)
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "bad_url"
     assert hook.posts == []
+
+
+@pytest.mark.parametrize(
+    "url", ["http://10.0.0.5:9000/events", "http://172.16.0.9/x", "http://[fd00::5]:9000/x",
+            "http://[::ffff:192.168.1.20]/x"]
+)
+def test_accepts_a_private_address(hook: Hook, url: str) -> None:
+    assert hook.register(url=url).status_code == 200
 
 
 def test_refuses_an_unknown_tool_or_mode(hook: Hook) -> None:

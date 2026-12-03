@@ -200,8 +200,9 @@ curl -X POST http://192.168.1.10:8766/webhook \
        "tools": {"send_prompt": "both", "list_agents": "request"}}'
 ```
 
-- **`url`** is a plain `http://` URL with a private, loopback or link-local IP address
-  (as for enrollment) and any path, without a query or fragment: `422 bad_url`
+- **`url`** is a plain `http://` URL whose host is an IP address in a private range
+  (10/8, 172.16/12, 192.168/16, fc00::/7; not loopback or link-local, so never the
+  gateway itself) with any path, and no credentials, query or fragment: `422 bad_url`
   otherwise.
 - **`secret`** is at least 32 printable characters.
 - **`tools`** maps tool names to `"request"`, `"response"` or `"both"`; at least one, and

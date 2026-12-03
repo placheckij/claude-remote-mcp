@@ -12,6 +12,7 @@ webhook_routes is POST/GET /webhook, the LAN-only way to register and to read it
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import secrets
@@ -28,7 +29,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from mcp_gateway.enrollment import Refused, _body, _error, _peer, is_lan
+from mcp_gateway.enrollment import _PRIVATE, Refused, _body, _error, _peer
 from mcp_gateway.files import locked, read_bytes, write_json
 from mcp_gateway.registry import check_token
 
@@ -319,13 +320,26 @@ def _bearer(request: Request) -> str:
 
 
 def _check_url(value: str) -> None:
-    """Refused unless an http:// URL with a LAN IP host and no query or fragment: the
-    gateway posts to it, and mustn't be made to post anywhere else."""
+    """Refused unless an http:// URL with a private IP address as host (not loopback or
+    link-local: the gateway posts to it, and mustn't be made to post to itself or to a
+    metadata service), no credentials, query or fragment."""
     try:
         url = httpx.URL(value)
     except httpx.InvalidURL:
         url = None
-    if url is None or url.scheme != "http" or not url.host or url.query or url.fragment or not is_lan(url.host):
+    if url is None or url.scheme != "http" or url.userinfo or url.query or url.fragment or not _private(url.host):
         raise Refused(
-            422, "bad_url", "The url must be like http://192.168.1.20:9000/events: http, a private IP address, no query."
+            422, "bad_url",
+            "The url must be like http://192.168.1.20:9000/events: http, an IP address in a private range "
+            "(10/8, 172.16/12, 192.168/16, fc00::/7), no credentials, no query or fragment.",
         )
+
+
+def _private(host: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return any(ip in network for network in _PRIVATE)
