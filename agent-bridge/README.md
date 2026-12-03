@@ -519,10 +519,10 @@ re-runs keep what is installed.
 The last lines name the host as the gateway knows it. Nothing needs copying to the
 gateway host. The plist runs agent-bridge at a path upgrades keep:
 `/opt/homebrew/opt/agent-bridge/bin/agent-bridge` for Homebrew (`/usr/local/opt/...` on
-Intel; `brew upgrade agent-bridge`), `~/.local/bin/agent-bridge` for uv (`uv tool upgrade
-claude-remote-mcp-agent-bridge`). `agent-bridge upgrade` upgrades whichever install there
-is (Homebrew's with `brew upgrade agent-bridge`, uv's with `uv tool upgrade`) and runs setup
-again, which restarts the service (or run it as `uvx --from
+Intel; `brew upgrade placheckij/tap/agent-bridge`), `~/.local/bin/agent-bridge` for uv
+(`uv tool upgrade claude-remote-mcp-agent-bridge`). `agent-bridge upgrade` upgrades
+whichever install there is (Homebrew's with `brew upgrade placheckij/tap/agent-bridge`,
+uv's with `uv tool upgrade`) and runs setup again, which restarts the service (or run it as `uvx --from
 claude-remote-mcp-agent-bridge@latest agent-bridge upgrade`, which also works from a
 version without `upgrade`). By hand, re-run `agent-bridge setup` after upgrading.
 Re-running asks nothing on an installed Mac, and keeps the token and the enrollment. If
