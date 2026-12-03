@@ -575,16 +575,20 @@ def claude_process():
 
     def start(config_dir: Path | None) -> int:
         env = {key: value for key, value in os.environ.items() if key != "CLAUDE_CONFIG_DIR"}
+        # This test process lacks the marker, so only the stand-in's own environment has it.
+        env["STAND_IN_CLAUDE"] = "1"
         if config_dir is not None:
             env["CLAUDE_CONFIG_DIR"] = str(config_dir)
         process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env=env)
         processes.append(process)
-        # macOS can briefly refuse to read a just-started process's environment (#97).
+        # macOS can briefly refuse to read a just-started process's environment, or read it
+        # empty or still as this process's (#97): wait for the marker, not just the variable.
         expected = None if config_dir is None else str(config_dir)
         deadline = time.monotonic() + 5
         while True:
             try:
-                if psutil.Process(process.pid).environ().get("CLAUDE_CONFIG_DIR") == expected:
+                environ = psutil.Process(process.pid).environ()
+                if environ.get("STAND_IN_CLAUDE") == "1" and environ.get("CLAUDE_CONFIG_DIR") == expected:
                     return process.pid
             except (psutil.Error, OSError):
                 pass
