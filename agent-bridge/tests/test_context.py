@@ -279,3 +279,97 @@ def test_the_default_config_is_never_wrapped(set_home: Callable[[Path], None], t
     with pytest.raises(ValueError, match="default Claude config"):
         statusline.install(tmp_path / ".claude", RELAY)
     assert not (tmp_path / ".claude").exists()
+
+
+# --- Out of the way of an upgrade (Windows) ---------------------------------------------
+
+
+def ours(word: str) -> bool:
+    return word == str(RELAY)
+
+
+def test_pause_runs_the_wrapped_command_and_resume_puts_back_exactly_what_was_there(
+    set_home: Callable[[Path], None], tmp_path: Path
+) -> None:
+    # Also the default config, where the relay was put by hand: what was there goes back as it was.
+    set_home(tmp_path)
+    config = tmp_path / ".claude"
+    before = {"statusLine": {"type": "command", "command": f"{RELAY} --then {encode(WRAPPED)}", "padding": 0},
+              "model": "opus"}
+    write_settings(config, before)
+
+    paused = statusline.pause(config, ours)
+
+    assert paused is not None
+    assert settings(config) == {"statusLine": {"type": "command", "command": WRAPPED, "padding": 0}, "model": "opus"}
+    assert statusline.resume(paused)
+    assert settings(config) == before
+
+
+def test_pause_of_a_relay_that_wraps_nothing_leaves_no_status_line_until_resume(tmp_path: Path) -> None:
+    config = tmp_path / ".claude-agents"
+    write_settings(config, {"statusLine": {"type": "command", "command": str(RELAY)}, "model": "opus"})
+
+    paused = statusline.pause(config, ours)
+
+    assert paused is not None
+    assert settings(config) == {"model": "opus"}
+    assert statusline.resume(paused)
+    assert settings(config) == {"statusLine": {"type": "command", "command": str(RELAY)}, "model": "opus"}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{"statusLine": {"type": "command", "command": WRAPPED}},
+     {"statusLine": {"type": "command", "command": f"/other/install/agent-bridge-statusline --then {encode(WRAPPED)}"}},
+     {"model": "opus"}],
+)
+def test_pause_leaves_a_status_line_that_doesnt_run_this_relay_alone(tmp_path: Path, value: dict) -> None:
+    config = tmp_path / ".claude-agents"
+    write_settings(config, value)
+    written = (config / "settings.json").read_text(encoding="utf-8")
+
+    assert statusline.pause(config, ours) is None
+    assert (config / "settings.json").read_text(encoding="utf-8") == written
+
+
+def test_pause_without_settings_changes_nothing(tmp_path: Path) -> None:
+    assert statusline.pause(tmp_path / ".claude-agents", ours) is None
+    assert not (tmp_path / ".claude-agents").exists()
+
+
+def test_pause_asks_about_the_relay_path_without_its_quotes(tmp_path: Path) -> None:
+    config = tmp_path / ".claude-agents"
+    write_settings(config, {"statusLine": {"type": "command",
+                                           "command": f"'/new place/agent-bridge-statusline' --then {encode('x')}"}})
+    asked = []
+
+    statusline.pause(config, lambda word: asked.append(word) or False)
+
+    assert asked == ["/new place/agent-bridge-statusline"]
+
+
+def test_resume_leaves_a_status_line_changed_meanwhile_alone(tmp_path: Path) -> None:
+    config = tmp_path / ".claude-agents"
+    write_settings(config, {"statusLine": {"type": "command", "command": f"{RELAY} --then {encode(WRAPPED)}"}})
+    paused = statusline.pause(config, ours)
+    assert paused is not None
+    write_settings(config, {"statusLine": {"type": "command", "command": "echo mine"}})
+
+    assert not statusline.resume(paused)
+    assert settings(config) == {"statusLine": {"type": "command", "command": "echo mine"}}
+
+
+def test_resume_of_a_status_line_already_back_writes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Setup wraps the agents' configs again, as they were.
+    config = tmp_path / ".claude-agents"
+    before = {"statusLine": {"type": "command", "command": f"{RELAY} --then {encode(WRAPPED)}"}}
+    write_settings(config, before)
+    paused = statusline.pause(config, ours)
+    assert paused is not None
+    write_settings(config, before)
+    written = []
+    monkeypatch.setattr(statusline, "_write", lambda path, value: written.append(path))
+
+    assert statusline.resume(paused)
+    assert written == []

@@ -1422,6 +1422,22 @@ def upgrade_paths(host: FakeWindows) -> tuple[Path, list[str]]:
         str(host.bin / "agent-bridge.exe"), str(host.bin / "agent-bridgew.exe")]
 
 
+def test_upgrade_finds_the_status_line_relays_running_from_the_install(host: FakeWindows) -> None:
+    environment, programs = upgrade_paths(host)
+    relay = str(host.bin / "agent-bridge-statusline.exe")
+    python = str(environment / "Scripts" / "python.exe")
+    host.processes_ += [
+        (Listener(6000, "agent-bridge-statusline.exe", f"{relay} --then eA==", relay), 0),
+        (Listener(6001, "python.exe", f'"{python}" "{relay}" --then eA==', python), 0),
+        # Not relays: another program from the install, and another install's relay.
+        (Listener(6002, "python.exe", f'"{python}" -c pass', python), 0),
+        (Listener(6003, "agent-bridge-statusline.exe", "x", r"C:\other\agent-bridge-statusline.exe"), 0),
+    ]
+
+    assert windows.relays(host, environment, [*programs, relay]) == [
+        "agent-bridge-statusline.exe (PID 6000)", "python.exe (PID 6001)"]
+
+
 def test_upgrade_stops_the_task_and_its_bridge_and_leaves_it_disabled(host: FakeWindows, capsys) -> None:
     assert setup(host, capsys, *every_flag(host)).code == 0
 

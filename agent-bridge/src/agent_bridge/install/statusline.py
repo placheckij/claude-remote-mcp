@@ -4,6 +4,9 @@ Setup puts `agent-bridge-statusline --then <the command that was there>` in each
 config's settings.json, never in the default config, which is yours to change; uninstall puts
 the old command back. The relay path is written so both shells Claude Code may run it with
 (a POSIX shell; Git Bash or PowerShell on Windows) read it as one word.
+
+`agent-bridge upgrade` on Windows takes the relay out for a moment (pause, resume), from the
+default config too when it was put there by hand: a relay that runs holds the install's files.
 """
 
 import json
@@ -12,6 +15,8 @@ import re
 import shlex
 import sys
 import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path, PurePath
 
 from agent_bridge.context import RELAY, THEN, decode, encode
@@ -101,6 +106,57 @@ def remove(config_dir: Path) -> bool:
         del settings["statusLine"]
     _write(path, settings)
     return True
+
+
+@dataclass(frozen=True)
+class Paused:
+    """A statusLine `pause` took the relay out of: what it was, and what went in its place
+    (None: no statusLine)."""
+
+    path: Path
+    status: dict
+    instead: dict | None
+
+
+def pause(config_dir: Path, ours: Callable[[str], bool]) -> Paused | None:
+    """For an upgrade on Windows, where a running relay holds the install's files: run the
+    command `config_dir`'s statusLine wraps without the relay, when `ours` says the relay is this
+    install's (given its path as the command has it). The default config too, where the relay
+    may have been put by hand: `resume` puts back exactly what was there. None when there is no
+    such relay. Raises OSError, or ValueError for a settings.json that isn't JSON."""
+    path, settings = _load(config_dir)
+    status = settings.get("statusLine")
+    command = status.get("command") if isinstance(status, dict) else None
+    match = WRAPPED.fullmatch(command) if isinstance(command, str) else None
+    if match is None or not ours(_unquoted(match.group("relay"))):
+        return None
+    _, inner = unwrapped(command)
+    instead = {**status, "command": inner} if inner else None
+    if instead is None:
+        del settings["statusLine"]
+    else:
+        settings["statusLine"] = instead
+    _write(path, settings)
+    return Paused(path, status, instead)
+
+
+def resume(paused: Paused) -> bool:
+    """Put back the statusLine `pause` took the relay out of. False, leaving it, when it was
+    changed since; True when it is back, also when something else put it back. Raises OSError,
+    or ValueError for a settings.json that isn't JSON."""
+    path, settings = _load(paused.path.parent)
+    current = settings.get("statusLine")
+    if current == paused.status:
+        return True
+    if current != paused.instead:
+        return False
+    settings["statusLine"] = paused.status
+    _write(path, settings)
+    return True
+
+
+def _unquoted(word: str) -> str:
+    return shlex.split(word)[0] if word.startswith("'") else word
 
 
 def _load(config_dir: Path) -> tuple[Path, dict]:

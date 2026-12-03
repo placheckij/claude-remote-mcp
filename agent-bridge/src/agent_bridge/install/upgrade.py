@@ -8,6 +8,12 @@ upgrade itself. It runs from uvx's copy instead, which stops the scheduled task 
     uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade
 
 @latest matters: without it uvx runs the installed tool's own environment.
+
+Claude Code sessions run the status line relay (agent-bridge-statusline) on every render, and
+on Windows each one holds the install's files too. So before stopping the task, the upgrade
+takes the relay out of each Claude config whose statusLine runs it from this install (the
+agents' configs, and a default config it was put in by hand), waits for the renders under way
+to end, and puts back exactly what each config had before the new setup runs.
 """
 
 import os
@@ -16,12 +22,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from agent_bridge.context import RELAY
 from agent_bridge.host import BRIDGE_VERSION
+from agent_bridge.install import statusline
 from agent_bridge.install.common import PREFIX, Refused
 from agent_bridge.install.flow import FAILED, OK
 
@@ -31,6 +41,10 @@ PACKAGE = "claude-remote-mcp-agent-bridge"
 UVX = f"uvx --from {PACKAGE}@latest agent-bridge upgrade"
 # Where a uv tool requirement comes from when not from the package index, as uv-receipt.toml has it.
 SOURCES = ("editable", "path", "directory", "git", "url")
+# How long the upgrade waits for status line renders under way to end, in seconds: most take a
+# few seconds, but a slow status line on a busy host was seen to take almost two minutes.
+RELAY_WAIT = 300
+RELAY_POLL = 2
 
 
 @dataclass(frozen=True)
@@ -77,6 +91,12 @@ class System(Protocol):
     def stop_bridge(self, install: Install) -> None: ...
     # Windows: an earlier upgrade or setup stopped and left the task disabled (its marker is there).
     def left_stopped(self) -> bool: ...
+    # Windows: the Claude configs whose statusLine may run the relay: the default one and the agents'.
+    def relay_configs(self) -> list[Path]: ...
+    # Windows: the status line relays running from the install, "name (PID n)" each.
+    def relays(self, install: Install) -> list[str]: ...
+    def sleep(self, seconds: float) -> None: ...
+    def clock(self) -> float: ...
 
 
 def parse_receipt(text: str, environment: Path, uv: str) -> Install:
@@ -166,23 +186,29 @@ def _upgrade(system: System) -> int:
               "the published package. What it was installed from is left as it is.")
     if not windows:
         return _replace(system, install, windows, before)
-    print("agent-bridge stops until setup starts it again. Agents keep running in herdr, but the gateway can't "
-          "reach them meanwhile, also an agent that runs this upgrade.")
-    stopped = False
+    relays = _Relays(system, install)
+    stopping = stopped = False
     try:
+        relays.pause()
+        print("agent-bridge stops until setup starts it again. Agents keep running in herdr, but the gateway can't "
+              "reach them meanwhile, also an agent that runs this upgrade.")
+        stopping = True
         system.stop_bridge(install)
         stopped = True
-        return _replace(system, install, windows, before)
+        return _replace(system, install, windows, before, relays.resume)
     except (Refused, KeyboardInterrupt) as error:
         # Ctrl+C while stopping or during a slow uv, or a setup that can't run: stopped, and nothing else
         # says how to start it. A refused stop says itself what it left.
-        if stopped or isinstance(error, KeyboardInterrupt):
+        if stopped or (stopping and isinstance(error, KeyboardInterrupt)):
             _how_to_start(install, gone=False)
         raise
+    finally:
+        relays.resume()
 
 
-def _replace(system: System, install: Install, windows: bool, before: str | None) -> int:
-    """Upgrades the package, then runs the new setup."""
+def _replace(system: System, install: Install, windows: bool, before: str | None,
+             ready: Callable[[], None] = lambda: None) -> int:
+    """Upgrades the package, then runs the new setup, after `ready`."""
     upgraded = system.run(*install.upgrade) == 0
     if not upgraded and install.kind == "uv":
         # The plain package: a pin or other options in the receipt (--with, --python, an index) aren't
@@ -191,7 +217,7 @@ def _replace(system: System, install: Install, windows: bool, before: str | None
         upgraded = system.run(*install.upgrade[:2], "install", "--reinstall", PACKAGE) == 0
     after = system.version(install.command)
     if not upgraded:
-        return _failed(system, install, windows, after)
+        return _failed(system, install, windows, after, ready)
     if after is None:
         # uv says it installed it: slow to start, say, rather than gone. Setup says if it is.
         print("warning: the new agent-bridge doesn't say its version; setting it up all the same", file=sys.stderr)
@@ -212,10 +238,11 @@ def _replace(system: System, install: Install, windows: bool, before: str | None
         stop = " with agent-bridge stopped first (the README's upgrade by hand)" if windows else ""
         print(f"warning: that is older than the {before} you had. To go back: {back}{stop}, then agent-bridge setup",
               file=sys.stderr)
+    ready()
     return system.run_installed(install.command, "setup")
 
 
-def _failed(system: System, install: Install, windows: bool, after: str | None) -> int:
+def _failed(system: System, install: Install, windows: bool, after: str | None, ready: Callable[[], None]) -> int:
     print("error: the upgrade failed (see above).", file=sys.stderr)
     if after is None:
         _how_to_start(install, gone=True, stopped=windows)
@@ -223,6 +250,7 @@ def _failed(system: System, install: Install, windows: bool, after: str | None) 
     if windows:
         # Stopped above: the version still there is set up again rather than left off.
         print(f"Setting up agent-bridge {after} again, the version still installed.")
+        ready()
         system.run_installed(install.command, "setup")
     return FAILED
 
@@ -236,6 +264,80 @@ def _how_to_start(install: Install, gone: bool, stopped: bool = True) -> None:
     else:
         print("agent-bridge is stopped. Start it again with:\n  agent-bridge setup\nIf agent-bridge is gone, "
               f"install it first:\n  {reinstall}", file=sys.stderr)
+
+
+@dataclass
+class _Relays:
+    """The status line relay, out of the Claude configs that run it from `install` while it is
+    upgraded (Windows)."""
+
+    system: System
+    install: Install
+    paused: list[statusline.Paused] = field(default_factory=list)
+
+    def pause(self) -> None:
+        """Takes the relay out, then waits for the renders under way to end. Refused, with the
+        status lines put back, when a config can't be changed or the relays don't end in time."""
+        for config in self.system.relay_configs():
+            try:
+                paused = statusline.pause(config, self._ours)
+            except ValueError as error:
+                # Claude Code can't read it either, so no relay runs from it.
+                print(f"warning: {error}; its status line is left as it is", file=sys.stderr)
+                continue
+            except OSError as error:
+                raise Refused(f"can't take agent-bridge's status line relay out of {config / statusline.SETTINGS} "
+                              f"({error.strerror or error}); nothing was upgraded") from None
+            if paused is not None:
+                self.paused.append(paused)
+                print(f"Took agent-bridge's status line relay out of {paused.path} for the upgrade: Windows can't "
+                      "replace its files while it runs. It goes back before setup.")
+        if self.paused:
+            self._wait()
+
+    def _wait(self) -> None:
+        running = self.system.relays(self.install)
+        if not running:
+            return
+        print(f"Waiting up to {RELAY_WAIT // 60} minutes for status lines being shown to finish: {', '.join(running)}")
+        deadline = self.system.clock() + RELAY_WAIT
+        while running:
+            if self.system.clock() >= deadline:
+                raise Refused(f"{', '.join(running)} still {'run' if len(running) > 1 else 'runs'} the status line "
+                              f"relay after {RELAY_WAIT // 60} minutes: a status line that hangs, or a Claude Code "
+                              "session that didn't notice the change. Nothing was upgraded; close the Claude Code "
+                              "sessions they belong to, then run the upgrade again")
+            self.system.sleep(RELAY_POLL)
+            running = self.system.relays(self.install)
+
+    def resume(self) -> None:
+        """Puts back what each config had; once, however often it is called."""
+        paused, self.paused = self.paused, []
+        for each in paused:
+            try:
+                if statusline.resume(each):
+                    print(f"Put the status line back in {each.path}")
+                else:
+                    print(f"warning: the status line in {each.path} changed during the upgrade, so it is left as it "
+                          "is", file=sys.stderr)
+            except (OSError, ValueError) as error:
+                reason = error.strerror if isinstance(error, OSError) and error.strerror else error
+                print(f"warning: couldn't put the status line back in {each.path} ({reason}); set its statusLine "
+                      f"command to: {each.status.get('command')}", file=sys.stderr)
+
+    def _ours(self, word: str) -> bool:
+        """Whether the relay a statusLine runs, `word`, is this install's."""
+        path = word if ("/" in word or "\\" in word) else shutil.which(word)
+        if not path:
+            return False
+        found = os.path.normcase(os.path.realpath(path))
+        programs = [program for program in self.install.programs if Path(program).stem.lower() == RELAY]
+        command = Path(self.install.command)
+        programs = programs or [str(command.with_name(RELAY + command.suffix))]
+        if any(found == os.path.normcase(os.path.realpath(program)) for program in programs):
+            return True
+        environment = self.install.environment
+        return environment is not None and found.startswith(os.path.normcase(os.path.realpath(environment)) + os.sep)
 
 
 def _same(one: Path, other: Path) -> bool:
@@ -340,6 +442,38 @@ class RealSystem:
         from agent_bridge.install import windows
 
         return windows.system().paths.disabled_marker.exists()
+
+    def relay_configs(self) -> list[Path]:
+        from dotenv import dotenv_values
+
+        from agent_bridge.install import windows
+        from agent_bridge.install.herdr_config import hook_config_dirs
+
+        env_file = windows.system().paths.env_file
+        try:
+            values = dotenv_values(env_file) if env_file.exists() else {}
+        except OSError:
+            values = {}
+        found = [Path.home() / ".claude"]
+        if configured := os.environ.get("CLAUDE_CONFIG_DIR"):
+            found.append(Path(configured).expanduser())
+        found += hook_config_dirs({key.upper(): value or "" for key, value in values.items()})
+        configs: list[Path] = []
+        for config in found:
+            if not any(_same(config, other) for other in configs):
+                configs.append(config)
+        return configs
+
+    def relays(self, install: Install) -> list[str]:
+        from agent_bridge.install import windows
+
+        return windows.relays(windows.system(), install.environment, install.programs)
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+    def clock(self) -> float:
+        return time.monotonic()
 
 
 def system() -> RealSystem:

@@ -846,7 +846,12 @@ uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade
 
 It stops the task, upgrades the package (`uv tool upgrade`, else a reinstall) and runs the
 new `agent-bridge setup`, which starts it again; the agents keep running in herdr, but the
-gateway can't reach them until then. It refuses, with agent-bridge started again, while
+gateway can't reach them until then. Claude Code sessions run the status line relay
+(`agent-bridge-statusline`) from the install on every render, so first it takes the relay
+out of each Claude config whose status line runs it (the agents' configs, and the default
+one if you put it there by hand), waits up to 5 minutes for the status lines being shown to
+finish, and puts back exactly what each config had before setup runs, or when anything
+stops the upgrade. It refuses, with agent-bridge started again, while
 another program still runs from the install (an `agent-bridge check` in another terminal).
 If the upgrade fails and the old version is still there, it sets that one up again. Keep
 `@latest`: without it uvx runs the installed copy, which can't replace itself. To let an

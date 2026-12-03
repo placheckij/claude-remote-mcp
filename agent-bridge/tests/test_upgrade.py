@@ -2,11 +2,13 @@
 upgrading it or moving it to the published package, and running its setup again. Never runs
 uv, brew or Task Scheduler, so it runs on any platform."""
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
+from agent_bridge.context import encode
 from agent_bridge.install import upgrade
 from agent_bridge.install.common import Refused
 from agent_bridge.install.upgrade import PACKAGE
@@ -42,7 +44,16 @@ class FakeHost:
     # Raised by run_installed / run, as a setup that can't start or Ctrl+C does.
     setup_error: BaseException | None = None
     run_error: BaseException | None = None
+    # Windows: the Claude configs whose status line may run the relay.
+    configs: list[Path] = field(default_factory=list)
+    # The relays running from the install, as each look finds them; the last stays.
+    relay_polls: list[list[str]] = field(default_factory=lambda: [[]])
+    # Raised by sleep, as Ctrl+C while waiting for the relays does.
+    sleep_error: BaseException | None = None
+    now: float = 0.0
     calls: list[tuple[str, ...]] = field(default_factory=list)
+    # The status line command of configs[0] as uv and setup found it.
+    status_lines: list[tuple[str, str | None]] = field(default_factory=list)
 
     def in_uv_cache(self) -> bool:
         return self.uv_cache
@@ -64,6 +75,7 @@ class FakeHost:
 
     def run(self, *argv: str) -> int:
         self.calls.append(("run", *argv))
+        self._see("run")
         if self.run_error:
             raise self.run_error
         if argv[1:] in (("tool", "upgrade", PACKAGE), ("upgrade", "agent-bridge")):
@@ -78,6 +90,7 @@ class FakeHost:
 
     def run_installed(self, command: str, *args: str) -> int:
         self.calls.append(("installed", command, *args, str(self.installed)))
+        self._see("installed")
         if self.setup_error:
             raise self.setup_error
         return self.setup_code
@@ -91,6 +104,27 @@ class FakeHost:
 
     def left_stopped(self) -> bool:
         return self.stopped_before
+
+    def relay_configs(self) -> list[Path]:
+        return self.configs
+
+    def relays(self, install: upgrade.Install) -> list[str]:
+        self.calls.append(("relays",))
+        return self.relay_polls.pop(0) if len(self.relay_polls) > 1 else self.relay_polls[0]
+
+    def sleep(self, seconds: float) -> None:
+        if self.sleep_error:
+            raise self.sleep_error
+        self.now += seconds
+
+    def clock(self) -> float:
+        return self.now
+
+    def _see(self, when: str) -> None:
+        if self.configs:
+            path = self.configs[0] / "settings.json"
+            status = json.loads(path.read_text(encoding="utf-8")).get("statusLine") if path.exists() else None
+            self.status_lines.append((when, status and status.get("command")))
 
     def ran(self, kind: str) -> list[tuple[str, ...]]:
         return [call[1:] for call in self.calls if call[0] == kind]
@@ -424,6 +458,234 @@ def test_on_windows_a_removed_package_stays_stopped_with_how_to_recover(host: Fa
     err = capsys.readouterr().err
     assert f"uv tool install --reinstall {PACKAGE}" in err
     assert "agent-bridge setup" in err
+
+
+# --- Windows: the status line relay ----------------------------------------------------
+
+STATUS_LINE = "bash ~/sl.sh"
+
+
+def wrapped_config(tmp_path: Path, name: str = ".claude", relay: str = "") -> tuple[Path, dict]:
+    """A Claude config whose status line runs the install's relay (or `relay`), as it was."""
+    config = tmp_path / "home" / name
+    config.mkdir(parents=True)
+    relay = relay or (tmp_path / "bin" / "agent-bridge-statusline").as_posix()
+    value = {"statusLine": {"type": "command", "command": f"{relay} --then {encode(STATUS_LINE)}", "padding": 0},
+             "model": "opus"}
+    (config / "settings.json").write_text(json.dumps(value, indent=4), encoding="utf-8")
+    return config, value
+
+
+def settings_of(config: Path) -> dict:
+    return json.loads((config / "settings.json").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def windows_host(host: FakeHost, tmp_path: Path) -> tuple[FakeHost, Path, dict]:
+    host.platform = "win32"
+    config, before = wrapped_config(tmp_path)
+    host.configs = [config]
+    return host, config, before
+
+
+def test_on_windows_the_relay_is_out_of_the_status_line_while_uv_runs_and_back_before_setup(
+    windows_host: tuple[FakeHost, Path, dict], capsys
+) -> None:
+    host, config, before = windows_host
+
+    assert upgrade.run(host) == 0
+
+    assert host.status_lines == [("run", STATUS_LINE), ("installed", before["statusLine"]["command"])]
+    assert settings_of(config) == before
+    assert str(config / "settings.json") in capsys.readouterr().out
+
+
+def test_on_windows_every_config_running_the_relay_gets_it_back(windows_host: tuple[FakeHost, Path, dict],
+                                                               tmp_path: Path) -> None:
+    host, config, before = windows_host
+    agents, agents_before = wrapped_config(tmp_path, ".claude-agents")
+    host.configs.append(agents)
+
+    assert upgrade.run(host) == 0
+
+    assert (settings_of(config), settings_of(agents)) == (before, agents_before)
+
+
+def test_on_windows_a_status_line_running_another_installs_relay_is_left_alone(host: FakeHost, tmp_path: Path) -> None:
+    host.platform = "win32"
+    config, before = wrapped_config(tmp_path, relay="/other/bin/agent-bridge-statusline")
+    host.configs = [config]
+
+    assert upgrade.run(host) == 0
+
+    assert host.status_lines == [("run", before["statusLine"]["command"]), ("installed", before["statusLine"]["command"])]
+    assert host.ran("relays") == []
+
+
+def test_on_windows_the_upgrade_waits_for_the_running_relays_before_stopping(
+    windows_host: tuple[FakeHost, Path, dict], capsys
+) -> None:
+    host, config, before = windows_host
+    host.relay_polls = [["agent-bridge-statusline.exe (PID 7)"], ["agent-bridge-statusline.exe (PID 7)"], []]
+
+    assert upgrade.run(host) == 0
+
+    assert [call[0] for call in host.calls] == ["relays", "relays", "relays", "stop", "run", "installed"]
+    assert 0 < host.now < upgrade.RELAY_WAIT
+    assert "agent-bridge-statusline.exe (PID 7)" in capsys.readouterr().out
+
+
+def test_on_windows_relays_that_dont_end_in_time_stop_the_upgrade_with_the_status_lines_back(
+    windows_host: tuple[FakeHost, Path, dict], capsys
+) -> None:
+    host, config, before = windows_host
+    host.relay_polls = [["agent-bridge-statusline.exe (PID 7)"]]
+
+    assert upgrade.run(host) == 1
+
+    assert host.ran("stop") == host.ran("run") == []
+    assert host.now >= upgrade.RELAY_WAIT
+    assert settings_of(config) == before
+    captured = capsys.readouterr()
+    assert "agent-bridge-statusline.exe (PID 7)" in captured.err
+    assert f"Put the status line back in {config / 'settings.json'}" in captured.out
+
+
+def test_on_windows_a_refused_stop_puts_the_status_lines_back(windows_host: tuple[FakeHost, Path, dict]) -> None:
+    host, config, before = windows_host
+    host.stop_refusal = "agent-bridge.exe (PID 5000) still runs"
+
+    assert upgrade.run(host) == 1
+
+    assert settings_of(config) == before
+
+
+def test_on_windows_a_removed_package_still_gets_its_status_lines_back(windows_host: tuple[FakeHost, Path, dict]) -> None:
+    host, config, before = windows_host
+    host.upgrade_code = host.reinstall_code = 2
+    host.reinstall_removes = True
+
+    assert upgrade.run(host) == 1
+
+    assert settings_of(config) == before
+
+
+def test_on_windows_ctrl_c_during_the_upgrade_puts_the_status_lines_back(windows_host: tuple[FakeHost, Path, dict]) -> None:
+    host, config, before = windows_host
+    host.run_error = KeyboardInterrupt()
+
+    with pytest.raises(KeyboardInterrupt):
+        upgrade.run(host)
+
+    assert settings_of(config) == before
+
+
+def test_on_windows_ctrl_c_while_waiting_for_the_relays_leaves_agent_bridge_running(
+    windows_host: tuple[FakeHost, Path, dict], capsys
+) -> None:
+    host, config, before = windows_host
+    host.relay_polls, host.sleep_error = [["agent-bridge-statusline.exe (PID 7)"]], KeyboardInterrupt()
+
+    with pytest.raises(KeyboardInterrupt):
+        upgrade.run(host)
+
+    assert host.ran("stop") == []
+    assert settings_of(config) == before
+    assert "agent-bridge is stopped" not in capsys.readouterr().err
+
+
+def test_on_windows_settings_that_cant_be_read_are_skipped(windows_host: tuple[FakeHost, Path, dict],
+                                                           tmp_path: Path, capsys) -> None:
+    host, config, before = windows_host
+    broken = tmp_path / "home" / ".claude-broken"
+    broken.mkdir()
+    (broken / "settings.json").write_text("{broken", encoding="utf-8")
+    host.configs.append(broken)
+
+    assert upgrade.run(host) == 0
+
+    assert host.status_lines[0] == ("run", STATUS_LINE)
+    assert "not valid JSON" in capsys.readouterr().err
+
+
+def test_on_windows_a_status_line_that_cant_be_taken_out_stops_the_upgrade_with_the_others_back(
+    windows_host: tuple[FakeHost, Path, dict], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    host, config, before = windows_host
+    agents, _ = wrapped_config(tmp_path, ".claude-agents")
+    host.configs.append(agents)
+    pause = upgrade.statusline.pause
+
+    def failing(config_dir: Path, ours):
+        if config_dir == agents:
+            raise PermissionError(13, "Permission denied")
+        return pause(config_dir, ours)
+
+    monkeypatch.setattr(upgrade.statusline, "pause", failing)
+
+    assert upgrade.run(host) == 1
+
+    assert host.ran("stop") == host.ran("run") == []
+    assert settings_of(config) == before
+    assert "Permission denied" in capsys.readouterr().err
+
+
+def test_on_windows_a_status_line_changed_meanwhile_is_left_as_it_is(
+    windows_host: tuple[FakeHost, Path, dict], monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    host, config, before = windows_host
+    monkeypatch.setattr(upgrade.statusline, "resume", lambda paused: False)
+
+    assert upgrade.run(host) == 0
+
+    assert "changed during the upgrade" in capsys.readouterr().err
+
+
+def test_on_windows_a_status_line_that_cant_be_put_back_says_what_it_was(
+    windows_host: tuple[FakeHost, Path, dict], monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    host, config, before = windows_host
+
+    def failing(paused):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(upgrade.statusline, "resume", failing)
+
+    assert upgrade.run(host) == 0
+
+    err = capsys.readouterr().err
+    assert "Permission denied" in err
+    assert before["statusLine"]["command"] in err
+
+
+def test_on_posix_status_lines_are_left_alone(host: FakeHost, tmp_path: Path) -> None:
+    config, before = wrapped_config(tmp_path)
+    host.configs = [config]
+
+    assert upgrade.run(host) == 0
+
+    assert host.status_lines == [("run", before["statusLine"]["command"]), ("installed", before["statusLine"]["command"])]
+    assert host.ran("relays") == []
+
+
+def test_the_real_system_finds_the_default_config_and_the_agents_configs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, set_home
+) -> None:
+    from agent_bridge.install import windows
+
+    set_home(tmp_path / "home")
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    paths = windows.Paths(tmp_path / "Roaming", tmp_path / "Local")
+    paths.env_file.parent.mkdir(parents=True)
+    accounts = json.dumps({"work": {"config_dir": (tmp_path / "work").as_posix()}, "personal": {"config_dir": None}})
+    paths.env_file.write_text(f"AGENT_BRIDGE_CLAUDE_CONFIG_DIR='{(tmp_path / 'agents').as_posix()}'\n"
+                              f"AGENT_BRIDGE_ACCOUNTS='{accounts}'\n", encoding="utf-8")
+    monkeypatch.setattr(windows, "system", lambda: type("Host", (), {"paths": paths})())
+
+    found = upgrade.RealSystem().relay_configs()
+
+    assert [path.resolve() for path in found] == [
+        (tmp_path / "home" / ".claude").resolve(), (tmp_path / "agents").resolve(), (tmp_path / "work").resolve()]
 
 
 # --- The command and the real system --------------------------------------------------
