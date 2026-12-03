@@ -20,16 +20,15 @@ from starlette.requests import Request
 from starlette.testclient import TestClient
 
 from mcp_gateway.config import Settings, StartupError
-from mcp_gateway.oauth import (
+from mcp_gateway.oauth import GatewayOAuth, TokenStore
+from mcp_gateway.oauth.rules import (
     ACCESS_TOKEN_TTL_S,
     FAILURE_WINDOW_S,
     MAX_FAILURES,
     MAX_FAILURES_ALL,
     MAX_TRIES_PER_SIGN_IN,
-    GatewayOAuth,
-    TokenStore,
-    _source,
 )
+from mcp_gateway.oauth.sign_in import _source
 from mcp_gateway.server import create_app
 
 HOST = "mcp.example.com"
@@ -1180,7 +1179,7 @@ def test_a_lock_that_fails_otherwise_is_not_blamed_on_another_process(
     def no_locks(fd: int, operation: int) -> None:
         raise OSError(errno.ENOLCK, "No locks available")
 
-    monkeypatch.setattr("mcp_gateway.oauth.fcntl.lockf", no_locks)
+    monkeypatch.setattr("mcp_gateway.oauth.state_dir.fcntl.lockf", no_locks)
     with pytest.raises(
         StartupError, match=r"Can't lock .*oauth\.lock .*No locks available"
     ):

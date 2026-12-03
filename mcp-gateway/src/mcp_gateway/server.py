@@ -3,7 +3,7 @@
 Layout: tools/ (the MCP tools) → hosts.py (which agent host an id names) → bridge.py
 (agent-bridge client); registry.py keeps the hosts in bridges.json, cli.py changes it, and
 enrollment.py lets bridges on the LAN add themselves.
-replies.py turns agent-bridge's JSON into short speakable text. oauth.py signs the
+replies.py turns agent-bridge's JSON into short speakable text. oauth/ signs the
 connector in and keeps its tokens; auth.py checks them in front of the MCP endpoint.
 """
 
