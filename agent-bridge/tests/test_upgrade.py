@@ -110,7 +110,11 @@ class FakeHost:
 
     def relays(self, install: upgrade.Install) -> list[str]:
         self.calls.append(("relays",))
-        return self.relay_polls.pop(0) if len(self.relay_polls) > 1 else self.relay_polls[0]
+        return (
+            self.relay_polls.pop(0)
+            if len(self.relay_polls) > 1
+            else self.relay_polls[0]
+        )
 
     def sleep(self, seconds: float) -> None:
         if self.sleep_error:
@@ -123,7 +127,11 @@ class FakeHost:
     def _see(self, when: str) -> None:
         if self.configs:
             path = self.configs[0] / "settings.json"
-            status = json.loads(path.read_text(encoding="utf-8")).get("statusLine") if path.exists() else None
+            status = (
+                json.loads(path.read_text(encoding="utf-8")).get("statusLine")
+                if path.exists()
+                else None
+            )
             self.status_lines.append((when, status and status.get("command")))
 
     def ran(self, kind: str) -> list[tuple[str, ...]]:
@@ -141,7 +149,9 @@ def receipt(tools: Path, requirement: str = PLAIN) -> Path:
         "entrypoints = [\n"
         f'    {{ name = "agent-bridge", install-path = "{(bin / "agent-bridge").as_posix()}", from = "{PACKAGE}" }},\n'
         f'    {{ name = "agent-bridgew", install-path = "{(bin / "agent-bridgew").as_posix()}", from = "{PACKAGE}" }},\n'
-        "]\n", encoding="utf-8")
+        "]\n",
+        encoding="utf-8",
+    )
     return environment
 
 
@@ -156,46 +166,69 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeHost:
 # --- Reading the install --------------------------------------------------------------
 
 
-def test_a_plain_requirement_is_upgraded_with_uv_tool_upgrade(host: FakeHost, tmp_path: Path) -> None:
+def test_a_plain_requirement_is_upgraded_with_uv_tool_upgrade(
+    host: FakeHost, tmp_path: Path
+) -> None:
     install = upgrade.find_install(host)
 
     assert install.kind == "uv"
     assert install.upgrade == (UV, "tool", "upgrade", PACKAGE)
     assert install.command == (tmp_path / "bin" / "agent-bridge").as_posix()
     assert install.environment == tmp_path / "tools" / PACKAGE
-    assert install.programs == ((tmp_path / "bin" / "agent-bridge").as_posix(),
-                                (tmp_path / "bin" / "agent-bridgew").as_posix())
+    assert install.programs == (
+        (tmp_path / "bin" / "agent-bridge").as_posix(),
+        (tmp_path / "bin" / "agent-bridgew").as_posix(),
+    )
 
 
 def test_a_pinned_requirement_is_still_from_the_package_index() -> None:
-    text = (f'[tool]\nrequirements = [{{ name = "{PACKAGE}", specifier = "==0.3.0" }}]\n'
-            'entrypoints = [{ name = "agent-bridge", install-path = "/b/agent-bridge" }]\n')
+    text = (
+        f'[tool]\nrequirements = [{{ name = "{PACKAGE}", specifier = "==0.3.0" }}]\n'
+        'entrypoints = [{ name = "agent-bridge", install-path = "/b/agent-bridge" }]\n'
+    )
 
     assert upgrade.parse_receipt(text, Path("/t"), UV).kind == "uv"
 
 
 def test_an_editable_install_is_moved_to_the_published_package() -> None:
-    text = (f'[tool]\nrequirements = [{{ name = "{PACKAGE}", editable = "C:/src/claude remote/agent-bridge" }}]\n'
-            'entrypoints = [{ name = "agent-bridge", install-path = "/b/agent-bridge" }]\n')
+    text = (
+        f'[tool]\nrequirements = [{{ name = "{PACKAGE}", editable = "C:/src/claude remote/agent-bridge" }}]\n'
+        'entrypoints = [{ name = "agent-bridge", install-path = "/b/agent-bridge" }]\n'
+    )
 
     install = upgrade.parse_receipt(text, Path("/t"), UV)
 
     assert install.kind == "source"
     assert install.source == "C:/src/claude remote/agent-bridge"
     assert install.upgrade == (UV, "tool", "install", "--reinstall", PACKAGE)
-    assert install.back == 'uv tool install --reinstall --editable "C:/src/claude remote/agent-bridge"'
+    assert (
+        install.back
+        == 'uv tool install --reinstall --editable "C:/src/claude remote/agent-bridge"'
+    )
 
 
-@pytest.mark.parametrize(("key", "value", "back"), [
-    ("path", "/w/claude_remote_mcp_agent_bridge-0.4.0-py3-none-any.whl",
-     "uv tool install --reinstall /w/claude_remote_mcp_agent_bridge-0.4.0-py3-none-any.whl"),
-    ("directory", "/src/agent-bridge", "uv tool install --reinstall /src/agent-bridge"),
-    ("git", "https://example.com/r.git", ""),
-    ("url", "https://example.com/a.whl", ""),
-])
+@pytest.mark.parametrize(
+    ("key", "value", "back"),
+    [
+        (
+            "path",
+            "/w/claude_remote_mcp_agent_bridge-0.4.0-py3-none-any.whl",
+            "uv tool install --reinstall /w/claude_remote_mcp_agent_bridge-0.4.0-py3-none-any.whl",
+        ),
+        (
+            "directory",
+            "/src/agent-bridge",
+            "uv tool install --reinstall /src/agent-bridge",
+        ),
+        ("git", "https://example.com/r.git", ""),
+        ("url", "https://example.com/a.whl", ""),
+    ],
+)
 def test_other_sources_are_moved_too(key: str, value: str, back: str) -> None:
-    text = (f'[tool]\nrequirements = [{{ name = "{PACKAGE}", {key} = "{value}" }}]\n'
-            'entrypoints = [{ name = "agent-bridge", install-path = "/b/agent-bridge" }]\n')
+    text = (
+        f'[tool]\nrequirements = [{{ name = "{PACKAGE}", {key} = "{value}" }}]\n'
+        'entrypoints = [{ name = "agent-bridge", install-path = "/b/agent-bridge" }]\n'
+    )
 
     install = upgrade.parse_receipt(text, Path("/t"), UV)
 
@@ -204,7 +237,9 @@ def test_other_sources_are_moved_too(key: str, value: str, back: str) -> None:
 
 def test_a_receipt_without_agent_bridge_is_refused() -> None:
     with pytest.raises(Refused, match="reinstall"):
-        upgrade.parse_receipt('[tool]\nrequirements = [{ name = "other" }]\n', Path("/t"), UV)
+        upgrade.parse_receipt(
+            '[tool]\nrequirements = [{ name = "other" }]\n', Path("/t"), UV
+        )
 
 
 def test_a_receipt_that_isnt_toml_is_refused() -> None:
@@ -223,19 +258,29 @@ def test_without_uv_it_is_refused() -> None:
 
 
 def test_homebrew_on_macos_is_upgraded_with_brew() -> None:
-    host = FakeHost(tools=None, platform="darwin", installs=["Homebrew"],
-                    homebrew="/opt/homebrew/opt/agent-bridge/bin/agent-bridge")
+    host = FakeHost(
+        tools=None,
+        platform="darwin",
+        installs=["Homebrew"],
+        homebrew="/opt/homebrew/opt/agent-bridge/bin/agent-bridge",
+    )
 
     install = upgrade.find_install(host)
 
     assert install.kind == "Homebrew"
     assert install.command == "/opt/homebrew/opt/agent-bridge/bin/agent-bridge"
-    assert install.upgrade == (str(Path("/opt/homebrew/bin/brew")), "upgrade", "agent-bridge")
+    assert install.upgrade == (
+        str(Path("/opt/homebrew/bin/brew")),
+        "upgrade",
+        "agent-bridge",
+    )
 
 
 def test_two_installs_on_macos_are_refused() -> None:
     with pytest.raises(Refused, match="both Homebrew and uv"):
-        upgrade.find_install(FakeHost(tools=None, platform="darwin", installs=["Homebrew", "uv"]))
+        upgrade.find_install(
+            FakeHost(tools=None, platform="darwin", installs=["Homebrew", "uv"])
+        )
 
 
 def test_pipx_is_left_to_pipx() -> None:
@@ -246,11 +291,15 @@ def test_pipx_is_left_to_pipx() -> None:
 # --- Upgrading ------------------------------------------------------------------------
 
 
-def test_upgrades_then_runs_the_new_setup(host: FakeHost, tmp_path: Path, capsys) -> None:
+def test_upgrades_then_runs_the_new_setup(
+    host: FakeHost, tmp_path: Path, capsys
+) -> None:
     assert upgrade.run(host) == 0
 
     assert host.ran("run") == [(UV, "tool", "upgrade", PACKAGE)]
-    assert host.ran("installed") == [((tmp_path / "bin" / "agent-bridge").as_posix(), "setup", "0.3.1")]
+    assert host.ran("installed") == [
+        ((tmp_path / "bin" / "agent-bridge").as_posix(), "setup", "0.3.1")
+    ]
     assert host.ran("stop") == []
     assert "agent-bridge 0.3.0 -> 0.3.1" in capsys.readouterr().out
 
@@ -261,7 +310,9 @@ def test_setups_exit_code_is_upgrades(host: FakeHost) -> None:
     assert upgrade.run(host) == 3
 
 
-def test_under_uvx_the_latest_release_installed_already_changes_nothing(host: FakeHost, capsys) -> None:
+def test_under_uvx_the_latest_release_installed_already_changes_nothing(
+    host: FakeHost, capsys
+) -> None:
     host.installed = "0.3.1"
 
     assert upgrade.run(host) == 0
@@ -270,9 +321,16 @@ def test_under_uvx_the_latest_release_installed_already_changes_nothing(host: Fa
     assert "up to date (0.3.1)" in capsys.readouterr().out
 
 
-def test_on_windows_after_an_upgrade_cut_short_the_latest_installed_is_set_up_again(host: FakeHost, capsys) -> None:
+def test_on_windows_after_an_upgrade_cut_short_the_latest_installed_is_set_up_again(
+    host: FakeHost, capsys
+) -> None:
     # The first run's uv upgraded it, then it was closed before its setup started the task again.
-    host.platform, host.installed, host.published, host.stopped_before = "win32", "0.3.1", "0.3.1", True
+    host.platform, host.installed, host.published, host.stopped_before = (
+        "win32",
+        "0.3.1",
+        "0.3.1",
+        True,
+    )
 
     assert upgrade.run(host) == 0
 
@@ -280,7 +338,9 @@ def test_on_windows_after_an_upgrade_cut_short_the_latest_installed_is_set_up_ag
     assert host.ran("installed")[0][1:] == ("setup", "0.3.1")
 
 
-def test_on_windows_the_latest_installed_with_nothing_left_stopped_changes_nothing(host: FakeHost) -> None:
+def test_on_windows_the_latest_installed_with_nothing_left_stopped_changes_nothing(
+    host: FakeHost,
+) -> None:
     host.platform, host.installed = "win32", "0.3.1"
 
     assert upgrade.run(host) == 0
@@ -288,7 +348,9 @@ def test_on_windows_the_latest_installed_with_nothing_left_stopped_changes_nothi
     assert host.calls == []
 
 
-def test_an_upgrade_whose_new_version_doesnt_answer_is_set_up_all_the_same(host: FakeHost, capsys) -> None:
+def test_an_upgrade_whose_new_version_doesnt_answer_is_set_up_all_the_same(
+    host: FakeHost, capsys
+) -> None:
     # uv installed it, but `agent-bridge --version` timed out: setup says if something is wrong.
     host.published, host.setup_code = None, 4
 
@@ -300,7 +362,9 @@ def test_an_upgrade_whose_new_version_doesnt_answer_is_set_up_all_the_same(host:
     assert "the upgrade failed" not in err
 
 
-def test_run_from_the_install_on_posix_the_version_after_decides(host: FakeHost, capsys) -> None:
+def test_run_from_the_install_on_posix_the_version_after_decides(
+    host: FakeHost, capsys
+) -> None:
     # A plain `agent-bridge upgrade`: its own version is the installed one, not the latest.
     host.uv_cache, host.installed, host.published = False, "0.3.1", "0.3.1"
 
@@ -316,12 +380,17 @@ def test_a_failed_upgrade_falls_back_to_a_reinstall(host: FakeHost, capsys) -> N
 
     assert upgrade.run(host) == 0
 
-    assert host.ran("run") == [(UV, "tool", "upgrade", PACKAGE), (UV, "tool", "install", "--reinstall", PACKAGE)]
+    assert host.ran("run") == [
+        (UV, "tool", "upgrade", PACKAGE),
+        (UV, "tool", "install", "--reinstall", PACKAGE),
+    ]
     assert host.ran("installed")[0][1:] == ("setup", "0.3.1")
     assert "reinstalling" in capsys.readouterr().err
 
 
-def test_on_posix_a_failed_upgrade_leaves_the_service_as_it_was(host: FakeHost, capsys) -> None:
+def test_on_posix_a_failed_upgrade_leaves_the_service_as_it_was(
+    host: FakeHost, capsys
+) -> None:
     host.upgrade_code = host.reinstall_code = 2
 
     assert upgrade.run(host) == 1
@@ -330,7 +399,9 @@ def test_on_posix_a_failed_upgrade_leaves_the_service_as_it_was(host: FakeHost, 
     assert "the upgrade failed" in capsys.readouterr().err
 
 
-def test_a_package_the_failed_reinstall_removed_says_how_to_get_it_back(host: FakeHost, capsys) -> None:
+def test_a_package_the_failed_reinstall_removed_says_how_to_get_it_back(
+    host: FakeHost, capsys
+) -> None:
     host.upgrade_code = host.reinstall_code = 2
     host.reinstall_removes = True
 
@@ -339,9 +410,13 @@ def test_a_package_the_failed_reinstall_removed_says_how_to_get_it_back(host: Fa
     assert f"uv tool install --reinstall {PACKAGE}" in capsys.readouterr().err
 
 
-def test_a_checkout_install_is_moved_and_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+def test_a_checkout_install_is_moved_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
     monkeypatch.setattr(upgrade, "BRIDGE_VERSION", "0.3.1")
-    receipt(tmp_path / "tools", f'{{ name = "{PACKAGE}", editable = "/src/agent-bridge" }}')
+    receipt(
+        tmp_path / "tools", f'{{ name = "{PACKAGE}", editable = "/src/agent-bridge" }}'
+    )
     # The same version as the latest: moved all the same, and set up again.
     host = FakeHost(tools=tmp_path / "tools", installed="0.3.1")
 
@@ -355,37 +430,58 @@ def test_a_checkout_install_is_moved_and_says_so(tmp_path: Path, monkeypatch: py
 
 
 def test_moving_a_newer_checkout_to_the_release_warns_and_says_how_to_go_back(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
     monkeypatch.setattr(upgrade, "BRIDGE_VERSION", "0.3.1")
-    receipt(tmp_path / "tools", f'{{ name = "{PACKAGE}", editable = "/src/agent-bridge" }}')
+    receipt(
+        tmp_path / "tools", f'{{ name = "{PACKAGE}", editable = "/src/agent-bridge" }}'
+    )
     host = FakeHost(tools=tmp_path / "tools", installed="0.4.0.dev0")
 
     assert upgrade.run(host) == 0
 
     err = capsys.readouterr().err
     assert "older than the 0.4.0.dev0" in err
-    assert "uv tool install --reinstall --editable /src/agent-bridge, then agent-bridge setup" in err
+    assert (
+        "uv tool install --reinstall --editable /src/agent-bridge, then agent-bridge setup"
+        in err
+    )
 
 
 def test_on_windows_the_way_back_from_a_downgrade_says_to_stop_agent_bridge_first(
-        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
     monkeypatch.setattr(upgrade, "BRIDGE_VERSION", "0.3.1")
-    receipt(tmp_path / "tools", f'{{ name = "{PACKAGE}", editable = "/src/agent-bridge" }}')
+    receipt(
+        tmp_path / "tools", f'{{ name = "{PACKAGE}", editable = "/src/agent-bridge" }}'
+    )
     host = FakeHost(tools=tmp_path / "tools", installed="0.4.0.dev0", platform="win32")
 
     assert upgrade.run(host) == 0
 
-    assert "--editable /src/agent-bridge with agent-bridge stopped first" in capsys.readouterr().err
+    assert (
+        "--editable /src/agent-bridge with agent-bridge stopped first"
+        in capsys.readouterr().err
+    )
 
 
 def test_homebrew_is_upgraded_with_brew_then_set_up(capsys) -> None:
-    host = FakeHost(tools=None, platform="darwin", installs=["Homebrew"], uv_cache=False,
-                    homebrew="/opt/homebrew/opt/agent-bridge/bin/agent-bridge")
+    host = FakeHost(
+        tools=None,
+        platform="darwin",
+        installs=["Homebrew"],
+        uv_cache=False,
+        homebrew="/opt/homebrew/opt/agent-bridge/bin/agent-bridge",
+    )
 
     assert upgrade.run(host) == 0
 
-    assert host.ran("run") == [(str(Path("/opt/homebrew/bin/brew")), "upgrade", "agent-bridge")]
-    assert host.ran("installed") == [("/opt/homebrew/opt/agent-bridge/bin/agent-bridge", "setup", "0.3.1")]
+    assert host.ran("run") == [
+        (str(Path("/opt/homebrew/bin/brew")), "upgrade", "agent-bridge")
+    ]
+    assert host.ran("installed") == [
+        ("/opt/homebrew/opt/agent-bridge/bin/agent-bridge", "setup", "0.3.1")
+    ]
 
 
 def test_other_platforms_are_refused(host: FakeHost, capsys) -> None:
@@ -399,7 +495,9 @@ def test_other_platforms_are_refused(host: FakeHost, capsys) -> None:
 # --- Windows --------------------------------------------------------------------------
 
 
-def test_on_windows_the_installed_agent_bridge_points_at_uvx(host: FakeHost, capsys) -> None:
+def test_on_windows_the_installed_agent_bridge_points_at_uvx(
+    host: FakeHost, capsys
+) -> None:
     host.platform, host.uv_cache = "win32", False
     host.prefix = host.tools / PACKAGE
 
@@ -409,7 +507,9 @@ def test_on_windows_the_installed_agent_bridge_points_at_uvx(host: FakeHost, cap
     assert upgrade.UVX in capsys.readouterr().err
 
 
-def test_on_windows_the_task_is_stopped_before_uv_runs(host: FakeHost, tmp_path: Path, capsys) -> None:
+def test_on_windows_the_task_is_stopped_before_uv_runs(
+    host: FakeHost, tmp_path: Path, capsys
+) -> None:
     host.platform = "win32"
 
     assert upgrade.run(host) == 0
@@ -419,9 +519,16 @@ def test_on_windows_the_task_is_stopped_before_uv_runs(host: FakeHost, tmp_path:
     assert "the gateway can't reach them meanwhile" in capsys.readouterr().out
 
 
-def test_on_windows_setup_runs_even_when_the_version_didnt_change(host: FakeHost) -> None:
+def test_on_windows_setup_runs_even_when_the_version_didnt_change(
+    host: FakeHost,
+) -> None:
     # From a checkout's .venv: not uvx, so its version isn't the latest's.
-    host.platform, host.uv_cache, host.installed, host.published = "win32", False, "0.3.1", "0.3.1"
+    host.platform, host.uv_cache, host.installed, host.published = (
+        "win32",
+        False,
+        "0.3.1",
+        "0.3.1",
+    )
 
     assert upgrade.run(host) == 0
 
@@ -437,7 +544,9 @@ def test_on_windows_a_refused_stop_changes_nothing(host: FakeHost, capsys) -> No
     assert "PID 5000" in capsys.readouterr().err
 
 
-def test_on_windows_a_failed_upgrade_sets_the_old_version_up_again(host: FakeHost, capsys) -> None:
+def test_on_windows_a_failed_upgrade_sets_the_old_version_up_again(
+    host: FakeHost, capsys
+) -> None:
     host.platform = "win32"
     host.upgrade_code = host.reinstall_code = 2
 
@@ -447,7 +556,9 @@ def test_on_windows_a_failed_upgrade_sets_the_old_version_up_again(host: FakeHos
     assert "the version still installed" in capsys.readouterr().out
 
 
-def test_on_windows_a_removed_package_stays_stopped_with_how_to_recover(host: FakeHost, capsys) -> None:
+def test_on_windows_a_removed_package_stays_stopped_with_how_to_recover(
+    host: FakeHost, capsys
+) -> None:
     host.platform = "win32"
     host.upgrade_code = host.reinstall_code = 2
     host.reinstall_removes = True
@@ -465,13 +576,21 @@ def test_on_windows_a_removed_package_stays_stopped_with_how_to_recover(host: Fa
 STATUS_LINE = "bash ~/sl.sh"
 
 
-def wrapped_config(tmp_path: Path, name: str = ".claude", relay: str = "") -> tuple[Path, dict]:
+def wrapped_config(
+    tmp_path: Path, name: str = ".claude", relay: str = ""
+) -> tuple[Path, dict]:
     """A Claude config whose status line runs the install's relay (or `relay`), as it was."""
     config = tmp_path / "home" / name
     config.mkdir(parents=True)
     relay = relay or (tmp_path / "bin" / "agent-bridge-statusline").as_posix()
-    value = {"statusLine": {"type": "command", "command": f"{relay} --then {encode(STATUS_LINE)}", "padding": 0},
-             "model": "opus"}
+    value = {
+        "statusLine": {
+            "type": "command",
+            "command": f"{relay} --then {encode(STATUS_LINE)}",
+            "padding": 0,
+        },
+        "model": "opus",
+    }
     (config / "settings.json").write_text(json.dumps(value, indent=4), encoding="utf-8")
     return config, value
 
@@ -495,13 +614,17 @@ def test_on_windows_the_relay_is_out_of_the_status_line_while_uv_runs_and_back_b
 
     assert upgrade.run(host) == 0
 
-    assert host.status_lines == [("run", STATUS_LINE), ("installed", before["statusLine"]["command"])]
+    assert host.status_lines == [
+        ("run", STATUS_LINE),
+        ("installed", before["statusLine"]["command"]),
+    ]
     assert settings_of(config) == before
     assert str(config / "settings.json") in capsys.readouterr().out
 
 
-def test_on_windows_every_config_running_the_relay_gets_it_back(windows_host: tuple[FakeHost, Path, dict],
-                                                               tmp_path: Path) -> None:
+def test_on_windows_every_config_running_the_relay_gets_it_back(
+    windows_host: tuple[FakeHost, Path, dict], tmp_path: Path
+) -> None:
     host, config, before = windows_host
     agents, agents_before = wrapped_config(tmp_path, ".claude-agents")
     host.configs.append(agents)
@@ -511,14 +634,21 @@ def test_on_windows_every_config_running_the_relay_gets_it_back(windows_host: tu
     assert (settings_of(config), settings_of(agents)) == (before, agents_before)
 
 
-def test_on_windows_a_status_line_running_another_installs_relay_is_left_alone(host: FakeHost, tmp_path: Path) -> None:
+def test_on_windows_a_status_line_running_another_installs_relay_is_left_alone(
+    host: FakeHost, tmp_path: Path
+) -> None:
     host.platform = "win32"
-    config, before = wrapped_config(tmp_path, relay="/other/bin/agent-bridge-statusline")
+    config, before = wrapped_config(
+        tmp_path, relay="/other/bin/agent-bridge-statusline"
+    )
     host.configs = [config]
 
     assert upgrade.run(host) == 0
 
-    assert host.status_lines == [("run", before["statusLine"]["command"]), ("installed", before["statusLine"]["command"])]
+    assert host.status_lines == [
+        ("run", before["statusLine"]["command"]),
+        ("installed", before["statusLine"]["command"]),
+    ]
     assert host.ran("relays") == []
 
 
@@ -526,11 +656,22 @@ def test_on_windows_the_upgrade_waits_for_the_running_relays_before_stopping(
     windows_host: tuple[FakeHost, Path, dict], capsys
 ) -> None:
     host, config, before = windows_host
-    host.relay_polls = [["agent-bridge-statusline.exe (PID 7)"], ["agent-bridge-statusline.exe (PID 7)"], []]
+    host.relay_polls = [
+        ["agent-bridge-statusline.exe (PID 7)"],
+        ["agent-bridge-statusline.exe (PID 7)"],
+        [],
+    ]
 
     assert upgrade.run(host) == 0
 
-    assert [call[0] for call in host.calls] == ["relays", "relays", "relays", "stop", "run", "installed"]
+    assert [call[0] for call in host.calls] == [
+        "relays",
+        "relays",
+        "relays",
+        "stop",
+        "run",
+        "installed",
+    ]
     assert 0 < host.now < upgrade.RELAY_WAIT
     assert "agent-bridge-statusline.exe (PID 7)" in capsys.readouterr().out
 
@@ -551,7 +692,9 @@ def test_on_windows_relays_that_dont_end_in_time_stop_the_upgrade_with_the_statu
     assert f"Put the status line back in {config / 'settings.json'}" in captured.out
 
 
-def test_on_windows_a_refused_stop_puts_the_status_lines_back(windows_host: tuple[FakeHost, Path, dict]) -> None:
+def test_on_windows_a_refused_stop_puts_the_status_lines_back(
+    windows_host: tuple[FakeHost, Path, dict],
+) -> None:
     host, config, before = windows_host
     host.stop_refusal = "agent-bridge.exe (PID 5000) still runs"
 
@@ -560,7 +703,9 @@ def test_on_windows_a_refused_stop_puts_the_status_lines_back(windows_host: tupl
     assert settings_of(config) == before
 
 
-def test_on_windows_a_removed_package_still_gets_its_status_lines_back(windows_host: tuple[FakeHost, Path, dict]) -> None:
+def test_on_windows_a_removed_package_still_gets_its_status_lines_back(
+    windows_host: tuple[FakeHost, Path, dict],
+) -> None:
     host, config, before = windows_host
     host.upgrade_code = host.reinstall_code = 2
     host.reinstall_removes = True
@@ -570,7 +715,9 @@ def test_on_windows_a_removed_package_still_gets_its_status_lines_back(windows_h
     assert settings_of(config) == before
 
 
-def test_on_windows_ctrl_c_during_the_upgrade_puts_the_status_lines_back(windows_host: tuple[FakeHost, Path, dict]) -> None:
+def test_on_windows_ctrl_c_during_the_upgrade_puts_the_status_lines_back(
+    windows_host: tuple[FakeHost, Path, dict],
+) -> None:
     host, config, before = windows_host
     host.run_error = KeyboardInterrupt()
 
@@ -584,7 +731,10 @@ def test_on_windows_ctrl_c_while_waiting_for_the_relays_leaves_agent_bridge_runn
     windows_host: tuple[FakeHost, Path, dict], capsys
 ) -> None:
     host, config, before = windows_host
-    host.relay_polls, host.sleep_error = [["agent-bridge-statusline.exe (PID 7)"]], KeyboardInterrupt()
+    host.relay_polls, host.sleep_error = (
+        [["agent-bridge-statusline.exe (PID 7)"]],
+        KeyboardInterrupt(),
+    )
 
     with pytest.raises(KeyboardInterrupt):
         upgrade.run(host)
@@ -594,8 +744,9 @@ def test_on_windows_ctrl_c_while_waiting_for_the_relays_leaves_agent_bridge_runn
     assert "agent-bridge is stopped" not in capsys.readouterr().err
 
 
-def test_on_windows_settings_that_cant_be_read_are_skipped(windows_host: tuple[FakeHost, Path, dict],
-                                                           tmp_path: Path, capsys) -> None:
+def test_on_windows_settings_that_cant_be_read_are_skipped(
+    windows_host: tuple[FakeHost, Path, dict], tmp_path: Path, capsys
+) -> None:
     host, config, before = windows_host
     broken = tmp_path / "home" / ".claude-broken"
     broken.mkdir()
@@ -609,7 +760,10 @@ def test_on_windows_settings_that_cant_be_read_are_skipped(windows_host: tuple[F
 
 
 def test_on_windows_a_status_line_that_cant_be_taken_out_stops_the_upgrade_with_the_others_back(
-    windows_host: tuple[FakeHost, Path, dict], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    windows_host: tuple[FakeHost, Path, dict],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
 ) -> None:
     host, config, before = windows_host
     agents, _ = wrapped_config(tmp_path, ".claude-agents")
@@ -664,7 +818,10 @@ def test_on_posix_status_lines_are_left_alone(host: FakeHost, tmp_path: Path) ->
 
     assert upgrade.run(host) == 0
 
-    assert host.status_lines == [("run", before["statusLine"]["command"]), ("installed", before["statusLine"]["command"])]
+    assert host.status_lines == [
+        ("run", before["statusLine"]["command"]),
+        ("installed", before["statusLine"]["command"]),
+    ]
     assert host.ran("relays") == []
 
 
@@ -677,15 +834,26 @@ def test_the_real_system_finds_the_default_config_and_the_agents_configs(
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     paths = windows.Paths(tmp_path / "Roaming", tmp_path / "Local")
     paths.env_file.parent.mkdir(parents=True)
-    accounts = json.dumps({"work": {"config_dir": (tmp_path / "work").as_posix()}, "personal": {"config_dir": None}})
-    paths.env_file.write_text(f"AGENT_BRIDGE_CLAUDE_CONFIG_DIR='{(tmp_path / 'agents').as_posix()}'\n"
-                              f"AGENT_BRIDGE_ACCOUNTS='{accounts}'\n", encoding="utf-8")
+    accounts = json.dumps(
+        {
+            "work": {"config_dir": (tmp_path / "work").as_posix()},
+            "personal": {"config_dir": None},
+        }
+    )
+    paths.env_file.write_text(
+        f"AGENT_BRIDGE_CLAUDE_CONFIG_DIR='{(tmp_path / 'agents').as_posix()}'\n"
+        f"AGENT_BRIDGE_ACCOUNTS='{accounts}'\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(windows, "system", lambda: type("Host", (), {"paths": paths})())
 
     found = upgrade.RealSystem().relay_configs()
 
     assert [path.resolve() for path in found] == [
-        (tmp_path / "home" / ".claude").resolve(), (tmp_path / "agents").resolve(), (tmp_path / "work").resolve()]
+        (tmp_path / "home" / ".claude").resolve(),
+        (tmp_path / "agents").resolve(),
+        (tmp_path / "work").resolve(),
+    ]
 
 
 # --- The command and the real system --------------------------------------------------
@@ -702,7 +870,9 @@ def test_the_command_runs_the_upgrade(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ran == ["the host"]
 
 
-def test_the_real_system_reads_the_version_agent_bridge_prints(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_real_system_reads_the_version_agent_bridge_prints(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     seen = {}
 
     def fake_run(argv, **options):
@@ -717,7 +887,9 @@ def test_the_real_system_reads_the_version_agent_bridge_prints(monkeypatch: pyte
     assert "AGENT_BRIDGE_TOKEN" not in seen["env"]
 
 
-def test_the_real_system_finds_uv_where_uv_says(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_real_system_finds_uv_where_uv_says(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # uv tells the programs it runs where it is.
     monkeypatch.setenv("UV", "/opt/uv/bin/uv")
 
@@ -755,7 +927,9 @@ class FakeSetup:
 
 
 @pytest.mark.parametrize(("platform", "cwd"), [("darwin", "/"), ("linux", "/")])
-def test_the_new_setup_runs_from_the_root_on_posix(monkeypatch: pytest.MonkeyPatch, platform: str, cwd: str) -> None:
+def test_the_new_setup_runs_from_the_root_on_posix(
+    monkeypatch: pytest.MonkeyPatch, platform: str, cwd: str
+) -> None:
     # Not the shared /tmp, where another user could plant the legacy .env agent-bridge reads.
     seen = {}
     monkeypatch.setattr(upgrade.subprocess, "Popen", FakeSetup(seen))
@@ -767,7 +941,9 @@ def test_the_new_setup_runs_from_the_root_on_posix(monkeypatch: pytest.MonkeyPat
     assert seen["argv"] == ["/b/agent-bridge", "setup"]
 
 
-def test_the_new_setup_runs_from_the_temp_folder_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_new_setup_runs_from_the_temp_folder_on_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     seen = {}
     monkeypatch.setattr(upgrade.subprocess, "Popen", FakeSetup(seen))
     real = upgrade.RealSystem()
@@ -778,7 +954,9 @@ def test_the_new_setup_runs_from_the_temp_folder_on_windows(monkeypatch: pytest.
     assert seen["cwd"] == upgrade.tempfile.gettempdir()
 
 
-def test_ctrl_c_lets_the_new_setup_finish_putting_things_back(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ctrl_c_lets_the_new_setup_finish_putting_things_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Ctrl+C reaches setup too; it is waited for, not killed, and its exit code is upgrade's.
     setup = FakeSetup({}, code=130, interrupts=2)
     monkeypatch.setattr(upgrade.subprocess, "Popen", setup)
@@ -799,11 +977,18 @@ def test_a_setup_that_cant_start_is_refused(monkeypatch: pytest.MonkeyPatch) -> 
 
 def test_a_receipt_with_entries_that_arent_tables_is_refused() -> None:
     with pytest.raises(Refused, match="doesn't list agent-bridge"):
-        upgrade.parse_receipt('[tool]\nrequirements = ["x"]\nentrypoints = ["y"]\n', Path("/t"), UV)
+        upgrade.parse_receipt(
+            '[tool]\nrequirements = ["x"]\nentrypoints = ["y"]\n', Path("/t"), UV
+        )
 
 
-def test_on_windows_a_setup_that_cant_run_says_how_to_start_agent_bridge(host: FakeHost, capsys) -> None:
-    host.platform, host.setup_error = "win32", Refused("can't run agent-bridge (No such file)")
+def test_on_windows_a_setup_that_cant_run_says_how_to_start_agent_bridge(
+    host: FakeHost, capsys
+) -> None:
+    host.platform, host.setup_error = (
+        "win32",
+        Refused("can't run agent-bridge (No such file)"),
+    )
 
     assert upgrade.run(host) == 1
 
@@ -812,7 +997,9 @@ def test_on_windows_a_setup_that_cant_run_says_how_to_start_agent_bridge(host: F
     assert "agent-bridge setup" in err
 
 
-def test_on_windows_ctrl_c_during_the_upgrade_says_how_to_start_agent_bridge(host: FakeHost, capsys) -> None:
+def test_on_windows_ctrl_c_during_the_upgrade_says_how_to_start_agent_bridge(
+    host: FakeHost, capsys
+) -> None:
     host.platform, host.run_error = "win32", KeyboardInterrupt()
 
     with pytest.raises(KeyboardInterrupt):
@@ -823,7 +1010,9 @@ def test_on_windows_ctrl_c_during_the_upgrade_says_how_to_start_agent_bridge(hos
     assert f"uv tool install --reinstall {PACKAGE}" in err
 
 
-def test_on_windows_ctrl_c_while_stopping_says_how_to_start_agent_bridge(host: FakeHost, capsys) -> None:
+def test_on_windows_ctrl_c_while_stopping_says_how_to_start_agent_bridge(
+    host: FakeHost, capsys
+) -> None:
     host.platform, host.stop_error = "win32", KeyboardInterrupt()
 
     with pytest.raises(KeyboardInterrupt):
@@ -833,7 +1022,9 @@ def test_on_windows_ctrl_c_while_stopping_says_how_to_start_agent_bridge(host: F
     assert "agent-bridge setup" in capsys.readouterr().err
 
 
-def test_a_pinned_install_that_uv_keeps_back_isnt_called_up_to_date(host: FakeHost, capsys) -> None:
+def test_a_pinned_install_that_uv_keeps_back_isnt_called_up_to_date(
+    host: FakeHost, capsys
+) -> None:
     # uv tool upgrade keeps a pin (and says so) and exits 0; uvx@latest runs 0.3.1.
     host.published = "0.3.0"
 
@@ -845,7 +1036,9 @@ def test_a_pinned_install_that_uv_keeps_back_isnt_called_up_to_date(host: FakeHo
     assert host.ran("installed") == []
 
 
-def test_on_posix_ctrl_c_during_the_upgrade_adds_nothing(host: FakeHost, capsys) -> None:
+def test_on_posix_ctrl_c_during_the_upgrade_adds_nothing(
+    host: FakeHost, capsys
+) -> None:
     host.run_error = KeyboardInterrupt()
 
     with pytest.raises(KeyboardInterrupt):
@@ -854,7 +1047,9 @@ def test_on_posix_ctrl_c_during_the_upgrade_adds_nothing(host: FakeHost, capsys)
     assert "agent-bridge setup" not in capsys.readouterr().err
 
 
-def test_the_real_system_tells_a_task_left_stopped_by_setups_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_real_system_tells_a_task_left_stopped_by_setups_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from agent_bridge.install import windows
 
     paths = windows.Paths(tmp_path / "Roaming", tmp_path / "Local")

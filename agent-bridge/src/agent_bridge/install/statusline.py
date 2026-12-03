@@ -41,7 +41,9 @@ def relay_word(relay: PurePath) -> str:
     if not PLAIN.fullmatch(path):
         path = Path(_short_path(str(relay))).as_posix()
     if not PLAIN.fullmatch(path):
-        raise ValueError(f"{relay} has characters a status line command can't hold unquoted")
+        raise ValueError(
+            f"{relay} has characters a status line command can't hold unquoted"
+        )
     return path
 
 
