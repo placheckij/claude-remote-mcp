@@ -18,8 +18,14 @@ from typing import Protocol
 
 from agent_bridge.install import flow
 from agent_bridge.install.common import PREFIX, Read, Refused, write_file
-from agent_bridge.install.flow import Installed, Options, Plan, PosixSystem, stable_command
-from agent_bridge.install.flow import output as _output
+from agent_bridge.install.flow import (
+    Installed,
+    Options,
+    Plan,
+    PosixSystem,
+    output as _output,
+    stable_command,
+)
 
 __all__ = ["HERDR_LABEL", "LABEL", "MacService", "MacSystem", "Options", "herdr_launch_agent", "launch_agent", "setup",
            "stable_command", "system", "uninstall"]
