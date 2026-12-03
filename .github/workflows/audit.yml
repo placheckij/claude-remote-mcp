@@ -1,0 +1,39 @@
+name: Audit
+
+# pip-audit on the versions uv.lock pins. Runs on pull requests that change the lock, weekly
+# for advisories published since, and before each release builds (both release workflows
+# call it). Not on every pull request: a new advisory would fail unrelated work.
+on:
+  pull_request:
+    paths: [uv.lock, .github/workflows/audit.yml]
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    name: pip-audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        run: pipx install uv==0.13.9
+      # pip-audit skips requirements whose marker doesn't match this runner, so the markers
+      # go and the Windows-only pins are audited too.
+      - name: Export the locked versions
+        shell: bash # pipefail: a failed export mustn't leave an empty file that passes
+        run: >-
+          uv export --frozen --all-packages --no-emit-workspace --no-header
+          | sed -E 's/ ;[^\\]*/ /' > requirements.txt
+      # The findings go to the run's summary; --strict fails on a package it can't audit.
+      - name: Audit
+        run: >-
+          uv run --frozen --only-group audit
+          pip-audit --strict --disable-pip --requirement requirements.txt
+          --format markdown --output "$GITHUB_STEP_SUMMARY"
