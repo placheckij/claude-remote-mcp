@@ -68,7 +68,9 @@ def load(path: Path) -> State | None:
     except OSError as error:
         raise StateError(f"Can't read {path} ({error.strerror}).") from None
     except ValidationError:
-        raise StateError(f"{path} isn't agent-bridge state; move it away to start over.") from None
+        raise StateError(
+            f"{path} isn't agent-bridge state; move it away to start over."
+        ) from None
 
 
 def load_or_create(path: Path) -> State:
@@ -87,7 +89,12 @@ def rename(path: Path, gateway: Gateway, name: str) -> None:
         return
     state = load(path)
     if state is not None and state.gateway == gateway:
-        save(path, state.model_copy(update={"gateway": gateway.model_copy(update={"name": name})}))
+        save(
+            path,
+            state.model_copy(
+                update={"gateway": gateway.model_copy(update={"name": name})}
+            ),
+        )
 
 
 def save(path: Path, state: BaseModel) -> None:
@@ -97,7 +104,11 @@ def save(path: Path, state: BaseModel) -> None:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         # A leftover temporary file is removed first so its old mode can't stay.
         temporary.unlink(missing_ok=True)
-        with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+        with os.fdopen(
+            os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+            "w",
+            encoding="utf-8",
+        ) as file:
             file.write(state.model_dump_json(indent=2))
             file.flush()
             os.fsync(file.fileno())

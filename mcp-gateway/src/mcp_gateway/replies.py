@@ -25,7 +25,9 @@ def context_line(agent: dict) -> str:
     use = agent["context"]
     if not use:
         return "  context unknown"
-    return f"  context {use['percent']}% ({tokens(use['tokens'])}/{tokens(use['window'])})"
+    return (
+        f"  context {use['percent']}% ({tokens(use['tokens'])}/{tokens(use['window'])})"
+    )
 
 
 def tokens(n: int) -> str:
@@ -65,7 +67,9 @@ def report(result: dict, wait_seconds: int, projects_root: str | None) -> str:
     elif result["timed_out"]:
         head = f"Still working after {wait_seconds}s. Keep waiting with wait_for_agent."
     elif agent["status"] == "blocked":
-        head = "The agent is waiting for an approval. Ask the user, then use answer_agent."
+        head = (
+            "The agent is waiting for an approval. Ask the user, then use answer_agent."
+        )
     elif agent.get("question"):
         head = "The agent asked a question. Tell the user, then send their answer with send_prompt."
     else:
@@ -81,7 +85,9 @@ def approval_text(approval: dict) -> str:
     options = approval.get("options") or []
     if not options:
         return f"Its screen shows:\n{approval.get('question', '')}"
-    return "\n".join([approval.get("question", ""), *(f"{o['key']}. {o['label']}" for o in options)])
+    return "\n".join(
+        [approval.get("question", ""), *(f"{o['key']}. {o['label']}" for o in options)]
+    )
 
 
 def not_sent_blocked(approval: dict | None) -> str:
@@ -98,7 +104,11 @@ def handed_over(result: dict, agent: dict, projects_root: str | None) -> str:
     elif agent["status"] == "blocked":
         approval = result.get("approval")
         head = "Sent, and the agent now waits for an approval"
-        head = f"{head}.\n{approval_text(approval)}" if approval else f"{head}: read it with read_output."
+        head = (
+            f"{head}.\n{approval_text(approval)}"
+            if approval
+            else f"{head}: read it with read_output."
+        )
     elif result["delivery"] == "queued":
         head = "Queued: the agent is busy and takes the message in at its next step."
     else:

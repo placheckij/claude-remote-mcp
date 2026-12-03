@@ -25,7 +25,12 @@ class Refused(Exception):
 
 def ask(read: Read, question: str, default: str = "", hint: str = "") -> str:
     """The answer, or `default` for Enter or no input left."""
-    print(f"{question} [{hint or default or 'Enter to skip'}]: ", end="", file=sys.stderr, flush=True)
+    print(
+        f"{question} [{hint or default or 'Enter to skip'}]: ",
+        end="",
+        file=sys.stderr,
+        flush=True,
+    )
     answer = read()
     if answer is None:
         print(file=sys.stderr)
@@ -34,7 +39,12 @@ def ask(read: Read, question: str, default: str = "", hint: str = "") -> str:
 
 def ask_optional(read: Read, question: str, default: str) -> str:
     """Like `ask`, but "-" answers none."""
-    answer = ask(read, question, default, f"{default}; Enter for that, - for none" if default else "")
+    answer = ask(
+        read,
+        question,
+        default,
+        f"{default}; Enter for that, - for none" if default else "",
+    )
     return "" if answer == "-" else answer
 
 
@@ -65,7 +75,9 @@ def env_text(values: dict[str, str]) -> str:
     lines = []
     for key, value in values.items():
         if "${" in value:
-            raise Refused(f"{key} can't contain ${{: the bridge would read it as a variable")
+            raise Refused(
+                f"{key} can't contain ${{: the bridge would read it as a variable"
+            )
         escaped = value.replace("\\", "\\\\").replace("'", "\\'")
         lines.append(f"{key}='{escaped}'\n")
     return "".join(lines)
@@ -81,16 +93,24 @@ def check_settings(values: dict[str, str]) -> None:
             settings = Settings(_env_file=path)
             settings.check_combination()
         except ValidationError as error:
-            raise Refused(describe(error, PREFIX).replace("Invalid settings:\n", "the bridge would refuse these settings:\n")) from None
+            raise Refused(
+                describe(error, PREFIX).replace(
+                    "Invalid settings:\n", "the bridge would refuse these settings:\n"
+                )
+            ) from None
         except RuntimeError as error:
             raise Refused(f"the bridge would refuse these settings: {error}") from None
         if settings.missing_for_service():
-            raise Refused(f"the bridge would need {', '.join(settings.missing_for_service())}")
+            raise Refused(
+                f"the bridge would need {', '.join(settings.missing_for_service())}"
+            )
         if dotenv_values(path) != values:
             raise Refused("the env file wouldn't read back as written")
 
 
-def write_file(path: Path, data: bytes, mode: int, folder_mode: int | None = None) -> None:
+def write_file(
+    path: Path, data: bytes, mode: int, folder_mode: int | None = None
+) -> None:
     """Written beside `path` with `mode` and renamed over it, so it is never half written or
     readable by others for a moment."""
     temporary = path.with_name(f"{path.name}.tmp")
@@ -99,7 +119,9 @@ def write_file(path: Path, data: bytes, mode: int, folder_mode: int | None = Non
         if folder_mode is not None:
             path.parent.chmod(folder_mode)
         temporary.unlink(missing_ok=True)
-        with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb") as file:
+        with os.fdopen(
+            os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb"
+        ) as file:
             file.write(data)
         os.replace(temporary, path)
     except OSError as error:
@@ -111,13 +133,20 @@ def write_file(path: Path, data: bytes, mode: int, folder_mode: int | None = Non
 def warn_about_settings_in_env() -> None:
     for name in sorted(os.environ):
         if name.startswith(PREFIX):
-            print(f"warning: {name} is ignored: setup writes the settings the service reads", file=sys.stderr)
+            print(
+                f"warning: {name} is ignored: setup writes the settings the service reads",
+                file=sys.stderr,
+            )
 
 
 @contextlib.contextmanager
 def _without_settings_in_env() -> Iterator[None]:
     """Settings read AGENT_BRIDGE_* from the environment over the file; the service has none."""
-    saved = {name: os.environ.pop(name) for name in list(os.environ) if name.startswith(PREFIX)}
+    saved = {
+        name: os.environ.pop(name)
+        for name in list(os.environ)
+        if name.startswith(PREFIX)
+    }
     try:
         yield
     finally:

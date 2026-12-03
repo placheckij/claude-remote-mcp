@@ -34,8 +34,18 @@ from agent_bridge.install.flow import (
     stable_command,
 )
 
-__all__ = ["HERDR_UNIT", "UNIT", "LinuxService", "LinuxSystem", "Options", "setup", "stable_command", "system", "uninstall",
-           "unit"]
+__all__ = [
+    "HERDR_UNIT",
+    "UNIT",
+    "LinuxService",
+    "LinuxSystem",
+    "Options",
+    "setup",
+    "stable_command",
+    "system",
+    "uninstall",
+    "unit",
+]
 
 UNIT = "agent-bridge.service"
 HERDR_UNIT = "agent-bridge-herdr.service"
@@ -73,8 +83,10 @@ def _no_user_manager(system: System) -> bool:
     return True
 
 
-NO_USER_MANAGER = ("can't reach your systemd user manager; run this from your own login (SSH or a console), "
-                   "not through su or sudo -u")
+NO_USER_MANAGER = (
+    "can't reach your systemd user manager; run this from your own login (SSH or a console), "
+    "not through su or sudo -u"
+)
 
 
 def unit(name: str, placeholder: str, value: str) -> str:
@@ -82,9 +94,17 @@ def unit(name: str, placeholder: str, value: str) -> str:
     double-quotes it: systemd reads % as a specifier and $ as a variable, and can't take " or \\
     there."""
     if re.search(r'["\\\n]', value):
-        raise Refused(f"systemd can't run a program whose path has \", \\ or a line break in it: {value}")
-    template = resources.files("agent_bridge.install").joinpath("systemd", name).read_text(encoding="utf-8")
-    return template.replace(f"@{placeholder}@", value.replace("%", "%%").replace("$", "$$"))
+        raise Refused(
+            f"systemd can't run a program whose path has \", \\ or a line break in it: {value}"
+        )
+    template = (
+        resources.files("agent_bridge.install")
+        .joinpath("systemd", name)
+        .read_text(encoding="utf-8")
+    )
+    return template.replace(
+        f"@{placeholder}@", value.replace("%", "%%").replace("$", "$$")
+    )
 
 
 @dataclass
@@ -131,11 +151,16 @@ class LinuxService:
             values = dotenv_values(legacy) if legacy.is_file() else {}
         except (OSError, UnicodeDecodeError):
             values = {}  # as serve, which reads no settings from it then
-        older = {key.upper(): value for key, value in values.items()
-                 if value is not None and key.upper().startswith(PREFIX)}
+        older = {
+            key.upper(): value
+            for key, value in values.items()
+            if value is not None and key.upper().startswith(PREFIX)
+        }
         if older:
-            print(f"warning: agent-bridge also reads the settings in {legacy}; move them to {self.env_file}",
-                  file=sys.stderr)
+            print(
+                f"warning: agent-bridge also reads the settings in {legacy}; move them to {self.env_file}",
+                file=sys.stderr,
+            )
             try:
                 check_settings({**older, **plan.values})
             except Refused as error:
@@ -163,13 +188,17 @@ class LinuxService:
         if not self.system.lingering():
             print("\n==> Turning on lingering, so the services run without a login")
             if not self.system.enable_linger():
-                self.linger_hint = ("Lingering is off, so agent-bridge stops at your last logout and doesn't start "
-                                    f"at boot. Turn it on with:\n  sudo loginctl enable-linger {self.system.user()}")
+                self.linger_hint = (
+                    "Lingering is off, so agent-bridge stops at your last logout and doesn't start "
+                    f"at boot. Turn it on with:\n  sudo loginctl enable-linger {self.system.user()}"
+                )
 
     def _reload(self) -> None:
         # Without it, systemd starts the units it read before, e.g. a checkout's.
         if self.system.systemctl("daemon-reload") != 0:
-            raise Refused("systemctl --user daemon-reload failed, so systemd still has the old units; run setup again")
+            raise Refused(
+                "systemctl --user daemon-reload failed, so systemd still has the old units; run setup again"
+            )
 
     def _write(self, name: str, text: str) -> None:
         print(f"\n==> Writing {self.unit_dir / name}")
@@ -178,7 +207,9 @@ class LinuxService:
     def _herdr(self, herdr: str) -> None:
         if not self.herdr_service:
             if (self.unit_dir / HERDR_UNIT).exists():
-                print(f"\n==> Removing {HERDR_UNIT} (its server keeps running until it stops)")
+                print(
+                    f"\n==> Removing {HERDR_UNIT} (its server keeps running until it stops)"
+                )
                 self._remove_herdr_unit()
                 self._reload()
             return
@@ -188,12 +219,16 @@ class LinuxService:
         if self.system.main_pid(HERDR_UNIT):
             print(f"herdr's server runs as {HERDR_UNIT}.")
         elif self.system.herdr_running(herdr):
-            print(f"herdr's server already runs outside systemd; {HERDR_UNIT} starts it from the next boot.")
+            print(
+                f"herdr's server already runs outside systemd; {HERDR_UNIT} starts it from the next boot."
+            )
         else:
             print(f"\n==> Starting herdr's server ({HERDR_UNIT})")
             if self.system.systemctl("start", HERDR_UNIT) != 0:
-                print(f"warning: {HERDR_UNIT} didn't start; see: journalctl --user -u {HERDR_UNIT}",
-                      file=sys.stderr)
+                print(
+                    f"warning: {HERDR_UNIT} didn't start; see: journalctl --user -u {HERDR_UNIT}",
+                    file=sys.stderr,
+                )
 
     def _remove_herdr_unit(self) -> None:
         # Not stopped: that would stop every agent in herdr.
@@ -210,12 +245,19 @@ class LinuxService:
 
     def start(self) -> None:
         print(f"\n==> Starting {UNIT}")
-        if self.system.systemctl("enable", "--quiet", UNIT) != 0 or self.system.systemctl("restart", UNIT) != 0:
-            raise Refused(f"systemctl --user couldn't start {UNIT}; see: journalctl --user -u {UNIT}")
+        if (
+            self.system.systemctl("enable", "--quiet", UNIT) != 0
+            or self.system.systemctl("restart", UNIT) != 0
+        ):
+            raise Refused(
+                f"systemctl --user couldn't start {UNIT}; see: journalctl --user -u {UNIT}"
+            )
 
     def done(self, url: str) -> list[str]:
-        lines = [f"Done. agent-bridge listens on {url} and starts at boot.",
-                 f"If a check failed: journalctl --user -u {UNIT} (herdr failing means its server isn't running)."]
+        lines = [
+            f"Done. agent-bridge listens on {url} and starts at boot.",
+            f"If a check failed: journalctl --user -u {UNIT} (herdr failing means its server isn't running).",
+        ]
         if self.linger_hint:
             lines += ["", self.linger_hint]
         return lines
@@ -230,15 +272,19 @@ class LinuxService:
             running = self.system.main_pid(HERDR_UNIT)
             self._remove_herdr_unit()
             if running:
-                herdr_note = ("herdr's server keeps running with its agents until you stop it (herdr server stop) "
-                              "or reboot.")
+                herdr_note = (
+                    "herdr's server keeps running with its agents until you stop it (herdr server stop) "
+                    "or reboot."
+                )
         self.system.systemctl("daemon-reload")
         self.system.systemctl("reset-failed", UNIT)
         if herdr_note:
             print(herdr_note)
-        print(f"Its log is in the journal, which systemd ages out: journalctl --user -u {UNIT}\n"
-              f"Lingering stays on, for any other user services. To turn it off:\n"
-              f"  loginctl disable-linger {self.system.user()}")
+        print(
+            f"Its log is in the journal, which systemd ages out: journalctl --user -u {UNIT}\n"
+            f"Lingering stays on, for any other user services. To turn it off:\n"
+            f"  loginctl disable-linger {self.system.user()}"
+        )
 
     def folders(self) -> Iterable[Path]:
         return (self.env_file.parent, self.state_file.parent)
@@ -258,14 +304,19 @@ class LinuxSystem(PosixSystem):
         for line in output("ip", "-o", "addr", "show").splitlines():
             words = line.split()
             for kind, value in zip(words, words[1:], strict=False):
-                if kind in ("inet", "inet6") and flow.canonical(value.split("/")[0]) == address:
+                if (
+                    kind in ("inet", "inet6")
+                    and flow.canonical(value.split("/")[0]) == address
+                ):
                     return True
         return False
 
     def _listeners(self, port: int) -> list[str]:
         # Without ss, every port would look free.
         if shutil.which("ss") is None:
-            raise Refused("ss not found, which setup needs to see who holds a port; install iproute2")
+            raise Refused(
+                "ss not found, which setup needs to see who holds a port; install iproute2"
+            )
         return output("ss", "-Hltnp", f"sport = :{port}").splitlines()
 
     def port_holder(self, port: int) -> str | None:
@@ -283,7 +334,9 @@ class LinuxSystem(PosixSystem):
         # The unit's main process (the version being replaced has the same unit). Not by
         # command line: a bridge started by hand can run the same command, and keeps the port.
         main = self.main_pid(UNIT)
-        return main is not None and main in re.findall(r"pid=(\d+)", "\n".join(self._listeners(port)))
+        return main is not None and main in re.findall(
+            r"pid=(\d+)", "\n".join(self._listeners(port))
+        )
 
     def has_user_manager(self) -> bool:
         return self.systemctl("show-environment") == 0
@@ -291,25 +344,42 @@ class LinuxSystem(PosixSystem):
     def systemctl(self, *args: str) -> int:
         try:
             # Its errors are said by setup, e.g. reset-failed's for a unit just removed.
-            return subprocess.run(["systemctl", "--user", *args], capture_output=True).returncode
+            return subprocess.run(
+                ["systemctl", "--user", *args], capture_output=True
+            ).returncode
         except OSError:
             return 1
 
     def main_pid(self, unit: str) -> str | None:
-        pid = output("systemctl", "--user", "show", "-p", "MainPID", "--value", unit).strip()
+        pid = output(
+            "systemctl", "--user", "show", "-p", "MainPID", "--value", unit
+        ).strip()
         return pid if pid not in ("", "0") else None
 
     def lingering(self) -> bool:
-        return output("loginctl", "show-user", self.user(), "-p", "Linger", "--value").strip() == "yes"
+        return (
+            output(
+                "loginctl", "show-user", self.user(), "-p", "Linger", "--value"
+            ).strip()
+            == "yes"
+        )
 
     def enable_linger(self) -> bool:
         try:
-            return subprocess.run(["loginctl", "enable-linger", self.user()], capture_output=True).returncode == 0
+            return (
+                subprocess.run(
+                    ["loginctl", "enable-linger", self.user()], capture_output=True
+                ).returncode
+                == 0
+            )
         except OSError:
             return False
 
     def herdr_running(self, herdr: str) -> bool:
-        return any(line.strip() == "status: running" for line in output(herdr, "status", "server").splitlines())
+        return any(
+            line.strip() == "status: running"
+            for line in output(herdr, "status", "server").splitlines()
+        )
 
     def user(self) -> str:
         import pwd  # not on Windows, where the tests import this module too

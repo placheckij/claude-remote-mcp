@@ -95,12 +95,18 @@ class WebhookState:
             key_sha256 = self._read().key_sha256
         if key_sha256 is None:
             raise Refused(
-                401, "no_key", "The gateway has no webhook key. Run `sudo mcp-gateway webhook key` on the gateway."
+                401,
+                "no_key",
+                "The gateway has no webhook key. Run `sudo mcp-gateway webhook key` on the gateway.",
             )
         now = self.clock()
         if (until := self._locked_until.get(address)) is not None:
             if now < until:
-                raise Refused(429, "too_many_attempts", "Too many wrong webhook keys from this address.")
+                raise Refused(
+                    429,
+                    "too_many_attempts",
+                    "Too many wrong webhook keys from this address.",
+                )
             del self._locked_until[address]
             self._failures.pop(address, None)
         if hmac.compare_digest(_hash(key), key_sha256):
@@ -140,7 +146,9 @@ def _hash(secret: str) -> str:
 
 def signature(secret: str, body: bytes, timestamp: int) -> str:
     """The X-Gateway-Signature value: an HMAC-SHA256 of "<timestamp>.<body>" under `secret`."""
-    mac = hmac.new(secret.encode(), str(timestamp).encode() + b"." + body, hashlib.sha256)
+    mac = hmac.new(
+        secret.encode(), str(timestamp).encode() + b"." + body, hashlib.sha256
+    )
     return f"t={timestamp},v1={mac.hexdigest()}"
 
 
@@ -167,7 +175,9 @@ class Deliverer:
         self._max_in_flight = max_in_flight
         self._seq = first_seq
         # trust_env=False: proxy variables must not send LAN events elsewhere.
-        self._client = httpx.AsyncClient(transport=transport, timeout=timeout_s, trust_env=False)
+        self._client = httpx.AsyncClient(
+            transport=transport, timeout=timeout_s, trust_env=False
+        )
         self._tasks: set[asyncio.Task[None]] = set()
         # Problems since the last warning, and when that was.
         self._failed = 0
@@ -185,7 +195,11 @@ class Deliverer:
             return None
         call_id = str(uuid.uuid4())
         if wants_request:
-            self._send(registration, "request", {"call_id": call_id, "tool": tool, "arguments": arguments})
+            self._send(
+                registration,
+                "request",
+                {"call_id": call_id, "tool": tool, "arguments": arguments},
+            )
         return call_id
 
     def response(self, call_id: str, tool: str, ok: bool, text: str) -> None:
@@ -193,13 +207,20 @@ class Deliverer:
         registration = self.state.registration()
         if registration is None or not registration.wants(tool, "response"):
             return
-        fields = {"call_id": call_id, "tool": tool, "ok": ok, ("reply" if ok else "error"): text}
+        fields = {
+            "call_id": call_id,
+            "tool": tool,
+            "ok": ok,
+            ("reply" if ok else "error"): text,
+        }
         self._send(registration, "response", fields)
 
     async def test(self, registration: Registration) -> str | None:
         """Posts a test event to `registration` and waits: None on a 2xx, else why not."""
         try:
-            status = await self._post(registration, "test", json.dumps(self._envelope("test", {})).encode())
+            status = await self._post(
+                registration, "test", json.dumps(self._envelope("test", {})).encode()
+            )
         except (httpx.TimeoutException, TimeoutError):
             return f"didn't answer within {self._timeout_s:g} s"
         except Exception as error:
@@ -224,11 +245,24 @@ class Deliverer:
     def _envelope(self, type_: str, fields: dict) -> dict:
         seq = self._seq
         self._seq = 0 if seq >= SEQ_MAX else seq + 1
-        at = datetime.fromtimestamp(self._clock(), UTC).isoformat(timespec="milliseconds").removesuffix("+00:00")
-        envelope = {"type": type_, "seq": seq, "gateway_run": self.gateway_run, "at": at + "Z"}
+        at = (
+            datetime.fromtimestamp(self._clock(), UTC)
+            .isoformat(timespec="milliseconds")
+            .removesuffix("+00:00")
+        )
+        envelope = {
+            "type": type_,
+            "seq": seq,
+            "gateway_run": self.gateway_run,
+            "at": at + "Z",
+        }
         # Keep the documented order: type, call_id, seq, gateway_run, at, tool, then the rest.
         if "call_id" in fields:
-            envelope = {"type": type_, "call_id": fields["call_id"], **{k: v for k, v in envelope.items() if k != "type"}}
+            envelope = {
+                "type": type_,
+                "call_id": fields["call_id"],
+                **{k: v for k, v in envelope.items() if k != "type"},
+            }
         return envelope | {k: v for k, v in fields.items() if k != "call_id"}
 
     def _send(self, registration: Registration, type_: str, fields: dict) -> None:
@@ -246,7 +280,9 @@ class Deliverer:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _deliver(self, registration: Registration, type_: str, body: bytes) -> None:
+    async def _deliver(
+        self, registration: Registration, type_: str, body: bytes
+    ) -> None:
         try:
             await self._post(registration, type_, body)
         except Exception as error:
@@ -255,14 +291,20 @@ class Deliverer:
     async def _post(self, registration: Registration, type_: str, body: bytes) -> int:
         headers = {
             "Content-Type": "application/json",
-            "X-Gateway-Signature": signature(registration.secret, body, int(self._clock())),
+            "X-Gateway-Signature": signature(
+                registration.secret, body, int(self._clock())
+            ),
             "X-Gateway-Event": type_,
         }
         # httpx's timeout applies per phase; this one bounds the whole POST.
         async with asyncio.timeout(self._timeout_s):
-            return (await self._client.post(registration.url, content=body, headers=headers)).status_code
+            return (
+                await self._client.post(registration.url, content=body, headers=headers)
+            ).status_code
 
-    def _problem(self, dropped: bool = False, error: BaseException | None = None) -> None:
+    def _problem(
+        self, dropped: bool = False, error: BaseException | None = None
+    ) -> None:
         if error is not None:
             self._last_error = type(error).__name__
         if dropped:
@@ -286,7 +328,9 @@ class Deliverer:
 
 
 def webhook_routes(
-    state: WebhookState, deliverer: Deliverer, tool_names: Callable[[], Awaitable[set[str]]]
+    state: WebhookState,
+    deliverer: Deliverer,
+    tool_names: Callable[[], Awaitable[set[str]]],
 ) -> list[Route]:
     """POST and GET /webhook, for enrollment_routes to serve to the LAN only."""
 
@@ -300,9 +344,15 @@ def webhook_routes(
         known = await tool_names()
         for tool in registration.tools:
             if tool not in known:
-                raise Refused(422, "unknown_tool", f"{tool} isn't one of the gateway's tools.")
+                raise Refused(
+                    422, "unknown_tool", f"{tool} isn't one of the gateway's tools."
+                )
         if (reason := await deliverer.test(registration)) is not None:
-            raise Refused(502, "test_failed", f"The test event to {registration.url} failed: {reason}.")
+            raise Refused(
+                502,
+                "test_failed",
+                f"The test event to {registration.url} failed: {reason}.",
+            )
         state.register(registration)
         return masked(registration)
 
@@ -321,7 +371,11 @@ def webhook_routes(
                 return _error(error.status, error.code, str(error))
             except OSError as error:
                 log.error("Can't save the webhook (%s).", error)
-                return _error(500, "state_unwritable", "The gateway couldn't save the webhook; see its log.")
+                return _error(
+                    500,
+                    "state_unwritable",
+                    "The gateway couldn't save the webhook; see its log.",
+                )
 
         return handle
 
@@ -344,9 +398,17 @@ def _check_url(value: str) -> None:
         url = httpx.URL(value)
     except httpx.InvalidURL:
         url = None
-    if url is None or url.scheme != "http" or url.userinfo or url.query or url.fragment or not _private(url.host):
+    if (
+        url is None
+        or url.scheme != "http"
+        or url.userinfo
+        or url.query
+        or url.fragment
+        or not _private(url.host)
+    ):
         raise Refused(
-            422, "bad_url",
+            422,
+            "bad_url",
             "The url must be like http://192.168.1.20:9000/events: http, an IP address in a private range "
             "(10/8, 172.16/12, 192.168/16, fc00::/7), no credentials, no query or fragment.",
         )
