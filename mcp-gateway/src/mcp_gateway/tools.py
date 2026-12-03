@@ -37,6 +37,12 @@ from mcp_gateway.replies import (
     report,
     with_truncation_note,
 )
+from mcp_gateway.skills import (
+    SKILLS_DIR,
+    load_skills,
+    register_skills,
+    skills_extension,
+)
 from mcp_gateway.webhook import Deliverer
 
 INSTRUCTIONS = """\
@@ -158,13 +164,16 @@ def build_server(
 ) -> MCPServer:
     # With these the SDK serves the OAuth metadata, /register, /authorize, /token and
     # /revoke, and checks the token on /mcp.
+    skills = load_skills(SKILLS_DIR)
     mcp = _Server(
         name="claude-remote",
         instructions=INSTRUCTIONS,
         auth=oauth.auth_settings(),
         auth_server_provider=oauth,
+        extensions=[skills_extension(skills)],
         deliverer=deliverer,
     )
+    register_skills(mcp, skills)
     mcp.custom_route(LOGIN_PATH, methods=["GET", "POST"])(oauth.login)
     root = settings.projects_root
 
@@ -756,7 +765,9 @@ def build_server(
 
     @mcp.tool(annotations=STOP)
     async def stop_agent(agent_id: AgentId, sender: AnySender = None) -> str:
-        """Stop an agent and close its terminal pane. Ask the user to confirm first."""
+        """Stop an agent and close its terminal pane. Ask the user to confirm first, unless you
+        started it as a helper for your own task (not an agent the user asked for) and its job
+        is done."""
         host, bare = await hosts.route(agent_id)
         try:
             await host.bridge.stop_agent(bare)
