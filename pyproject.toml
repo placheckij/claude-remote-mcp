@@ -37,7 +37,32 @@ pythonpath = ["agent-bridge/tests"]
 src = ["agent-bridge/src", "mcp-gateway/src", "agent-bridge/tests"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "B"]
+select = [
+    "E4",
+    "E7",
+    "E9",
+    "F",
+    "I",
+    "B",
+    "UP",
+    "C4",
+    "PERF",
+    "W",
+    "PIE",
+    "RET",
+    "FURB",
+    "LOG",
+    "G",
+    "TC",
+    "TID",
+    "ERA",
+    "RUF",
+    "BLE",
+    "SIM",
+    "PT011",
+]
+# Characters Claude Code and herdr draw on screen, in screen fixtures.
+allowed-confusables = ["❯", "›", "’", " "]
 
 [tool.ruff.lint.isort]
 combine-as-imports = true

@@ -12,6 +12,7 @@ import logging
 import os
 import sys
 from collections.abc import Callable
+from typing import ClassVar
 
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.datastructures import Headers
@@ -207,7 +208,7 @@ class LevelFormatter(logging.Formatter):
     a traceback gets it, since journald reads each line on its own.
     """
 
-    PRIORITIES = {
+    PRIORITIES: ClassVar[dict[int, int]] = {
         logging.DEBUG: 7,
         logging.INFO: 6,
         logging.WARNING: 4,

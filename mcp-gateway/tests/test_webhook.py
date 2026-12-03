@@ -14,6 +14,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from starlette.testclient import TestClient
 
 from mcp_gateway.bridge import AgentBridge
@@ -145,7 +146,7 @@ def test_a_registration_says_which_events_it_wants() -> None:
     ],
 )
 def test_a_registration_is_checked(fields: dict) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError):
         Registration(
             **{
                 "url": "http://192.168.1.20:9000",

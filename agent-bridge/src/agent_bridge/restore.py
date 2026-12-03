@@ -665,9 +665,10 @@ async def _resumed_since(
         if not pane.get("agent"):
             # Claude Code started in it may not show yet. Read where it would likely run the
             # conversation: Claude Code finds one in the folder it ran in.
-            if pane.get("terminal_id") in fresh or Path(pane["cwd"]) == Path(entry.cwd):
-                if await _runs_by_command_line(herdr, pane, entry):
-                    return pane, None
+            if (
+                pane.get("terminal_id") in fresh or Path(pane["cwd"]) == Path(entry.cwd)
+            ) and await _runs_by_command_line(herdr, pane, entry):
+                return pane, None
             continue
         if pane.get("agent") != "claude":
             continue
@@ -962,7 +963,7 @@ async def watch(
                         error,
                     )
                 answering = False
-        except Exception:  # noqa: BLE001 - one bad round mustn't end the watching
+        except Exception:  # One bad round mustn't end the watching.
             log.exception(
                 "Saving the running agents failed; trying again in %g s.", interval_s
             )

@@ -1510,7 +1510,7 @@ def test_pe_subsystem(tmp_path: Path, data: bytes, subsystem: int) -> None:
 def test_windows_own_programs_run_by_their_full_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    monkeypatch.setenv("SYSTEMROOT", str(tmp_path))
     ran: list[list[str]] = []
 
     def run(argv: list[str], **_: object) -> object:
