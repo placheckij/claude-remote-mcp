@@ -8,6 +8,7 @@ import pytest
 from mcp_gateway import cli
 from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.registry import Registry
+from mcp_gateway.webhook import WebhookState
 
 TOKEN = "b" * 32
 INFO = {
@@ -250,3 +251,11 @@ def test_add_points_to_name_when_the_bridge_names_itself_unusably(bridges: Bridg
     code, _, err = bridges("add", "http://mac:8765")
     assert code == 1 and "Give it one with --name, like --name mac." in err
     assert bridges("add", "http://mac:8765", "--name", "printer")[0] == 0
+
+
+def test_webhook_key_prints_a_key_the_gateway_accepts(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    code = cli.main(["--state-dir", str(tmp_path), "webhook", "key"])
+    out, _ = capsys.readouterr()
+    assert code == 0
+    [key] = [word for word in out.split() if len(word) == 64 and all(c in "0123456789abcdef" for c in word)]
+    WebhookState(tmp_path / "webhook.json").check_key(key, "192.168.1.20")

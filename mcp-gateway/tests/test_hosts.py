@@ -1217,3 +1217,16 @@ def test_emergency_broadcast_says_it_is_not_for_one_agent(make) -> None:
     response = rpc(gateway.client, "tools/list", {})
     (tool,) = [t for t in response.json()["result"]["tools"] if t["name"] == "emergency_broadcast"]
     assert "Not for one-to-one messages" in tool["description"]
+
+
+def test_every_tool_offers_a_sender(make) -> None:
+    gateway = make(["mac"])
+    tools = rpc(gateway.client, "tools/list", {}).json()["result"]["tools"]
+    assert {t["name"] for t in tools if "sender" in t["inputSchema"]["properties"]} == {t["name"] for t in tools}
+
+
+@pytest.mark.parametrize("sender", ["owner", "mac/w1:p1", "Claude", "", 42, None])
+def test_a_sender_never_changes_or_fails_a_call(make, sender) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    assert gateway.call("list_agents", sender=sender) == gateway.call("list_agents")

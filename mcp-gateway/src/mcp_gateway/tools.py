@@ -6,11 +6,11 @@ import posixpath
 import re
 from pathlib import PureWindowsPath
 from time import monotonic
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 from pydantic import AfterValidator, Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
@@ -31,6 +31,7 @@ from mcp_gateway.replies import (
     report,
     with_truncation_note,
 )
+from mcp_gateway.webhook import Deliverer
 
 INSTRUCTIONS = """\
 Controls the user's Claude Code agents running on their agent hosts (via herdr). The user is
@@ -51,7 +52,8 @@ or "mac/w1:p1" with the host in front when several hosts are set up. send_prompt
 sender: "owner" for the user in the Claude app; a Claude Code agent gives its own agent id,
 and its prompt is not waited for but queued if the other agent is busy.
 emergency_broadcast only when one prompt must reach a whole group of agents at once (all,
-a project's or a host's); never to message one agent.
+a project's or a host's); never to message one agent. Pass sender on every other call too,
+in the same form: it only records who asked.
 """
 
 
@@ -124,6 +126,16 @@ Sender = Annotated[
         ),
     ),
 ]
+# The same for every other tool: any value is taken and never checked or used.
+AnySender = Annotated[
+    Any,
+    Field(
+        description=(
+            f'"{OWNER}" when a person asked for this in the Claude app, or your own agent id if '
+            "you are a Claude Code agent, as for send_prompt. It only records who asked."
+        ),
+    ),
+]
 # Output is read aloud: a few dozen lines is already more than anyone listens to.
 MAX_LINES = 60
 Lines = Annotated[int, Field(ge=1, le=MAX_LINES, description="Output lines to return.")]
@@ -132,7 +144,9 @@ Lines = Annotated[int, Field(ge=1, le=MAX_LINES, description="Output lines to re
 LIST_TIMEOUT_S = 8
 
 
-def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPServer:
+def build_server(
+    settings: Settings, hosts: Hosts, oauth: GatewayOAuth, deliverer: Deliverer | None = None
+) -> MCPServer:
     # With these the SDK serves the OAuth metadata, /register, /authorize, /token and
     # /revoke, and checks the token on /mcp.
     mcp = _Server(
@@ -140,6 +154,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
         instructions=INSTRUCTIONS,
         auth=oauth.auth_settings(),
         auth_server_provider=oauth,
+        deliverer=deliverer,
     )
     mcp.custom_route(LOGIN_PATH, methods=["GET", "POST"])(oauth.login)
     root = settings.projects_root
@@ -204,6 +219,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             str | None,
             Field(min_length=1, max_length=64, pattern=r"\S", description='Only agents on this Claude account, e.g. "work".'),
         ] = None,
+        sender: AnySender = None,
     ) -> str:
         """List the Claude Code agents on every agent host with id, name, status, folder and
         account. Give host, platform, project or account only when the user asks for those
@@ -257,7 +273,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
         return "\n".join([_by_host(asked, answers, wanted), *unsure])
 
     @mcp.tool(annotations=READ_ONLY)
-    async def agent_details(agent_id: AgentId) -> str:
+    async def agent_details(agent_id: AgentId, sender: AnySender = None) -> str:
         """Show one agent's name, status, folder and how full its context window is."""
         host, bare = await hosts.route(agent_id)
         agent = await call(host.bridge.get_agent(bare))
@@ -267,6 +283,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
     async def read_output(
         agent_id: AgentId,
         lines: Annotated[int, Field(ge=1, le=MAX_LINES, description="How many recent lines.")] = 20,
+        sender: AnySender = None,
     ) -> str:
         """Read the latest lines of an agent's terminal (its recent answer or question)."""
         host, bare = await hosts.route(agent_id)
@@ -408,7 +425,10 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
 
     @mcp.tool(annotations=READ_ONLY)
     async def wait_for_agent(
-        agent_id: AgentId, wait_seconds: WaitSeconds = MAX_WAIT_SECONDS, lines: Lines = 20
+        agent_id: AgentId,
+        wait_seconds: WaitSeconds = MAX_WAIT_SECONDS,
+        lines: Lines = 20,
+        sender: AnySender = None,
     ) -> str:
         """Wait until an agent finishes its current work or needs an approval, then return
         its status and latest output. Returns at once if it is already idle or done."""
@@ -435,6 +455,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             ),
         ] = None,
         lines: Lines = 20,
+        sender: AnySender = None,
     ) -> str:
         """Answer a blocked agent's question (e.g. a permission prompt) with key presses.
         Only use this after the user decided; read_output shows the options first. Never
@@ -506,6 +527,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
                 "for it off.",
             ),
         ] = True,
+        sender: AnySender = None,
     ) -> str:
         """Start a new Claude Code agent in a project folder on an agent host, with Remote
         Control on unless the user asks otherwise. Without host it starts on the one host that
@@ -595,6 +617,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             str,
             Field(min_length=1, max_length=200, description="New name, any words, as the user said it."),
         ],
+        sender: AnySender = None,
     ) -> str:
         """Rename an agent and its workspace. The name is turned into a slug like
         "my-agent" (with "-2" if another agent has it); the reply gives the name it got."""
@@ -604,7 +627,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
         return f"Renamed {agent_id} to {agent['name']}."
 
     @mcp.tool(annotations=STOP)
-    async def stop_agent(agent_id: AgentId) -> str:
+    async def stop_agent(agent_id: AgentId, sender: AnySender = None) -> str:
         """Stop an agent and close its terminal pane. Ask the user to confirm first."""
         host, bare = await hosts.route(agent_id)
         try:
@@ -776,9 +799,29 @@ def _no_nul(value: str) -> str:
 
 class _Server(MCPServer):
     """Reports invalid tool arguments in one plain sentence; pydantic's own report is
-    several lines with the pattern, the input and a URL, and it would be read aloud."""
+    several lines with the pattern, the input and a URL, and it would be read aloud.
+
+    Tells the webhook, if one is registered for the tool, about each call's start and end,
+    with the reply or error exactly as the caller gets it."""
+
+    def __init__(self, *args, deliverer: Deliverer | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.deliverer = deliverer
 
     async def call_tool(self, name, arguments, context=None):
+        call_id = self.deliverer.request(name, arguments) if self.deliverer else None
+        try:
+            result = await self._call_tool(name, arguments, context)
+        except Exception as error:
+            # The SDK answers with str(error) (a CancelledError is not an Exception: no event).
+            if call_id:
+                self.deliverer.response(call_id, name, False, str(error))
+            raise
+        if call_id:
+            self.deliverer.response(call_id, name, not getattr(result, "is_error", False), _text(result))
+        return result
+
+    async def _call_tool(self, name, arguments, context):
         try:
             return await super().call_tool(name, arguments, context)
         except ToolError as error:
@@ -787,3 +830,11 @@ class _Server(MCPServer):
                 raise
             # Chained to the ValidationError so the SDK still logs the rejected fields.
             raise ToolError(f"Error executing tool {name}: {invalid(cause.errors())}") from cause
+
+
+def _text(result) -> str:
+    """The text of a tool result's first TextContent, else ""."""
+    for content in getattr(result, "content", None) or []:
+        if isinstance(content, TextContent):
+            return content.text
+    return ""
