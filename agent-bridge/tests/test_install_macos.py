@@ -16,6 +16,7 @@ import pytest
 from dotenv import dotenv_values
 
 from agent_bridge import cli
+from agent_bridge.cli import commands
 from agent_bridge.config import check_name_format
 from agent_bridge.context import encode
 from agent_bridge.gateway import ENROLL_AGAIN
@@ -311,7 +312,7 @@ def setup(
     answers: tuple[str, ...] = (),
 ) -> Run:
     lines = iter(answers)
-    options = macos.Options.from_args(cli._parser().parse_args(["setup", *flags]))
+    options = macos.Options.from_args(commands._parser().parse_args(["setup", *flags]))
     code = macos.setup(options, mac, lambda: next(lines, None))
     out, err = capsys.readouterr()
     asked = [line for line in err.split("]: ") if "[" in line]
@@ -1708,7 +1709,7 @@ def test_rotate_token_puts_the_installed_token_back_on_ctrl_c(
         raise KeyboardInterrupt
 
     options = macos.Options.from_args(
-        cli._parser().parse_args(
+        commands._parser().parse_args(
             ["setup", "--rotate-token", "--enrollment", ENROLLMENT]
         )
     )
