@@ -5,7 +5,16 @@ from pathlib import Path
 import pytest
 
 from agent_bridge import state
-from agent_bridge.state import Gateway, State, StateError, env_file, load, load_or_create, save, state_file
+from agent_bridge.state import (
+    Gateway,
+    State,
+    StateError,
+    env_file,
+    load,
+    load_or_create,
+    save,
+    state_file,
+)
 
 
 @pytest.fixture

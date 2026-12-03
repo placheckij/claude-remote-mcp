@@ -18,8 +18,21 @@ from typing import Protocol
 from dotenv import dotenv_values
 
 from agent_bridge.install import flow
-from agent_bridge.install.common import PREFIX, Read, Refused, check_settings, write_file
-from agent_bridge.install.flow import Installed, Options, Plan, PosixSystem, output, stable_command
+from agent_bridge.install.common import (
+    PREFIX,
+    Read,
+    Refused,
+    check_settings,
+    write_file,
+)
+from agent_bridge.install.flow import (
+    Installed,
+    Options,
+    Plan,
+    PosixSystem,
+    output,
+    stable_command,
+)
 
 __all__ = ["HERDR_UNIT", "UNIT", "LinuxService", "LinuxSystem", "Options", "setup", "stable_command", "system", "uninstall",
            "unit"]

@@ -16,7 +16,16 @@ from agent_bridge.claude_args import session_id_in
 from agent_bridge.claude_process import claude_process
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import SERVER_NOT_RUNNING, Herdr, HerdrError
-from agent_bridge.saved_agents import SavedAgent, forget, load, locked, merge, read_agent, save, snapshot
+from agent_bridge.saved_agents import (
+    SavedAgent,
+    forget,
+    load,
+    locked,
+    merge,
+    read_agent,
+    save,
+    snapshot,
+)
 from agent_bridge.state import StateError
 
 log = logging.getLogger(__name__)

@@ -34,7 +34,14 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from mcp_gateway.bridge import AgentBridge, BridgeError
 from mcp_gateway.files import locked, read_bytes, write_json
 from mcp_gateway.hosts import API_VERSION
-from mcp_gateway.registry import NameTaken, Registry, RegistryError, UnknownBridge, check_name_format, check_token
+from mcp_gateway.registry import (
+    NameTaken,
+    Registry,
+    RegistryError,
+    UnknownBridge,
+    check_name_format,
+    check_token,
+)
 from mcp_gateway.replies import invalid
 
 log = logging.getLogger(__name__)

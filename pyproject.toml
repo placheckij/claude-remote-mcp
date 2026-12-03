@@ -28,7 +28,6 @@ pythonpath = ["agent-bridge/tests"]
 
 # One config for the whole repo; CI runs `ruff check` from the root.
 [tool.ruff]
-line-length = 120
 # First-party for import sorting; agent-bridge/tests holds the fakes its tests import.
 src = ["agent-bridge/src", "mcp-gateway/src", "agent-bridge/tests"]
 

@@ -15,7 +15,13 @@ from pydantic import AfterValidator, Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
-from mcp_gateway.bridge import INFO_TIMEOUT_S, START_TIMEOUT_S, WAIT_MARGIN_S, BridgeError, BridgeTimeout
+from mcp_gateway.bridge import (
+    INFO_TIMEOUT_S,
+    START_TIMEOUT_S,
+    WAIT_MARGIN_S,
+    BridgeError,
+    BridgeTimeout,
+)
 from mcp_gateway.config import Settings
 from mcp_gateway.hosts import NO_HOSTS, Host, Hosts, gather_hosts, version_problem
 from mcp_gateway.oauth import LOGIN_PATH, GatewayOAuth
