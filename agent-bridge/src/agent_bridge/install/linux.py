@@ -382,7 +382,10 @@ class LinuxSystem(PosixSystem):
         )
 
     def user(self) -> str:
-        import pwd  # not on Windows, where the tests import this module too
+        # Not on Windows, where the tests import this module too.
+        if sys.platform == "win32":
+            raise NotImplementedError("a Linux host's")
+        import pwd
 
         return pwd.getpwuid(os.getuid()).pw_name
 

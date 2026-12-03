@@ -121,26 +121,33 @@ def context_use(saved: object) -> tuple[int, int, int] | None:
     tokens = None
     if isinstance(usage, dict):
         parts = [
-            usage.get(key)
+            _count(usage.get(key))
             for key in (
                 "input_tokens",
                 "cache_creation_input_tokens",
                 "cache_read_input_tokens",
             )
         ]
-        if all(_count(part) is not None for part in parts):
-            tokens = sum(int(part) for part in parts)
+        counted = [part for part in parts if part is not None]
+        if len(counted) == len(parts):
+            tokens = sum(counted)
     if not tokens:
         tokens = _count(window.get("total_input_tokens"))
     if not size or not tokens:
         return None
-    percent = window.get("used_percentage")
-    if _count(percent) is None:
+    percent = _number(window.get("used_percentage"))
+    if percent is None:
         percent = tokens * 100 / size
     return min(math.floor(percent), 100), tokens, size
 
 
-def _count(value: object) -> int | float | None:
+def _count(value: object) -> int | None:
+    """A token count, whole even when the JSON wrote it with a decimal point."""
+    number = _number(value)
+    return None if number is None else int(number)
+
+
+def _number(value: object) -> int | float | None:
     if (
         isinstance(value, bool)
         or not isinstance(value, int | float)

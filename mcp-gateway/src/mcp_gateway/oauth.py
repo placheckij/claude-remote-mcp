@@ -29,6 +29,7 @@ import json
 import logging
 import os
 import secrets
+import sys
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable
@@ -59,10 +60,8 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from mcp_gateway.config import Settings, StartupError
 
-try:
+if sys.platform != "win32":  # Windows: no lock, one process is up to whoever runs it.
     import fcntl
-except ImportError:  # Windows: no lock, one process is up to whoever runs it.
-    fcntl = None
 
 log = logging.getLogger(__name__)
 
@@ -640,7 +639,7 @@ def _lock_state_dir(state_dir: Path) -> int | None:
     path = state_dir / "oauth.lock"
     try:
         state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if fcntl is None:
+        if sys.platform == "win32":
             return None
         lock = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     except OSError as error:

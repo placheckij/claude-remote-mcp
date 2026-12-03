@@ -127,6 +127,8 @@ uv run --frozen --package claude-remote-mcp-gateway pytest mcp-gateway
 uv run --frozen --exact pytest   # both packages plus tests/ (enrollment end to end)
 uv run --frozen ruff check       # lint; `--fix` sorts imports
 uv run --frozen ruff format      # format
+uv run --frozen mypy --platform linux   # type-check, as CI does
+uv run --frozen mypy --platform win32 agent-bridge/src   # the agent-bridge for Windows
 git config blame.ignoreRevsFile .git-blame-ignore-revs   # once: blame skips the reformat
 ```
 
