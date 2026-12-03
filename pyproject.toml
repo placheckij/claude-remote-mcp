@@ -20,6 +20,8 @@ dev = [
     "ruff==0.17.6",
     "types-psutil>=7.2.2.20261122",
 ]
+# Not a default group, so `uv export` leaves it out of what audit.yml audits.
+audit = ["pip-audit>=2.10.1"]
 
 # Root runs only: each member keeps its own config for `pytest <member>`. Both members have
 # a tests/test_config.py, which clash under the default import mode.
