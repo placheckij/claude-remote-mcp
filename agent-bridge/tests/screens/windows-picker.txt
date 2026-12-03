@@ -1,0 +1,22 @@
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Opus 5.5 · Claude Ultra
+ ▝▝   ▝▝   ~\projects\webapp · /rc
+❯ This is a test of approval screens; do nothing else. Use the AskUserQuestion tool once to ask me: "Which colour should the test banner be?"
+  with three options. Then wait.
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Colour
+
+Which colour should the test banner be?
+
+❯ 1. Red
+     A warm colour
+  2. Green
+     A calm colour
+  3. Blue
+     A cool colour
+  4. Type something.
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

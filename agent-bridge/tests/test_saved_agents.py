@@ -5,12 +5,12 @@ from pathlib import Path
 
 import psutil
 import pytest
-from fakes import FakeRunner, err, ok
 
 from agent_bridge import saved_agents
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.saved_agents import SavedAgent, SavedAgents
 from agent_bridge.state import StateError
+from fakes import FakeRunner, err, ok
 
 UUID = "11111111-2222-3333-4444-555555555555"
 OTHER = "99999999-2222-3333-4444-555555555555"

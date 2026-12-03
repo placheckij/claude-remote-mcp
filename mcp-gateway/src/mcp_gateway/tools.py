@@ -1,25 +1,49 @@
 """The MCP tools claude.ai sees; each one wraps an agent-bridge call."""
 
+import asyncio
+import logging
 import posixpath
 import re
 from pathlib import PureWindowsPath
 from time import monotonic
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 from pydantic import AfterValidator, Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
-from mcp_gateway.bridge import INFO_TIMEOUT_S, START_TIMEOUT_S, BridgeError, BridgeTimeout
+from mcp_gateway.bridge import (
+    INFO_TIMEOUT_S,
+    START_TIMEOUT_S,
+    WAIT_MARGIN_S,
+    BridgeError,
+    BridgeTimeout,
+)
 from mcp_gateway.config import Settings
 from mcp_gateway.hosts import NO_HOSTS, Host, Hosts, gather_hosts, version_problem
 from mcp_gateway.oauth import LOGIN_PATH, GatewayOAuth
 from mcp_gateway.registry import NAME_PATTERN
-from mcp_gateway.replies import count, describe, folder, invalid, report, with_truncation_note
-from mcp_gateway.skills import SKILLS_DIR, load_skills, register_skills, skills_extension
+from mcp_gateway.replies import (
+    context_line,
+    count,
+    describe,
+    folder,
+    handed_over,
+    invalid,
+    not_sent_blocked,
+    report,
+    with_truncation_note,
+)
+from mcp_gateway.skills import (
+    SKILLS_DIR,
+    load_skills,
+    register_skills,
+    skills_extension,
+)
+from mcp_gateway.webhook import Deliverer
 
 INSTRUCTIONS = """\
 Controls the user's Claude Code agents running on their agent hosts (via herdr). The user is
@@ -36,7 +60,12 @@ user, and answer with answer_agent (with wait_seconds to wait for the result) on
 the user decides. Each wait lasts at most 20 seconds; for longer work call
 wait_for_agent again. If a call fails without saying why, it may still have gone through:
 check with read_output before sending the same prompt again. Agent ids look like "w1:p1",
-or "mac/w1:p1" with the host in front when several hosts are set up.
+or "mac/w1:p1" with the host in front when several hosts are set up. send_prompt needs a
+sender: "owner" for the user in the Claude app; a Claude Code agent gives its own agent id,
+and its prompt is not waited for but queued if the other agent is busy.
+emergency_broadcast only when one prompt must reach a whole group of agents at once (all,
+a project's or a host's); never to message one agent. Pass sender on every other call too,
+in the same form: it only records who asked.
 """
 
 
@@ -45,6 +74,9 @@ def instructions(hosts: list[str]) -> str:
     if not hosts:
         return INSTRUCTIONS + "No agent hosts are set up yet.\n"
     return INSTRUCTIONS + f"Agent hosts: {', '.join(hosts)}.\n"
+
+
+log = logging.getLogger(__name__)
 
 
 # Every tool sets all four hints: some directories (OpenAI's) reject a tool missing any.
@@ -89,6 +121,33 @@ WaitSeconds = Annotated[
         description=f"How long to wait for the agent to finish, at most {MAX_WAIT_SECONDS} s.",
     ),
 ]
+OWNER = "owner"
+# agent-bridge's message type for a prompt queued into every agent of a group.
+EMERGENCY_BROADCAST = "emergency_broadcast"
+# Who sends a prompt, as the caller says: nothing checks it. The owner's prompts are waited
+# for; agents' are handed over at once (queued if the agent is busy) and prefixed with this.
+Sender = Annotated[
+    str,
+    Field(
+        pattern=rf"^(?:{OWNER}|(?:{NAME_PATTERN}/)?w[0-9A-Za-z]+:p[0-9A-Za-z]+)$",
+        description=(
+            f'"{OWNER}" when a person asked for this in the Claude app. If you are a Claude '
+            "Code agent, your own agent id instead: <host>/$HERDR_PANE_ID, the host as "
+            "list_agents names yours (usually your short lowercase hostname); "
+            "$HERDR_PANE_ID alone while list_agents shows ids without hosts."
+        ),
+    ),
+]
+# The same for every other tool: any value is taken and never checked or used.
+AnySender = Annotated[
+    Any,
+    Field(
+        description=(
+            f'"{OWNER}" when a person asked for this in the Claude app, or your own agent id if '
+            "you are a Claude Code agent, as for send_prompt. It only records who asked."
+        ),
+    ),
+]
 # Output is read aloud: a few dozen lines is already more than anyone listens to.
 MAX_LINES = 60
 Lines = Annotated[int, Field(ge=1, le=MAX_LINES, description="Output lines to return.")]
@@ -97,7 +156,9 @@ Lines = Annotated[int, Field(ge=1, le=MAX_LINES, description="Output lines to re
 LIST_TIMEOUT_S = 8
 
 
-def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPServer:
+def build_server(
+    settings: Settings, hosts: Hosts, oauth: GatewayOAuth, deliverer: Deliverer | None = None
+) -> MCPServer:
     # With these the SDK serves the OAuth metadata, /register, /authorize, /token and
     # /revoke, and checks the token on /mcp.
     skills = load_skills(SKILLS_DIR)
@@ -107,6 +168,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
         auth=oauth.auth_settings(),
         auth_server_provider=oauth,
         extensions=[skills_extension(skills)],
+        deliverer=deliverer,
     )
     register_skills(mcp, skills)
     mcp.custom_route(LOGIN_PATH, methods=["GET", "POST"])(oauth.login)
@@ -172,6 +234,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             str | None,
             Field(min_length=1, max_length=64, pattern=r"\S", description='Only agents on this Claude account, e.g. "work".'),
         ] = None,
+        sender: AnySender = None,
     ) -> str:
         """List the Claude Code agents on every agent host with id, name, status, folder and
         account. Give host, platform, project or account only when the user asks for those
@@ -199,11 +262,11 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             # Answered without saying (a bridge before /info): left out, and named.
             unsure = [
                 f"{one.name} can't say which system it runs: update its agent-bridge."
-                for one, answer in zip(asked, answers)
+                for one, answer in zip(asked, answers, strict=True)
                 if _platform(one) is None and not isinstance(answer, BaseException)
             ]
             kept = [
-                (one, answer) for one, answer in zip(asked, answers)
+                (one, answer) for one, answer in zip(asked, answers, strict=True)
                 if _platform(one) == PLATFORMS[platform]
                 or (_platform(one) is None and isinstance(answer, BaseException))
             ]
@@ -225,15 +288,17 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
         return "\n".join([_by_host(asked, answers, wanted), *unsure])
 
     @mcp.tool(annotations=READ_ONLY)
-    async def agent_details(agent_id: AgentId) -> str:
-        """Show one agent's name, status and folder."""
+    async def agent_details(agent_id: AgentId, sender: AnySender = None) -> str:
+        """Show one agent's name, status, folder and how full its context window is."""
         host, bare = await hosts.route(agent_id)
-        return shown(host, await call(host.bridge.get_agent(bare)))
+        agent = await call(host.bridge.get_agent(bare))
+        return f"{shown(host, agent)}\n{context_line(agent)}"
 
     @mcp.tool(annotations=READ_ONLY)
     async def read_output(
         agent_id: AgentId,
         lines: Annotated[int, Field(ge=1, le=MAX_LINES, description="How many recent lines.")] = 20,
+        sender: AnySender = None,
     ) -> str:
         """Read the latest lines of an agent's terminal (its recent answer or question)."""
         host, bare = await hosts.route(agent_id)
@@ -248,15 +313,28 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             Field(min_length=1, max_length=MAX_PROMPT_CHARS, description="The prompt, as the user said it."),
             AfterValidator(_no_nul),
         ],
+        sender: Sender,
         wait_seconds: WaitSeconds = MAX_WAIT_SECONDS,
         lines: Lines = 20,
     ) -> str:
-        """Send a prompt to an agent and wait until it finishes, then return its status and
-        latest output. If it is still working when the wait ends, use wait_for_agent. A
-        blocked agent refuses prompts: answer its question with answer_agent first."""
+        """Send a prompt to an agent. For the owner, wait until it finishes, then return its
+        status and latest output; a busy agent refuses it, and if it is still working when
+        the wait ends, use wait_for_agent. An agent's prompt is never waited for: a busy
+        agent gets it queued and takes it in at its next step, prefixed with the sender's
+        id. A blocked agent refuses prompts: answer its question with answer_agent first."""
+        shown_sender = None
+        if sender != OWNER:
+            sender_host, sender_bare = hosts.host_of(sender)
+            shown_sender = hosts.show(sender_host, sender_bare)
         host, bare = await hosts.route(agent_id)
+        # An agent's prompt isn't waited for, but the bridge may take a while (behind another
+        # agent's prompt, then until the agent starts on it), so it gets the longest wait.
+        timeout_s = wait_seconds if shown_sender is None else MAX_WAIT_SECONDS
+        # A bridge from before senders ignores the field: it waits, refuses a busy agent, and
+        # types the text without the sender's id. It never says agent_busy to a sender.
+        old_bridge = f"{host.name}'s agent-bridge is too old to queue prompts from agents or say who sent them"
         try:
-            result = await host.bridge.prompt(bare, text, wait_seconds, lines)
+            result = await host.bridge.prompt(bare, text, timeout_s, lines, sender=shown_sender)
         except BridgeTimeout as error:
             # Not a tool error: the prompt may well have been typed, and sending it again
             # would make the agent do the work twice.
@@ -265,12 +343,107 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
                 "wait_for_agent before sending it again."
             )
         except BridgeError as error:
+            # Facts only. The owner keeps an older agent-bridge's text; an agent doesn't get its
+            # "answer it with answer_agent", which is not an agent's call.
+            if error.code == "agent_blocked" and (error.approval or shown_sender is not None):
+                raise ToolError(not_sent_blocked(error.approval)) from error
+            if shown_sender is not None and error.code == "agent_busy":
+                raise ToolError(f"{str(error).rstrip('.')}. {old_bridge}. Update its agent-bridge.") from error
             raise ToolError(str(error)) from error
+        if result.get("delivery") in ("queued", "sent"):
+            agent = {**result["agent"], "id": hosts.show(host, result["agent"]["id"])}
+            return handed_over(result, agent, root)
+        if shown_sender is not None:
+            return (
+                f"{reported(host, result, timeout_s)}\n{old_bridge}: the agent got the text without "
+                "your id. Update its agent-bridge."
+            )
         return reported(host, result, wait_seconds)
+
+    @mcp.tool(annotations=ACTION)
+    async def emergency_broadcast(
+        text: Annotated[
+            str,
+            Field(min_length=1, max_length=MAX_PROMPT_CHARS, description="The prompt, as the user said it."),
+            AfterValidator(_no_nul),
+        ],
+        sender: Sender,
+        project: Annotated[
+            str | None,
+            Field(min_length=1, max_length=200, pattern=r"\S", description='Only agents in this project folder, e.g. "webapp".'),
+        ] = None,
+        host: Annotated[
+            str | None,
+            Field(pattern=f"^{NAME_PATTERN}$", description="Only this agent host's agents, as list_agents names it."),
+        ] = None,
+    ) -> str:
+        """Queue one prompt into every agent at once, or every agent in a project or on a
+        host. Only for a prompt the whole group must get together; busy agents take it in at
+        their next step. Not for one-to-one messages between the owner or an agent and
+        another agent: use send_prompt. Nothing is waited for; the reply names the agents
+        that didn't get it, and those not confirmed in time, which may still get it: don't
+        send it to them again."""
+        began = monotonic()
+        shown_sender = None
+        if sender != OWNER:
+            sender_host, sender_bare = hosts.host_of(sender)
+            shown_sender = hosts.show(sender_host, sender_bare)
+        everywhere = hosts.all()
+        if not everywhere:
+            raise ToolError(NO_HOSTS)
+        asked = everywhere if host is None else [hosts.named(host)]
+        wanted = _Wanted(project, None)
+
+        async def recipients_on(one: Host) -> list[str]:
+            info = await hosts.info(one)
+            if problem := version_problem(one.name, info["api_version"]):
+                raise _Outdated(problem)
+            agents = await one.bridge.list_agents()
+            if not isinstance(agents, list):
+                raise BridgeError("The agent host answered /agents with something other than a list of agents.")
+            return [agent["id"] for agent in agents if wanted.matches(agent, root)]
+
+        answers = await gather_hosts(asked, recipients_on, LIST_TIMEOUT_S)
+        unreached = [one.name for one, answer in zip(asked, answers, strict=True) if isinstance(answer, BaseException)]
+        matched = [
+            (one, bare)
+            for one, answer in zip(asked, answers, strict=True) if not isinstance(answer, BaseException)
+            for bare in answer
+        ]
+        targets = [(one, bare) for one, bare in matched if hosts.show(one, bare) != shown_sender]
+        if not targets and not unreached:
+            where = f"{wanted} on {host}" if host is not None else str(wanted)
+            # The sender runs, so "no agents" alone would be false.
+            agents = "other agents" if matched else "agents"
+            return f"No {agents}{where}." if where else f"No {agents} are running."
+        # The whole call within MAX_WAIT_SECONDS: listing took some of it, and each request
+        # may take WAIT_MARGIN_S beyond the bridge's own timeout.
+        timeout_s = max(int(MAX_WAIT_SECONDS - WAIT_MARGIN_S - (monotonic() - began)), 1)
+        results = await asyncio.gather(
+            *(
+                one.bridge.prompt(bare, text, timeout_s, 1, sender=shown_sender, message_type=EMERGENCY_BROADCAST)
+                for one, bare in targets
+            ),
+            return_exceptions=True,
+        )
+        missed, unconfirmed = [], []
+        for (one, bare), result in zip(targets, results, strict=True):
+            if isinstance(result, BridgeTimeout):
+                # The bridge may still type it: said apart, so it isn't sent twice.
+                unconfirmed.append(hosts.show(one, bare))
+            elif isinstance(result, BaseException):
+                if not isinstance(result, BridgeError):
+                    log.error("Broadcasting to %s failed unexpectedly", hosts.show(one, bare), exc_info=result)
+                missed.append(hosts.show(one, bare))
+        sent = len(targets) - len(missed) - len(unconfirmed)
+        return _broadcast_reply(sent, missed, unconfirmed, unreached)
 
     @mcp.tool(annotations=READ_ONLY)
     async def wait_for_agent(
-        agent_id: AgentId, wait_seconds: WaitSeconds = MAX_WAIT_SECONDS, lines: Lines = 20
+        agent_id: AgentId,
+        wait_seconds: WaitSeconds = MAX_WAIT_SECONDS,
+        lines: Lines = 20,
+        sender: AnySender = None,
     ) -> str:
         """Wait until an agent finishes its current work or needs an approval, then return
         its status and latest output. Returns at once if it is already idle or done."""
@@ -297,6 +470,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             ),
         ] = None,
         lines: Lines = 20,
+        sender: AnySender = None,
     ) -> str:
         """Answer a blocked agent's question (e.g. a permission prompt) with key presses.
         Only use this after the user decided; read_output shows the options first. Never
@@ -368,6 +542,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
                 "for it off.",
             ),
         ] = True,
+        sender: AnySender = None,
     ) -> str:
         """Start a new Claude Code agent in a project folder on an agent host, with Remote
         Control on unless the user asks otherwise. Without host it starts on the one host that
@@ -436,8 +611,8 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             return await host.bridge.find_project(project) is not None
 
         answers = await gather_hosts(everywhere, has, INFO_TIMEOUT_S)
-        matches = [host for host, answer in zip(everywhere, answers) if answer is True]
-        unasked = [host.name for host, answer in zip(everywhere, answers) if isinstance(answer, BaseException)]
+        matches = [host for host, answer in zip(everywhere, answers, strict=True) if answer is True]
+        unasked = [host.name for host, answer in zip(everywhere, answers, strict=True) if isinstance(answer, BaseException)]
         if len(matches) == 1:
             return matches[0], unasked
         if matches:
@@ -457,6 +632,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             str,
             Field(min_length=1, max_length=200, description="New name, any words, as the user said it."),
         ],
+        sender: AnySender = None,
     ) -> str:
         """Rename an agent and its workspace. The name is turned into a slug like
         "my-agent" (with "-2" if another agent has it); the reply gives the name it got."""
@@ -466,7 +642,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
         return f"Renamed {agent_id} to {agent['name']}."
 
     @mcp.tool(annotations=STOP)
-    async def stop_agent(agent_id: AgentId) -> str:
+    async def stop_agent(agent_id: AgentId, sender: AnySender = None) -> str:
         """Stop an agent and close its terminal pane. Ask the user to confirm first, unless you
         started it as a helper for your own task (not an agent the user asked for) and its job
         is done."""
@@ -559,7 +735,7 @@ def _by_host(everywhere: list[Host], answers: list, wanted: _Wanted) -> str:
     agents = sum(len(answer.lines) for answer in answers if isinstance(answer, _Listed))
     lines = [f"{count(agents, 'agent')}{wanted} on {count(len(everywhere), 'host')}."]
     empty, failed = [], []
-    for host, answer in zip(everywhere, answers):
+    for host, answer in zip(everywhere, answers, strict=True):
         if isinstance(answer, _Outdated):
             failed.append(str(answer))
         elif isinstance(answer, BaseException):
@@ -572,6 +748,18 @@ def _by_host(everywhere: list[Host], answers: list, wanted: _Wanted) -> str:
     if empty:
         lines.append(f"No agents{wanted} on {_and(empty)}.")
     return "\n".join(lines + failed + _notes(answers))
+
+
+def _broadcast_reply(sent: int, missed: list[str], unconfirmed: list[str], unreached: list[str]) -> str:
+    """emergency_broadcast's reply: facts only, read aloud."""
+    lines = [f"Sent to {count(sent, 'agent')}."]
+    if missed:
+        lines.append(f"Not received by {count(len(missed), 'agent')}: {', '.join(missed)}.")
+    if unconfirmed:
+        lines.append(f"Not confirmed by {count(len(unconfirmed), 'agent')}: {', '.join(unconfirmed)}.")
+    if unreached:
+        lines.append(f"Couldn't reach {_and(unreached)}.")
+    return "\n".join(lines)
 
 
 def _and(names: list[str]) -> str:
@@ -628,9 +816,29 @@ def _no_nul(value: str) -> str:
 
 class _Server(MCPServer):
     """Reports invalid tool arguments in one plain sentence; pydantic's own report is
-    several lines with the pattern, the input and a URL, and it would be read aloud."""
+    several lines with the pattern, the input and a URL, and it would be read aloud.
+
+    Tells the webhook, if one is registered for the tool, about each call's start and end,
+    with the reply or error exactly as the caller gets it."""
+
+    def __init__(self, *args, deliverer: Deliverer | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.deliverer = deliverer
 
     async def call_tool(self, name, arguments, context=None):
+        call_id = self.deliverer.request(name, arguments) if self.deliverer else None
+        try:
+            result = await self._call_tool(name, arguments, context)
+        except Exception as error:
+            # The SDK answers with str(error) (a CancelledError is not an Exception: no event).
+            if call_id:
+                self.deliverer.response(call_id, name, False, str(error))
+            raise
+        if call_id:
+            self.deliverer.response(call_id, name, not getattr(result, "is_error", False), _text(result))
+        return result
+
+    async def _call_tool(self, name, arguments, context):
         try:
             return await super().call_tool(name, arguments, context)
         except ToolError as error:
@@ -639,3 +847,11 @@ class _Server(MCPServer):
                 raise
             # Chained to the ValidationError so the SDK still logs the rejected fields.
             raise ToolError(f"Error executing tool {name}: {invalid(cause.errors())}") from cause
+
+
+def _text(result) -> str:
+    """The text of a tool result's first TextContent, else ""."""
+    for content in getattr(result, "content", None) or []:
+        if isinstance(content, TextContent):
+            return content.text
+    return ""

@@ -251,7 +251,7 @@ WorkingDirectory=$APP_DIR
 # One process (no --workers): it reads oauth.json only at startup and keeps sign-ins in progress
 # and wrong-passphrase counts in memory.
 # Every interface: agent-bridges on the LAN enroll here. The tunnel still connects to
-# 127.0.0.1; other callers reach only the enrollment routes, which refuse what it forwards.
+# 127.0.0.1; other callers reach only the enrollment and /webhook routes, which refuse what it forwards.
 # --no-proxy-headers: uvicorn would otherwise take the tunnel's caller from X-Forwarded-For,
 # and the gateway, seeing a caller other than 127.0.0.1, would answer 404 to everything.
 ExecStart=$VENV/bin/uvicorn mcp_gateway.server:main --factory --host 0.0.0.0 --port $PORT --no-server-header --no-proxy-headers
@@ -463,6 +463,7 @@ check -w "$tunnel_wait" "tunnel refuses requests without a token" 401 -X POST "h
 check -w "$tunnel_wait" "tunnel serves the OAuth metadata" 200 "https://$PUBLIC_HOST/.well-known/oauth-protected-resource/mcp"
 check -w "$tunnel_wait" "tunnel hides the rest" 404 "https://$PUBLIC_HOST/healthz"
 check -w "$tunnel_wait" "tunnel hides enrollment" 404 -X POST "https://$PUBLIC_HOST/enroll"
+check -w "$tunnel_wait" "tunnel hides webhook" 404 -X POST "https://$PUBLIC_HOST/webhook"
 
 if [[ ${#FAILED[@]} -eq 0 ]]; then
   cat <<EOF
@@ -501,6 +502,7 @@ if [[ -n $TOKEN ]]; then
   echo "OAuth, re-run with REMOVE_TOKEN=1 to stop accepting it."
 fi
 echo "Agent hosts: sudo mcp-gateway enroll (lets them add themselves), or bridges add <url> | list | rename <name> <new name> | remove <name>"
+echo "Webhook: sudo mcp-gateway webhook key (the key to register a consumer with)"
 echo "Logs: journalctl -u mcp-gateway -u $TUNNEL_SERVICE -f"
 [[ ${#FAILED[@]} -eq 0 ]] || exit 1
 echo

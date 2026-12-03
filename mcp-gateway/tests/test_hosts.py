@@ -13,7 +13,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from mcp_gateway import tools
-from mcp_gateway.bridge import AgentBridge, BridgeError
+from mcp_gateway.bridge import WAIT_MARGIN_S, AgentBridge, BridgeError
 from mcp_gateway.config import Settings
 from mcp_gateway.hosts import Hosts
 from mcp_gateway.registry import Registry
@@ -387,8 +387,10 @@ def test_list_agents_with_no_hosts_says_how_to_add_one(make) -> None:
 
 def test_a_qualified_id_reaches_its_host_with_the_bare_id(make) -> None:
     gateway = make(["mac", "linux"])
-    gateway.route("linux", "GET", "/agents/w1:p1", httpx.Response(200, json=AGENT))
-    assert gateway.call("agent_details", agent_id="linux/w1:p1") == (False, "linux/w1:p1 · webapp · idle · webapp")
+    gateway.route("linux", "GET", "/agents/w1:p1", httpx.Response(200, json={**AGENT, "context": None}))
+    assert gateway.call("agent_details", agent_id="linux/w1:p1") == (
+        False, "linux/w1:p1 · webapp · idle · webapp\n  context unknown",
+    )
     assert gateway.paths("mac") == []
 
 
@@ -447,6 +449,189 @@ def test_an_outdated_host_that_is_down_says_so(make) -> None:
     gateway.fakes["old"].down = True
     is_error, text = gateway.call("stop_agent", agent_id="old/w1:p1")
     assert is_error and text.endswith("The agent host is not reachable (ConnectError). It may be asleep or offline.")
+
+
+# --- Prompts from agents --------------------------------------------------------------
+
+
+APPROVAL = {
+    "question": "Bash command\ncurl -sI https://example.com\nDo you want to proceed?",
+    "options": [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}],
+}
+BLOCKED_MESSAGE = (
+    "The agent is waiting for an answer to a question, so the prompt was not sent. Read the "
+    "question with read_output and answer it with answer_agent first."
+)
+
+
+def blocked(approval: dict | None = APPROVAL) -> httpx.Response:
+    error = {"code": "agent_blocked", "message": BLOCKED_MESSAGE}
+    return httpx.Response(409, json={"error": {**error, "approval": approval} if approval else error})
+
+
+def handed_over(delivery: str, status: str = "working") -> httpx.Response:
+    return httpx.Response(200, json={
+        "agent": {**AGENT, "status": status}, "output": {"text": "", "truncated": False}, "timed_out": False,
+        "delivery": delivery,
+    })
+
+
+def prompt_bodies(gateway: Gateway, name: str) -> list[dict]:
+    return [json.loads(r.content) for r in gateway.fakes[name].requests if r.url.path.endswith("/prompt")]
+
+
+def test_an_agents_prompt_to_a_busy_agent_is_queued(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("linux", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    is_error, text = gateway.call("send_prompt", agent_id="linux/w1:p1", text="status?", sender="mac/w2:p1")
+    assert not is_error
+    assert text.startswith("Queued: the agent is busy and takes the message in at its next step.")
+    assert "\nlinux/w1:p1 · webapp · working · webapp" in text
+    assert prompt_bodies(gateway, "linux") == [{"text": "status?", "timeout_s": 20, "lines": 20, "sender": "mac/w2:p1"}]
+
+
+def test_an_agents_prompt_to_an_idle_agent_is_not_waited_for(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("linux", "POST", "/agents/w1:p1/prompt", handed_over("sent", "idle"))
+    text = gateway.call("send_prompt", agent_id="linux/w1:p1", text="go", sender="mac/w2:p1")[1]
+    assert text.startswith("Sent: the agent was idle and is starting on it.")
+    assert "wait_for_agent" in text
+
+
+def test_an_agents_prompt_not_seen_to_start_says_not_to_send_it_again(make) -> None:
+    gateway = make(["mac"])
+    response = handed_over("sent", "idle")
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.Response(200, json={**response.json(), "unconfirmed": True}))
+    text = gateway.call("send_prompt", agent_id="w1:p1", text="go", sender="w2:p1")[1]
+    assert text.startswith(
+        "Typed, but the agent hasn't started on it yet. Don't send it again: check later with wait_for_agent."
+    )
+
+
+def test_an_agents_prompt_that_leads_to_an_approval_says_so(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("sent", "blocked"))
+    text = gateway.call("send_prompt", agent_id="w1:p1", text="go", sender="w2:p1")[1]
+    assert text.startswith("Sent, and the agent now waits for an approval: read it with read_output.")
+    assert "skill" not in text
+
+
+def test_an_agents_prompt_that_leads_to_an_approval_says_what_it_asks(make) -> None:
+    gateway = make(["mac"])
+    response = handed_over("sent", "blocked")
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.Response(200, json={**response.json(), "approval": APPROVAL}))
+    text = gateway.call("send_prompt", agent_id="w1:p1", text="go", sender="w2:p1")[1]
+    assert text.startswith(
+        "Sent, and the agent now waits for an approval.\nBash command\ncurl -sI https://example.com\n"
+        "Do you want to proceed?\n1. Yes\n2. No"
+    )
+    assert "skill" not in text and "read_output" not in text
+
+
+def test_the_owners_prompt_is_sent_without_a_sender(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("linux", "POST", "/agents/w1:p1/prompt", httpx.Response(200, json={
+        "agent": AGENT, "output": {"text": "OK", "truncated": False}, "timed_out": False,
+    }))
+    assert gateway.call("send_prompt", agent_id="linux/w1:p1", text="hi", sender="owner")[1].startswith("Agent is idle.")
+    assert prompt_bodies(gateway, "linux") == [{"text": "hi", "timeout_s": 20, "lines": 20}]
+
+
+def test_a_sender_on_an_unknown_host_lists_the_hosts(make) -> None:
+    gateway = make(["mac", "linux"])
+    is_error, text = gateway.call("send_prompt", agent_id="linux/w1:p1", text="hi", sender="pi/w2:p1")
+    assert is_error and text.endswith("No host named pi; hosts: mac, linux.")
+    assert prompt_bodies(gateway, "linux") == []
+
+
+def test_a_bare_sender_needs_its_host_when_there_are_several(make) -> None:
+    gateway = make(["mac", "linux"])
+    is_error, text = gateway.call("send_prompt", agent_id="linux/w1:p1", text="hi", sender="w2:p1")
+    assert is_error and 'like "mac/w2:p1"' in text
+    assert prompt_bodies(gateway, "linux") == []
+
+
+def test_with_one_host_a_sender_is_passed_on_as_shown(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="mac/w2:p1")
+    assert prompt_bodies(gateway, "mac")[0]["sender"] == "w2:p1"
+
+
+@pytest.mark.parametrize("sender", ["", "me", "Owner", "w2", "Mac/w2:p1", "mac/w2:p1/x"])
+def test_a_malformed_sender_is_refused(make, sender: str) -> None:
+    gateway = make(["mac"])
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender=sender)
+    assert is_error and text.endswith('sender must be "owner" or your own agent id, like "mac/w1:p1".')
+    assert prompt_bodies(gateway, "mac") == []
+
+
+def test_send_prompt_needs_a_sender(make) -> None:
+    is_error, text = make(["mac"]).call("send_prompt", agent_id="w1:p1", text="hi")
+    assert is_error and text.endswith("sender is missing.")
+
+
+def test_an_agents_prompt_to_a_bridge_that_cant_queue_says_so(make) -> None:
+    # A bridge from before senders ignores the field: it waits, as for the owner, and types
+    # the text without the sender's id.
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.Response(200, json={
+        "agent": {**AGENT, "status": "done"}, "output": {"text": "OK", "truncated": False}, "timed_out": False,
+    }))
+    text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")[1]
+    assert text.startswith("Agent is done.")
+    assert text.endswith(OLD_BRIDGE_NOTE.format(host="mac"))
+
+
+def test_a_busy_agent_on_a_bridge_that_cant_queue_says_so(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.Response(409, json={
+        "error": {"code": "agent_busy", "message": "The agent is still working on an earlier request."},
+    }))
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")
+    assert is_error and text.endswith(
+        "earlier request. mac's agent-bridge is too old to queue prompts from agents or say who "
+        "sent them. Update its agent-bridge."
+    )
+
+
+def test_the_owners_busy_agent_says_nothing_about_the_bridge(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.Response(409, json={
+        "error": {"code": "agent_busy", "message": "The agent is still working on an earlier request."},
+    }))
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="owner")
+    assert is_error and "update" not in text
+
+
+def test_an_agents_prompt_gets_the_longest_wait_whatever_it_asks(make) -> None:
+    # Not waited for, but the bridge may take a while: behind another sender's prompt, and
+    # until the agent starts on it.
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1", wait_seconds=5)
+    assert prompt_bodies(gateway, "mac")[0]["timeout_s"] == tools.MAX_WAIT_SECONDS
+
+
+OLD_BRIDGE_NOTE = (
+    "{host}'s agent-bridge is too old to queue prompts from agents or say who sent them: the "
+    "agent got the text without your id. Update its agent-bridge."
+)
+
+
+def test_send_prompt_tells_agents_how_to_name_themselves(make) -> None:
+    tools_listed = rpc(make(["mac"]).client, "tools/list", {}).json()["result"]["tools"]
+    sender = next(t for t in tools_listed if t["name"] == "send_prompt")["inputSchema"]["properties"]["sender"]
+    assert "owner" in sender["description"] and "HERDR_PANE_ID" in sender["description"]
+    # With one host, list_agents shows no host name to copy; a bare id is taken then.
+    assert "$HERDR_PANE_ID alone" in sender["description"]
+
+
+def test_with_one_host_a_bare_sender_is_taken(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    assert not gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")[0]
+    assert prompt_bodies(gateway, "mac")[0]["sender"] == "w2:p1"
 
 
 # --- start_agent ----------------------------------------------------------------------
@@ -863,3 +1048,185 @@ def test_an_info_without_api_version_or_json_is_a_host_failing(make) -> None:
         "odd didn't answer: The agent host answered /info without an API version.\n"
         "garbled didn't answer: The agent host answered with something other than JSON."
     )
+
+
+def test_a_blocked_agent_tells_the_owner_what_it_asks(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", blocked())
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="owner")
+    assert is_error
+    assert text.endswith(
+        "Not sent: the agent is waiting for an approval.\nBash command\ncurl -sI https://example.com\n"
+        "Do you want to proceed?\n1. Yes\n2. No"
+    )
+
+
+def test_a_blocked_agent_tells_a_sender_only_what_it_asks(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", blocked())
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")
+    assert is_error
+    assert "Not sent: the agent is waiting for an approval.\nBash command" in text
+    assert text.endswith("Do you want to proceed?\n1. Yes\n2. No")
+    assert "answer_agent" not in text and "read_output" not in text
+
+
+def test_a_blocked_agent_whose_screen_wasnt_read_says_so(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", blocked({"question": "line 1\nline 2", "options": []}))
+    text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="owner")[1]
+    assert text.endswith("Not sent: the agent is waiting for an approval.\nIts screen shows:\nline 1\nline 2")
+
+
+def test_an_old_bridges_refusal_to_a_sender_says_where_to_read_it(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", blocked(None))
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1")
+    assert is_error
+    assert text.endswith("Not sent: the agent is waiting for an approval; read it with read_output.")
+    assert "answer_agent" not in text
+
+
+def test_an_old_bridges_refusal_to_the_owner_is_unchanged(make) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", blocked(None))
+    is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="owner")
+    assert is_error and text.endswith(BLOCKED_MESSAGE)
+
+
+def broadcast_bodies(gateway: Gateway, name: str) -> dict[str, dict]:
+    """The prompts a host's fake got, by agent id."""
+    return {
+        r.url.path.split("/")[2]: json.loads(r.content)
+        for r in gateway.fakes[name].requests if r.url.path.endswith("/prompt")
+    }
+
+
+def test_emergency_broadcast_reaches_every_agent(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("linux", "GET", "/agents", agents("w1:p1", "w2:p1"))
+    for name, agent_id in [("mac", "w1:p1"), ("linux", "w1:p1"), ("linux", "w2:p1")]:
+        gateway.route(name, "POST", f"/agents/{agent_id}/prompt", handed_over("queued"))
+    is_error, text = gateway.call("emergency_broadcast", text="stop", sender="owner")
+    assert not is_error
+    assert text == "Sent to 3 agents."
+    bodies = [*broadcast_bodies(gateway, "mac").values(), *broadcast_bodies(gateway, "linux").values()]
+    assert len(bodies) == 3
+    for body in bodies:
+        assert body["text"] == "stop" and body["message_type"] == "emergency_broadcast"
+        assert "sender" not in body
+        # Each request may take WAIT_MARGIN_S beyond it, all within the call's time.
+        assert 1 <= body["timeout_s"] and body["timeout_s"] + WAIT_MARGIN_S <= tools.MAX_WAIT_SECONDS
+
+
+def test_emergency_broadcast_names_the_agents_that_missed_it(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("linux", "GET", "/agents", agents("w1:p1", "w2:p1"))
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.ReadTimeout("slow"))
+    gateway.route("linux", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    # An agent-bridge from before message types takes it as the owner's prompt: refused while working.
+    gateway.route("linux", "POST", "/agents/w2:p1/prompt", httpx.Response(409, json={
+        "error": {"code": "agent_busy", "message": "The agent is still working on an earlier request."},
+    }))
+    text = gateway.call("emergency_broadcast", text="stop", sender="owner")[1]
+    # A send that timed out may still have been typed: sending again could duplicate it.
+    assert text == (
+        "Sent to 1 agent.\nNot received by 1 agent: linux/w2:p1.\nNot confirmed by 1 agent: mac/w1:p1."
+    )
+
+
+def test_emergency_broadcast_skips_the_sender(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1", "w2:p1"))
+    gateway.route("linux", "GET", "/agents", agents())
+    gateway.route("mac", "POST", "/agents/w2:p1/prompt", handed_over("queued"))
+    text = gateway.call("emergency_broadcast", text="stop", sender="mac/w1:p1")[1]
+    assert text == "Sent to 1 agent."
+    bodies = broadcast_bodies(gateway, "mac")
+    assert list(bodies) == ["w2:p1"]
+    assert bodies["w2:p1"]["sender"] == "mac/w1:p1"
+
+
+def test_emergency_broadcast_by_project_and_host(make) -> None:
+    gateway = make(["mac", "linux"])
+    api = {**AGENT, "id": "w2:p1", "cwd": "/home/me/projects/api", "project": "api"}
+    gateway.route("linux", "GET", "/agents", httpx.Response(200, json=[AGENT, api]))
+    gateway.route("linux", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    text = gateway.call("emergency_broadcast", text="stop", sender="owner", project="webapp", host="linux")[1]
+    assert text == "Sent to 1 agent."
+    assert list(broadcast_bodies(gateway, "linux")) == ["w1:p1"]
+    assert "/agents" not in gateway.paths("mac")
+
+
+def test_emergency_broadcast_names_hosts_it_couldnt_reach(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("sent", "idle"))
+    gateway.fakes["linux"].down = True
+    text = gateway.call("emergency_broadcast", text="stop", sender="owner")[1]
+    assert text == "Sent to 1 agent.\nCouldn't reach linux."
+
+
+@pytest.mark.parametrize("api_version", [0, 3])
+def test_emergency_broadcast_names_a_host_out_of_range_and_doesnt_call_it(make, api_version: int) -> None:
+    gateway = make(["mac", "old"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    gateway.route("old", "GET", "/info", httpx.Response(200, json=info("old", api_version)))
+    text = gateway.call("emergency_broadcast", text="stop", sender="owner")[1]
+    assert text == "Sent to 1 agent.\nCouldn't reach old."
+    assert gateway.paths("old") == ["/info"]
+
+
+@pytest.mark.parametrize("sender", ["w1:p1", "mac/w1:p1"])
+def test_emergency_broadcast_with_one_host_skips_the_sender_either_way(make, sender: str) -> None:
+    # With one host, ids are shown without it; the sender may still give it.
+    gateway = make(["mac"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1", "w2:p1"))
+    gateway.route("mac", "POST", "/agents/w2:p1/prompt", handed_over("queued"))
+    text = gateway.call("emergency_broadcast", text="stop", sender=sender)[1]
+    assert text == "Sent to 1 agent."
+    bodies = broadcast_bodies(gateway, "mac")
+    assert list(bodies) == ["w2:p1"]
+    assert bodies["w2:p1"]["sender"] == "w1:p1"
+
+
+def test_emergency_broadcast_with_no_agents(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("linux", "GET", "/agents", agents())
+    text = gateway.call("emergency_broadcast", text="stop", sender="owner", project="nothing-here")[1]
+    assert text == "No agents in nothing-here."
+    assert broadcast_bodies(gateway, "mac") == {}
+
+
+@pytest.mark.parametrize("project, expected", [(None, "No other agents are running."), ("webapp", "No other agents in webapp.")])
+def test_emergency_broadcast_with_only_the_sender(make, project: str | None, expected: str) -> None:
+    # The sender itself runs: "No agents" would be false.
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("linux", "GET", "/agents", agents())
+    text = gateway.call("emergency_broadcast", text="stop", sender="mac/w1:p1", project=project)[1]
+    assert text == expected
+
+
+def test_emergency_broadcast_says_it_is_not_for_one_agent(make) -> None:
+    gateway = make(["mac"])
+    response = rpc(gateway.client, "tools/list", {})
+    (tool,) = [t for t in response.json()["result"]["tools"] if t["name"] == "emergency_broadcast"]
+    assert "Not for one-to-one messages" in tool["description"]
+
+
+def test_every_tool_offers_a_sender(make) -> None:
+    gateway = make(["mac"])
+    tools = rpc(gateway.client, "tools/list", {}).json()["result"]["tools"]
+    assert {t["name"] for t in tools if "sender" in t["inputSchema"]["properties"]} == {t["name"] for t in tools}
+
+
+@pytest.mark.parametrize("sender", ["owner", "mac/w1:p1", "Claude", "", 42, None])
+def test_a_sender_never_changes_or_fails_a_call(make, sender) -> None:
+    gateway = make(["mac"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    assert gateway.call("list_agents", sender=sender) == gateway.call("list_agents")

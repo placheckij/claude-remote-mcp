@@ -31,6 +31,7 @@ or with a NUL character) come back the same way as one sentence.
 - [Configuration](#configuration)
 - [Agent hosts](#agent-hosts)
   - [Enrollment](#enrollment)
+  - [Webhook](#webhook)
 - [Security](#security)
 - [OAuth sign-in](#oauth-sign-in)
   - [One process](#one-process)
@@ -65,9 +66,10 @@ or with a NUL character) come back the same way as one sentence.
 | Tool | Does |
 |---|---|
 | `list_agents` | one line per agent: id · name · status · folder (the project agent-bridge reports, e.g. `webapp`; the full path outside every project) · account (when agent-bridge knows it). Optional filters: `host`, `platform` (`macos`, `linux` or `windows`, as each host reports it; one that can't say is named), `project` (that folder and those below it, as listed or by full path) and `account`; filtering by account names any host that has no such account or whose agent-bridge doesn't report accounts, and counts agents not known to be on any account (an unnamed config, or one it couldn't read). An agent that ended its turn with a question shows `waiting for an answer` and, on the next line, the question. With several hosts, agents are grouped by host, and hosts with no agents, that didn't answer within 8 s, or that [need an update](#agent-hosts) are named; one host down never fails the call, unless it is the only one asked (`host`, or the only host set up) |
-| `agent_details` | the same line for one agent |
+| `agent_details` | the same line for one agent, then how full its context window is: `  context 34% (340k/1M)` (percent used, tokens in the window, window size; Claude Code's own numbers), or `  context unknown`, with `(its agent-bridge is too old to tell)` after it for a host before agent-bridge 0.4.0. Leaders parse this line: keep its shape |
 | `read_output` | last N meaningful terminal lines (default 20, at most 60; the same for `lines` on the waiting tools) |
-| `send_prompt` | prompt, wait up to `wait_seconds` (default and most 20, see below), return status + output; flags `blocked`, a question the agent ended its turn with, still-working, and a prompt typed but not yet started on (not to be sent again). A `blocked` agent refuses prompts until its question is answered. If agent-bridge doesn't answer in time, it says the prompt may have been sent instead of failing, so it isn't sent twice |
+| `send_prompt` | prompt, wait up to `wait_seconds` (default and most 20, see below), return status + output; flags `blocked`, a question the agent ended its turn with, still-working, and a prompt typed but not yet started on (not to be sent again). A `blocked` agent refuses prompts until its question is answered; the reply gives the question and its numbered options (from an agent-bridge that reads them). If agent-bridge doesn't answer in time, it says the prompt may have been sent instead of failing, so it isn't sent twice. Required `sender`: `owner` for the user in the Claude app (as above), or the calling agent's own id (`<host>/$HERDR_PANE_ID`): then the prompt is prefixed with that id and not waited for (`wait_seconds` doesn't apply), and queued if the agent is busy. The owner's prompt is refused while the agent works, so a voice prompt that may be off the task's context can't interrupt it; an agent's is queued so agents working as a team can talk without waiting for each other. An agent-bridge from before this treats it as the owner's and leaves the prefix out; the reply says so. Nothing checks the sender beyond its host being one that is set up |
+| `emergency_broadcast` | one prompt queued into every agent at once, or with `project` and/or `host` only those agents, minus the sending agent. Only for a prompt a whole group must get together, not for one-to-one messages (that is `send_prompt`). Required `sender` as for `send_prompt`; every recipient gets it prefixed `[broadcast from <sender>]` (`owner` for the user) and queued if busy, the owner's broadcast too. Nothing is waited for; the whole call gets 20 s. The reply is facts only: `Sent to N agents.`, then `Not received by M agents: <ids>.`, `Not confirmed by K agents: <ids>.` (agent-bridge didn't answer in time; the prompt may still arrive, so it isn't to be sent again) and `Couldn't reach <hosts>.` when some failed; `No other agents …` when the sender is the only match. An agent-bridge from before message types takes the owner's broadcast as the owner's prompt, without the prefix: a working agent refuses it and is named as not having received it. An agent's broadcast reaches it as that agent's message, prefixed `[from <sender>]` |
 | `wait_for_agent` | keep waiting for an agent still working (e.g. after `send_prompt` ran out of time); same result format |
 | `answer_agent` | key presses for a blocked agent's question, e.g. `["1"]`, `["Enter"]`; with `wait_seconds` also waits for the result. Marked destructive, so Claude asks first. If agent-bridge doesn't answer the key presses in time, or the wait after them fails, it says so and to check with `agent_details` instead of failing, so the next question isn't answered by mistake |
 | `start_agent` | new agent in a project: one folder name in agent-bridge's allowed roots, or an absolute path. The gateway passes it on as it is; agent-bridge resolves and checks it. Optional `host`; without it and with several hosts, the gateway asks each (`GET /projects/{name}`) and starts on the one that has the project, or answers which hosts do; a host whose agent-bridge can't look up project names (one without `/info`) isn't searched, and the reply says it couldn't ask it when one host or none has the project. An absolute path needs `host` when there are several. Optional `name`: any words, made into a slug (by default the folder's name). Optional `account` (e.g. `work`) picks the Claude login; by default agent-bridge uses the one set up for the folder, and the reply names it. `remote_control` (default true) starts it with Claude Code's Remote Control, named like the agent at start (a later rename doesn't reach it); the reply says when it ended up off (the organization's policy, or an agent-bridge too old for it) or on though not asked (`AGENT_BRIDGE_CLAUDE_ARGS`). The whole call gets 25 s, asking the hosts about themselves and for the project included; the start gets what's left (at least 1 s), and if agent-bridge doesn't answer by then, it says the agent may still be starting instead of failing |
@@ -77,6 +79,8 @@ or with a NUL character) come back the same way as one sentence.
 The gateway also serves the `agent-teams` skill over MCP (the Skills extension): how agents
 start helpers on agent hosts, hand them tasks, pass approvals up to the user and stop them.
 Claude Code 2.1.331+ lists it as `<connector>:agent-teams`.
+
+The other eight tools also take an optional `sender`, in the same form as the required one on `send_prompt` and `emergency_broadcast` (`owner` or the calling agent's own id). Any value is accepted and never checked: it only records who asked.
 
 The server's instructions tell Claude the user is probably driving: short, speakable
 answers, no code read aloud, and no approvals without asking. They also name the agent
@@ -104,7 +108,7 @@ unset. An invalid setting stops startup with one line per problem, naming the va
 | Variable | |
 |---|---|
 | `MCP_GATEWAY_OAUTH_PASSPHRASE` | required, 16+ chars; typed on the [sign-in page](#oauth-sign-in) when the connector is added |
-| `MCP_GATEWAY_STATE_DIR` | required; where the gateway keeps its state, all mode 600: signed-in clients and token hashes (`oauth.json`), agent hosts (`bridges.json`) and the enrollment window (`enrollment.json`), e.g. `/var/lib/mcp-gateway`. The running gateway locks it (`oauth.lock`); see [One process](#one-process) |
+| `MCP_GATEWAY_STATE_DIR` | required; where the gateway keeps its state, all mode 600: signed-in clients and token hashes (`oauth.json`), agent hosts (`bridges.json`), the enrollment window (`enrollment.json`) and the webhook's key hash and registration (`webhook.json`), e.g. `/var/lib/mcp-gateway`. The running gateway locks it (`oauth.lock`); see [One process](#one-process) |
 | `MCP_GATEWAY_TOKEN` | optional, 32+ chars (the setup script takes only letters, digits, `. _ ~ + / -` and trailing `=`); the static token from before OAuth, still accepted as `Authorization: Bearer …` while set. Leave it unset unless a connector added with request headers still uses it |
 | `MCP_GATEWAY_PUBLIC_HOST` | required; the tunnel hostname in lowercase, e.g. `mcp.example.com`, as the `Host` check is exact (the setup script lowercases it). `/mcp` refuses any other `Host` but `127.0.0.1:*` and `localhost:*`. The OAuth issuer is `https://<host>` and the connector URL `https://<host>/mcp` |
 | `MCP_GATEWAY_BRIDGE_URL`, `MCP_GATEWAY_BRIDGE_TOKEN` | legacy, both or neither; see [Agent hosts](#agent-hosts) |
@@ -184,6 +188,88 @@ as a warning.
   gateway call nothing else. A VPN address such as Tailscale's 100.64/10 can't enroll; add
   such a host with `bridges add`, which takes any `http(s)://` URL.
 
+### Webhook
+
+```sh
+sudo mcp-gateway webhook key
+```
+
+prints the gateway key once and keeps only its hash in `webhook.json` (mode 600); a new
+one replaces the old. A service on the LAN registers with it:
+
+```sh
+curl -X POST http://192.168.1.10:8766/webhook \
+  -H "Authorization: Bearer <gateway key>" -H "Content-Type: application/json" \
+  -d '{"url": "http://192.168.1.20:9000/events", "secret": "<32+ printable characters>",
+       "tools": {"send_prompt": "both", "list_agents": "request"}}'
+```
+
+- **`url`** is a plain `http://` URL whose host is an IP address in a private range
+  (10/8, 172.16/12, 192.168/16, fc00::/7; not loopback, link-local or a metadata
+  address) with any path, and no credentials, query or fragment: `422 bad_url`
+  otherwise.
+- **`secret`** is at least 32 printable characters.
+- **`tools`** maps tool names to `"request"`, `"response"` or `"both"`; at least one, and
+  each must be a tool of the gateway (`422 unknown_tool` names the one that isn't).
+- **The test event.** Before saving, the gateway posts a signed `test` event to the URL
+  and waits up to 2 seconds for a 2xx. Otherwise it answers `502 test_failed` with the
+  reason, and the previous registration stays.
+- **One registration.** A successful `POST` answers `200` with the registration, its
+  secret shown as `"********"`, and replaces the previous one. There is no way to update
+  or remove it other than registering again.
+- **`GET /webhook`** with the same key answers `200` with that registration, or `404
+  not_registered`.
+- **Keys.** A missing or wrong key is `401`; five wrong ones from an address lock it out
+  for 15 minutes (`429`). Callers and paths are limited as for enrollment: `404` for
+  anything the tunnel forwarded or from outside the LAN, before the key is checked.
+
+**Events.** For each call of a registered tool the gateway posts a `request` event when
+the call starts, with its arguments as received, and a `response` event when it ends, with
+the reply the caller got or its error (also for arguments the tool refused). `"request"`
+or `"response"` in `tools` sends only that one; a call that is cancelled sends no
+`response`. Each event goes to the registration current when it is sent.
+
+```json
+{"type": "request", "call_id": "6f1c…", "seq": 41, "gateway_run": "b2e0…", "at": "2026-12-03T08:15:02.123Z",
+ "tool": "send_prompt", "arguments": {"agent_id": "mac/w1:p1", "text": "run the webapp tests", "sender": "owner"}}
+{"type": "response", "call_id": "6f1c…", "seq": 42, "gateway_run": "b2e0…", "at": "2026-12-03T08:15:09.480Z",
+ "tool": "send_prompt", "ok": true, "reply": "…"}
+```
+
+- **`call_id`** (uuid4) is the same in a call's two events. A failed call's `response`
+  has `"ok": false` and `error` instead of `reply`. The `test` event has only `type`,
+  `seq`, `gateway_run` and `at` (UTC, milliseconds).
+- **`seq`** counts every event from 0 to 2³²−1 and then starts again at 0; it also starts
+  at 0 when the gateway starts, with a new `gateway_run` (uuid4). Within one
+  `gateway_run` a gap in `seq` is an event that was lost or sent elsewhere: `test` events
+  from registrations, and events sent to a previous registration, use `seq` too. Events are posted at the same
+  time, so they can arrive out of order: sort by `seq`.
+- **Signature.** Each POST has `X-Gateway-Event: <type>` and
+  `X-Gateway-Signature: t=<unix seconds>,v1=<hex>`, where `<hex>` is the HMAC-SHA256,
+  under the registration's secret, of `<t>.` followed by the raw request body. Check it on
+  the body's bytes as received, before parsing them, and refuse an old `t`:
+
+  ```python
+  import hashlib, hmac, time
+
+  def verify(secret: str, header: str, body: bytes, max_age_s: int = 300) -> bool:
+      try:
+          fields = dict(part.split("=", 1) for part in header.split(","))
+          expected = hmac.new(secret.encode(), fields["t"].encode() + b"." + body, hashlib.sha256).hexdigest()
+          return hmac.compare_digest(expected, fields.get("v1", "")) and abs(time.time() - int(fields["t"])) <= max_age_s
+      except (ValueError, KeyError):
+          return False
+  ```
+- **At most once.** No tool call waits for its events, and none is changed by them.
+  Each is posted once, with a 2-second timeout, and never retried; the answer's status
+  isn't looked at. Past 32 POSTs in flight an event is dropped. Failed and dropped events
+  are logged as a warning at most once a minute. On shutdown the POSTs in flight get up to
+  2 seconds, then are cancelled. So events can be missing: a consumer that must not miss a
+  call checks the gaps in `seq`.
+- **Unfiltered.** Arguments and replies are sent as they are, prompts included, with no
+  size limit. `sender` is in the arguments when the caller gave one; on the tools other
+  than `send_prompt` and `emergency_broadcast` it is recorded as given, never checked.
+
 ## Security
 
 What stands between the internet and an agent:
@@ -221,8 +307,9 @@ What stands between the internet and an agent:
 6. **Optional: Cloudflare Access** with a service token in front of the hostname (see
    below).
 
-mcp-gateway listens on every interface, so agent hosts can [enroll](#enrollment), but
-only the enrollment routes answer callers other than this host: `/mcp`, the sign-in and
+mcp-gateway listens on every interface, so agent hosts can [enroll](#enrollment) and a
+service can register a [webhook](#webhook), but only those routes (`/enroll`, `/bridges/*`,
+`/webhook`) answer callers other than this host: `/mcp`, the sign-in and
 everything else answer `404` to all but loopback, where cloudflared (or a reverse proxy
 installed by hand) calls from.
 

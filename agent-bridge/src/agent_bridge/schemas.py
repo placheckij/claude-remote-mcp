@@ -3,6 +3,7 @@
 Responses are trimmed to what a voice-driven caller needs; raw terminal output is capped.
 """
 
+from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, model_validator
@@ -22,6 +23,12 @@ def _no_nul(value: str) -> str:
 ArgvText = Annotated[str, AfterValidator(_no_nul)]
 
 
+class ContextUse(BaseModel):
+    percent: int
+    tokens: int
+    window: int
+
+
 class AgentSummary(BaseModel):
     id: str
     name: str | None
@@ -39,6 +46,9 @@ class AgentSummary(BaseModel):
     # was started with, or for a listed agent the one with its CLAUDE_CONFIG_DIR. None for
     # an unnamed config, or one that can't be read.
     account: str | None = None
+    # How full its context window is, as its Claude Code last told its status line
+    # (context.py); only on GET /agents/{id}, and None when that isn't known.
+    context: ContextUse | None = None
 
 
 class StartedAgent(AgentSummary):
@@ -52,11 +62,23 @@ class Output(BaseModel):
     truncated: bool
 
 
+class MessageType(StrEnum):
+    MESSAGE = "message"
+    # One prompt to a group of agents: queued if the agent is busy, whoever sends it.
+    EMERGENCY_BROADCAST = "emergency_broadcast"
+
+
 class PromptRequest(BaseModel):
     # The length check comes first, so its error names characters, not "items".
     text: Annotated[str, Field(min_length=1, max_length=MAX_PROMPT_CHARS), AfterValidator(_no_nul)]
     timeout_s: int | None = Field(default=None, ge=1, le=3600)
     lines: int = Field(default=40, ge=1, le=500)
+    # The id of the agent sending this, as the gateway shows it (e.g. "mac/w2:p1"); None for
+    # the owner, and from gateways before it. An agent's prompt is handed over without
+    # waiting, and queued if the agent is busy. Becomes required in the next release.
+    sender: str | None = Field(default=None, pattern=r"^(?:[a-z][a-z0-9-]{0,31}/)?w[0-9A-Za-z]+:p[0-9A-Za-z]+$")
+    # An emergency broadcast is handed over as an agent's prompt is, the owner's too.
+    message_type: MessageType = MessageType.MESSAGE
 
 
 class WaitRequest(BaseModel):
@@ -67,6 +89,20 @@ class WaitRequest(BaseModel):
     expect_change: bool = False
 
 
+class ApprovalOption(BaseModel):
+    # The digit that picks it, as answer_agent sends it.
+    key: str
+    label: str
+
+
+class Approval(BaseModel):
+    """What a blocked agent shows: the tool and command and the question, one per line, and
+    the options to pick from. No options: `question` is the screen's last lines instead."""
+
+    question: str
+    options: list[ApprovalOption]
+
+
 class PromptResult(BaseModel):
     agent: AgentSummary
     output: Output
@@ -75,6 +111,13 @@ class PromptResult(BaseModel):
     # True when herdr typed the prompt but saw no reaction within its 5 s window
     # (agent_prompt_stalled): it may still run, so it must not be sent again.
     unconfirmed: bool = False
+    # "waited": an owner's prompt, waited for as above. For an agent's prompt, handed over
+    # without waiting: "queued" when the agent was busy (Claude Code takes it in at its next
+    # step), "sent" when it was idle. Then `agent` is as it was before sending, and `output`
+    # is empty.
+    delivery: Literal["waited", "queued", "sent"] = "waited"
+    # An agent's prompt that led straight to an approval: what the agent now asks.
+    approval: Approval | None = None
 
 
 class KeysRequest(BaseModel):

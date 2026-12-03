@@ -1,4 +1,4 @@
-"""`agent-bridge serve | enroll | rename | unenroll | save-agents | check | setup | uninstall | start-herdr`:
+"""`agent-bridge serve | enroll | rename | unenroll | save-agents | check | setup | upgrade | uninstall | start-herdr`:
 what the platform setups run.
 
 Exit codes are part of the deploy contract the setups are built against: `enroll` and
@@ -42,9 +42,25 @@ from agent_bridge.gateway import (
 from agent_bridge.herdr import Herdr, HerdrError, spawn_server
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION
 from agent_bridge.install.herdr_config import default_claude_config, has_claude_hook
-from agent_bridge.saved_agents import agents_file, load as load_agents, locked, merge
-from agent_bridge.saved_agents import save as save_agents, snapshot
-from agent_bridge.state import Gateway, State, StateError, env_file, load, load_or_create, rename, save, state_file
+from agent_bridge.saved_agents import (
+    agents_file,
+    load as load_agents,
+    locked,
+    merge,
+    save as save_agents,
+    snapshot,
+)
+from agent_bridge.state import (
+    Gateway,
+    State,
+    StateError,
+    env_file,
+    load,
+    load_or_create,
+    rename,
+    save,
+    state_file,
+)
 
 OK, FAILED, INVALID, NAME_TAKEN, UNREACHABLE, SAVE_FAILED, OUTDATED = 0, 1, 2, 3, 4, 5, 6
 # A --log-file larger than this is set aside as <name>.1.
@@ -75,6 +91,8 @@ def main(argv: list[str] | None = None, *, run: Callable[..., None] = uvicorn.ru
             return _unenroll()
         if args.command == "setup":
             return _setup(args)
+        if args.command == "upgrade":
+            return _upgrade()
         if args.command == "uninstall":
             return _uninstall()
         if args.command == "save-agents":
@@ -127,6 +145,10 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument("--agent-restore", dest="restore_agents", action=argparse.BooleanOptionalAction, default=None,
                        help="bring the Claude agents back after a restart, instead of herdr, which setup turns off "
                             "(default: as installed, else yes)")
+    commands.add_parser(
+        "upgrade", help="upgrade the installed package to the latest release and run its setup again; on Windows, "
+                        "run it as uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade",
+    )
     commands.add_parser("uninstall", help="leave the gateway, then remove the service, its settings, state and log")
     commands.add_parser("save-agents", help="save the Claude agents running in herdr now, to restore after a restart")
     start_herdr = commands.add_parser(
@@ -423,6 +445,12 @@ def _setup(args: argparse.Namespace) -> int:
         return FAILED
     options = platform.Options.from_args(args)
     return platform.setup(options, platform.system(), lambda: read_line(sys.stdin.buffer))
+
+
+def _upgrade() -> int:
+    from agent_bridge.install import upgrade
+
+    return upgrade.run(upgrade.system())
 
 
 def read_line(stream: BinaryIO) -> str | None:

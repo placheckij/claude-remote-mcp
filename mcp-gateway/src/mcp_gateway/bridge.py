@@ -28,9 +28,15 @@ class BridgeError(Exception):
     """A refusal or failure reported by agent-bridge, with its human-readable message and,
     if it answered, the HTTP status."""
 
-    def __init__(self, message: str, status: int | None = None):
+    def __init__(
+        self, message: str, status: int | None = None, code: str | None = None, approval: dict | None = None
+    ):
         super().__init__(message)
         self.status = status
+        # agent-bridge's error code (e.g. "agent_busy"), when it gave one.
+        self.code = code
+        # agent_blocked: what the agent asks ({question, options}), from an agent-bridge that reads it.
+        self.approval = approval
 
 
 class BridgeTimeout(BridgeError):
@@ -72,7 +78,7 @@ class AgentBridge:
                 return response.json() if response.content else None
             except ValueError:
                 raise BridgeError("The agent host answered with something other than JSON.") from None
-        raise BridgeError(_message(response), response.status_code)
+        raise BridgeError(_message(response), response.status_code, _code(response), _approval(response))
 
     async def info(self) -> dict | None:
         """What the agent host says about itself; None from an agent-bridge before /info."""
@@ -108,12 +114,25 @@ class AgentBridge:
     async def read_output(self, agent_id: str, lines: int) -> dict:
         return await self._request("GET", f"/agents/{agent_id}/output", params={"lines": lines})
 
-    async def prompt(self, agent_id: str, text: str, timeout_s: int, lines: int) -> dict:
+    async def prompt(
+        self,
+        agent_id: str,
+        text: str,
+        timeout_s: int,
+        lines: int,
+        sender: str | None = None,
+        message_type: str | None = None,
+    ) -> dict:
+        """`sender`: the sending agent's id, as the user sees it; None for the owner.
+        `message_type`: "emergency_broadcast" to have it queued whoever sends it; an
+        agent-bridge from before message types ignores it."""
+        body = {"text": text, "timeout_s": timeout_s, "lines": lines}
+        if sender is not None:
+            body["sender"] = sender
+        if message_type is not None:
+            body["message_type"] = message_type
         return await self._request(
-            "POST",
-            f"/agents/{agent_id}/prompt",
-            json={"text": text, "timeout_s": timeout_s, "lines": lines},
-            timeout=timeout_s + WAIT_MARGIN_S,
+            "POST", f"/agents/{agent_id}/prompt", json=body, timeout=timeout_s + WAIT_MARGIN_S
         )
 
     async def wait(self, agent_id: str, timeout_s: int, lines: int, expect_change: bool = False) -> dict:
@@ -155,6 +174,23 @@ class AgentBridge:
 
     async def aclose(self) -> None:
         await self.client.aclose()
+
+
+def _code(response: httpx.Response) -> str | None:
+    try:
+        error = response.json().get("error")
+    except (ValueError, AttributeError):
+        return None
+    return error.get("code") if isinstance(error, dict) and isinstance(error.get("code"), str) else None
+
+
+def _approval(response: httpx.Response) -> dict | None:
+    try:
+        error = response.json().get("error")
+    except (ValueError, AttributeError):
+        return None
+    approval = error.get("approval") if isinstance(error, dict) else None
+    return approval if isinstance(approval, dict) else None
 
 
 def _message(response: httpx.Response) -> str:

@@ -25,6 +25,7 @@ whose folder is under the allowed roots.
 - [Starting agents](#starting-agents)
   - [Claude accounts](#claude-accounts)
   - [Folder trust](#folder-trust)
+  - [Context use](#context-use)
 - [Configuration](#configuration)
 - [Run](#run)
   - [Commands](#commands)
@@ -202,9 +203,9 @@ All routes require `Authorization: Bearer $AGENT_BRIDGE_TOKEN`.
 | `GET /info` | `--version` | the host: `api_version` (2; a bridge without `/info` is 1), `bridge_id` (from the state file), `name` (`AGENT_BRIDGE_NAME`, or the hostname as a slug), `platform` (`darwin`, `linux` or `windows`), `bridge_version`, `herdr_version` (`null` if herdr can't be run), `roots`, `projects_root` (the first root), the `accounts`' names and `max_agents` |
 | `GET /projects/{name}` | | `{"cwd": …}` of the folder `name` under the first allowed root that has one; `404 project_not_found` otherwise, also for anything but one folder name (`..`, `.`, `~`, `/`, `\`, `:`) |
 | `GET /agents` | `agent list` | every herdr agent, in any folder. `project` is the agent's folder under the closest allowed root, joined with `/` on every platform (`webapp/api` for `<root>/webapp/api`), `null` at a root or outside them. An `idle` or `done` agent whose last message ends with a question has it in `question` (read from its screen with `agent read`, so it is a guess; herdr itself can't tell that agent from one that simply finished). `account` is the account its Claude Code runs on (see [Claude accounts](#claude-accounts)) |
-| `GET /agents/{id}` | `agent get` | the same, including `question` and `account` |
+| `GET /agents/{id}` | `agent get` | the same, including `question`, `account` and `context` (`{percent, tokens, window}` as Claude Code last gave its status line, or null; see [Context use](#context-use)) |
 | `GET /agents/{id}/output?lines=40&source=recent` | `agent read` | last N (1-500) meaningful lines: padding, input box (also when it shows the session's name) and status bar dropped; the visible screen only while the agent is working or blocked (herdr can't scroll its history then). `source=visible` reads only the screen; `recent-unwrapped` reads herdr's history of that name |
-| `POST /agents/{id}/prompt` `{text, timeout_s?, lines?}` | `agent prompt --wait` | waits until idle/done/blocked (the agent includes `question`); on timeout returns `timed_out: true` with current status, and `unconfirmed: true` if the text was typed but the agent didn't react within 5 s (don't resend). Refused with `409 agent_blocked` while the agent is `blocked` (the Enter would answer its question), and with `409 agent_busy` while it is `working` or another prompt to it is running |
+| `POST /agents/{id}/prompt` `{text, timeout_s?, lines?, sender?, message_type?}` | `agent prompt --wait` | `sender` is optional, a missing one meaning the owner, and becomes required in the next agent-bridge release. Waits until idle/done/blocked (the agent includes `question`); on timeout returns `timed_out: true` with current status, and `unconfirmed: true` if the text was typed but the agent didn't react within 5 s (don't resend). Refused with `409 agent_blocked` while the agent is `blocked` (the Enter would answer its question; also when herdr refuses), its `error.approval` `{question, options: [{key, label}]}` read from the screen when it could be (no options: `question` is the screen's last lines), and with `409 agent_busy` while it is `working` or another prompt to it is running. With `sender` (the sending agent's id): `agent prompt` without waiting, the text prefixed `[from <sender>] `; returns without waiting for the turn, with `delivery: "queued"` if the agent was busy (Claude Code takes it in at its next step) or `"sent"`, the agent as it was before (`blocked` if it went straight to an approval, with `approval` as above), `unconfirmed: true` if it wasn't seen to start (don't resend), and no output. It returns once herdr sees the agent working after the text was typed (at once if it already was, else at most 5 s), and an owner's prompt is refused until then; agents' prompts to one agent are typed one at a time, so one may also wait behind another's; an error after the text was typed is logged, not returned, so it isn't sent twice; one sent while an owner's prompt is being typed waits for that to start first. Still refused while `blocked`. `message_type` is `message` (the default) or `emergency_broadcast`: a broadcast is handed over as an agent's prompt is, for the owner too, prefixed `[broadcast from <sender>] ` (`owner` without a sender) |
 | `POST /agents/{id}/wait` `{timeout_s?, lines?, expect_change?}` | `agent wait` | same result as `/prompt`, without sending anything; `expect_change` (after `/keys`) first gives the agent 5 s to leave its old `blocked` state |
 | `POST /agents/{id}/keys` `{keys}` | `agent send-keys` | answer a `blocked` agent's question; `204` |
 | `POST /agents` `{project, name?, account?, remote_control?}` | `workspace create` + `agent start --kind claude` | start an agent in a project: a folder name, looked up as `GET /projects/{name}` does, or an absolute path; `201` with the agent. `{cwd}` (an absolute path) is also taken instead of `project`, from gateways older than `project`. On the folder's Claude account or the one named (see below); the reply adds the `account` used. `remote_control` (default off) starts it with Remote Control (see below). `name` (by default the folder's) may be any words: it becomes a name herdr accepts (lower-case ASCII, starting with a letter, at most 32 characters, e.g. `Webapp fix!` → `webapp-fix`), with `-2`, `-3`, … if a live agent already has it |
@@ -348,6 +349,21 @@ Hard limits:
   ignore case), a symlink, or a `.claude.json` linked to `~/.claude.json` is caught too.
 
 The file is written atomically and left alone if the folder itself is already trusted.
+
+### Context use
+
+`GET /agents/{id}` says how full the agent's context window is, with the numbers Claude
+Code itself works from (what `/context` shows). Claude Code gives them only to its status
+line, so setup routes the status line of each non-default config the agents use
+(`AGENT_BRIDGE_CLAUDE_CONFIG_DIR`, each account's) through `agent-bridge-statusline`.
+On each render it saves them to `<config dir>/agent-bridge/context/<session id>.json`, then
+runs the status line that was there with the same input, so it looks the same. Uninstall
+puts the old command back. The default config is never changed; route its status line by
+hand ([By hand](#by-hand), step 5) to get context use for agents on it.
+
+`context` is null until the agent's status line has rendered once since setup, while
+Claude Code can't measure the window (early in a session, right after `/compact`), and
+when herdr doesn't know the agent's conversation.
 
 ## Configuration
 
@@ -504,9 +520,13 @@ The last lines name the host as the gateway knows it. Nothing needs copying to t
 gateway host. The plist runs agent-bridge at a path upgrades keep:
 `/opt/homebrew/opt/agent-bridge/bin/agent-bridge` for Homebrew (`/usr/local/opt/...` on
 Intel; `brew upgrade agent-bridge`), `~/.local/bin/agent-bridge` for uv (`uv tool upgrade
-claude-remote-mcp-agent-bridge`). Re-run `agent-bridge setup` after upgrading, which
-restarts the service. Re-running asks nothing on an installed Mac, and keeps the token and
-the enrollment. If setup stops partway, run it again: it picks up from there.
+claude-remote-mcp-agent-bridge`). `agent-bridge upgrade` upgrades whichever install there
+is (Homebrew's with `brew upgrade agent-bridge`, uv's with `uv tool upgrade`) and runs setup
+again, which restarts the service (or run it as `uvx --from
+claude-remote-mcp-agent-bridge@latest agent-bridge upgrade`, which also works from a
+version without `upgrade`). By hand, re-run `agent-bridge setup` after upgrading.
+Re-running asks nothing on an installed Mac, and keeps the token and the enrollment. If
+setup stops partway, run it again: it picks up from there.
 
 To skip the questions or change an installed value, pass it: `--roots`, `--name`,
 `--host`, `--port`, `--herdr-bin`, `--claude-config-dir` and `--trust-root` (`''` for no
@@ -531,7 +551,8 @@ installed agent-bridge. From a checkout, install it with
 `uv tool install --editable ./agent-bridge` and run that one's `agent-bridge setup`.
 
 An agent-bridge installed from a checkout or a wheel stays that version under a plain
-`uv tool install claude-remote-mcp-agent-bridge`. To move it to the published package, run
+`uv tool install claude-remote-mcp-agent-bridge`. `agent-bridge upgrade` moves it to the
+published package (the checkout is left as it is), or by hand:
 `uv tool install --reinstall claude-remote-mcp-agent-bridge`, then `agent-bridge setup`.
 
 #### Homebrew or uv on macOS
@@ -602,7 +623,10 @@ What setup does, step by step:
    `CLAUDE_CONFIG_DIR=<config dir> herdr integration install claude` for each
    non-default config the agents use. Or set `AGENT_BRIDGE_RESTORE_AGENTS=false`;
    without either, herdr resumes agents too, and one it brings back late can run twice.
-5. Run `agent-bridge check`, then [enroll](#enroll-with-the-gateway) it.
+5. For [context use](#context-use), set each non-default config's `statusLine.command`
+   in `settings.json` to the full path of `agent-bridge-statusline`, followed by
+   `--then <base64 of the old command>` if there was one.
+6. Run `agent-bridge check`, then [enroll](#enroll-with-the-gateway) it.
 
 This leaves starting herdr's server at login to you (setup's second launch agent does
 it). If the macOS firewall is on, allow incoming connections for Python when asked.
@@ -697,9 +721,11 @@ its own resume back (which brings agents back without their account or arguments
 re-runs keep what is installed.
 
 The unit runs `~/.local/bin/agent-bridge`, which `uv tool upgrade
-claude-remote-mcp-agent-bridge` keeps; re-run `agent-bridge setup` after upgrading, which
-restarts agent-bridge but not herdr's server. Re-running asks nothing on an installed
-host, and keeps the token and the enrollment. If setup stops partway, run it again.
+claude-remote-mcp-agent-bridge` keeps; `agent-bridge upgrade` upgrades it and runs setup
+again (or `uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade`, which
+also works from a version without `upgrade`), which restarts agent-bridge but not herdr's
+server (by hand: `uv tool upgrade`, then `agent-bridge setup`). Re-running asks nothing on an installed host, and keeps the
+token and the enrollment. If setup stops partway, run it again.
 
 A host set up from a checkout with `agent-bridge/deploy/linux/setup.sh` (earlier
 versions) is taken over with no questions: setup keeps its env file, token and
@@ -712,7 +738,8 @@ installed agent-bridge. From a checkout, install it with
 `uv tool install --editable ./agent-bridge` and run that one's `agent-bridge setup`.
 
 An agent-bridge installed from a checkout or a wheel stays that version under a plain
-`uv tool install claude-remote-mcp-agent-bridge`. To move it to the published package, run
+`uv tool install claude-remote-mcp-agent-bridge`. `agent-bridge upgrade` moves it to the
+published package (the checkout is left as it is), or by hand:
 `uv tool install --reinstall claude-remote-mcp-agent-bridge`, then `agent-bridge setup`.
 
 #### Restart, stop, uninstall
@@ -810,9 +837,23 @@ setup asks nothing on an installed host, and keeps the token and the enrollment.
 stops partway, run it again; a setup that stops after stopping agent-bridge puts the task
 back as it was.
 
-Windows can't replace files a running program has open, so stop agent-bridge before
-upgrading: `uv tool upgrade` fails while it runs, and leaves the package half removed.
-Setup starts it again:
+To upgrade, run agent-bridge's upgrade from uvx's copy of the latest release. Windows can't
+replace the files of a running program, so the installed agent-bridge can't upgrade itself:
+
+```powershell
+uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade
+```
+
+It stops the task, upgrades the package (`uv tool upgrade`, else a reinstall) and runs the
+new `agent-bridge setup`, which starts it again; the agents keep running in herdr, but the
+gateway can't reach them until then. It refuses, with agent-bridge started again, while
+another program still runs from the install (an `agent-bridge check` in another terminal).
+If the upgrade fails and the old version is still there, it sets that one up again. Keep
+`@latest`: without it uvx runs the installed copy, which can't replace itself. To let an
+agent upgrade the host, allow it exactly that command.
+
+By hand, stop agent-bridge first, or `uv tool upgrade` fails while it runs and leaves the
+package half removed:
 
 ```powershell
 schtasks /Change /TN agent-bridge /DISABLE; schtasks /End /TN agent-bridge
@@ -820,7 +861,8 @@ uv tool upgrade claude-remote-mcp-agent-bridge
 agent-bridge setup
 ```
 
-If an upgrade failed that way, `agent-bridge` is gone too: run
+From Git Bash (as Claude Code's `!` runs commands), prefix the schtasks commands with
+`MSYS_NO_PATHCONV=1`. If an upgrade failed that way, `agent-bridge` is gone too: run
 `uv tool install --reinstall claude-remote-mcp-agent-bridge` (with agent-bridge stopped,
 as above), then `agent-bridge setup`.
 
@@ -834,9 +876,9 @@ installed agent-bridge. From a checkout, install it with
 `uv tool install --editable ./agent-bridge` and run that one's `agent-bridge setup`.
 
 An agent-bridge installed from a checkout or a wheel stays that version under a plain
-`uv tool install claude-remote-mcp-agent-bridge`. To move it to the published package, stop
-agent-bridge (as above), run `uv tool install --reinstall claude-remote-mcp-agent-bridge`,
-then `agent-bridge setup`.
+`uv tool install claude-remote-mcp-agent-bridge`. `agent-bridge upgrade` (run with uvx, as
+above) moves it to the published package: it says what it replaces and, when the release
+is older than what ran, how to go back. The checkout itself is left as it is.
 
 #### Restart, stop, uninstall
 
