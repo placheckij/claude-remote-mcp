@@ -262,7 +262,7 @@ def _add(
     url = url.rstrip("/")
     try:
         parts = urlsplit(url)
-        parts.port  # parsed only when read; raises on e.g. ":87a5"
+        _ = parts.port  # parsed only when read; raises on e.g. ":87a5"
     except ValueError:
         parts = None
     if not parts or parts.scheme not in ("http", "https") or not parts.hostname or parts.path or parts.query:

@@ -4,6 +4,7 @@ the message shows."""
 
 import re
 import unicodedata
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -43,7 +44,7 @@ def headings(markdown: str) -> list[tuple[int, str, str]]:
     # GitHub's slugger: a taken slug gets the next free -1, -2, …, counted per original.
     taken: dict[str, int] = {}
     tokens = MARKDOWN.parse(markdown)
-    for opening, inline in zip(tokens, tokens[1:]):
+    for opening, inline in pairwise(tokens):
         if opening.type != "heading_open":
             continue
         label, text = _label_and_text(inline)

@@ -9,17 +9,16 @@ from types import SimpleNamespace
 import psutil
 import pytest
 from fastapi.testclient import TestClient
-from fakes import FakeRunner, err, ok
 
-from agent_bridge.agents import AgentService
-from agent_bridge.config import Settings
-from agent_bridge.herdr import Herdr
 from agent_bridge import restore as restore_module
+from agent_bridge.agents import AgentService
 from agent_bridge.app import create_app
-from agent_bridge.herdr import HerdrError
+from agent_bridge.config import Settings
+from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.restore import restore, watch
 from agent_bridge.saved_agents import SavedAgent, SavedAgents, agents_file, load, save
 from agent_bridge.state import StateError
+from fakes import FakeRunner, err, ok
 
 TOKEN = "t" * 32
 UUID = "11111111-2222-3333-4444-555555555555"
