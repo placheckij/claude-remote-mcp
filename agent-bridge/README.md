@@ -852,6 +852,19 @@ If the upgrade fails and the old version is still there, it sets that one up aga
 `@latest`: without it uvx runs the installed copy, which can't replace itself. To let an
 agent upgrade the host, allow it exactly that command.
 
+**Open Claude Code sessions block the upgrade (0.4.0 to 1.1.0).** Each status line update
+runs `agent-bridge-statusline.exe` from the install, so with sessions open the upgrade
+almost always refuses, naming those processes. To upgrade anyway:
+
+1. In each `settings.json` whose `statusLine.command` is
+   `…\.local\bin\agent-bridge-statusline.exe --then <value>`, note that command, then
+   replace it with the one it wraps: `<value>` decoded from URL-safe base64.
+2. Wait until `Get-Process agent-bridge-statusline -ErrorAction SilentlyContinue` shows
+   nothing; Claude Code picks up the change within seconds.
+3. Run the upgrade above.
+4. Put each noted `statusLine.command` back where setup hasn't already: setup restores
+   the relay only in the agents' configs it manages, not in `~\.claude`.
+
 By hand, stop agent-bridge first, or `uv tool upgrade` fails while it runs and leaves the
 package half removed:
 
