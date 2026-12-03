@@ -57,7 +57,10 @@ MAX_FAILURES = 10
 MAX_BODY_BYTES = 16 * 1024
 # Cloudflare adds both to every request the tunnel forwards.
 TUNNEL_HEADERS = (b"cf-connecting-ip", b"cf-ray")
-_PRIVATE = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
+_PRIVATE = tuple(
+    ipaddress.ip_network(n)
+    for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
 
 
 class Refused(Exception):
@@ -110,22 +113,32 @@ class Enrollment:
             window, _ = self._read()
             if window.secret_sha256 is None or self.clock() >= window.expires_at:
                 raise Refused(
-                    401, "enrollment_closed",
+                    401,
+                    "enrollment_closed",
                     "No enrollment is open on the gateway. Run `sudo mcp-gateway enroll` there for a new string.",
                 )
             key = (window.secret_sha256, address)
             if self._failures.get(key, 0) >= MAX_FAILURES_PER_ADDRESS:
-                raise Refused(429, "too_many_attempts", "Too many wrong enrollment strings from this address.")
+                raise Refused(
+                    429,
+                    "too_many_attempts",
+                    "Too many wrong enrollment strings from this address.",
+                )
             if hmac.compare_digest(_hash(secret), window.secret_sha256):
                 return
             self._failures[key] = self._failures.get(key, 0) + 1
             window.failures += 1
             if window.failures >= MAX_FAILURES:
                 window.secret_sha256 = None
-                log.warning("Closed the enrollment window after %d wrong strings.", window.failures)
+                log.warning(
+                    "Closed the enrollment window after %d wrong strings.",
+                    window.failures,
+                )
             write_json(self.path, window.model_dump())
         log.warning("Enrollment refused for %s: wrong string.", address)
-        raise Refused(401, "wrong_secret", "That isn't the gateway's current enrollment string.")
+        raise Refused(
+            401, "wrong_secret", "That isn't the gateway's current enrollment string."
+        )
 
     def _read(self) -> tuple[_Window, bool]:
         """The file, and whether it was there to read."""
@@ -181,7 +194,11 @@ def enrollment_routes(
             raise Refused(409, "name_taken", f"{error} Choose another name.") from None
         log.warning(
             "Enrolled %s at %s (%s, agent-bridge %s), from %s.",
-            record.name, url, info.get("platform"), info.get("bridge_version"), address,
+            record.name,
+            url,
+            info.get("platform"),
+            info.get("bridge_version"),
+            address,
         )
         return _joined(record.name)
 
@@ -199,7 +216,12 @@ def enrollment_routes(
                 # address is ever called. The one it had is kept: the report got through.
                 if before.url != url:
                     raise
-                log.warning("Couldn't ask %s at %s about itself (%s).", before.name, url, error.code)
+                log.warning(
+                    "Couldn't ask %s at %s about itself (%s).",
+                    before.name,
+                    url,
+                    error.code,
+                )
         record = registry.move(bridge_id, url)
         if info is not None:
             registry.update_info(bridge_id, info)
@@ -228,13 +250,22 @@ def enrollment_routes(
         try:
             info = await bridge.info()
         except BridgeError as error:
-            reason = "no answer from an agent-bridge" if error.status is None else f"HTTP {error.status}"
-            raise Refused(502, "bridge_unreachable", f"The gateway couldn't ask {url} about itself ({reason}).") from None
+            reason = (
+                "no answer from an agent-bridge"
+                if error.status is None
+                else f"HTTP {error.status}"
+            )
+            raise Refused(
+                502,
+                "bridge_unreachable",
+                f"The gateway couldn't ask {url} about itself ({reason}).",
+            ) from None
         finally:
             await bridge.aclose()
         if info is None or info.get("bridge_id") != bridge_id:
             raise Refused(
-                422, "bridge_mismatch",
+                422,
+                "bridge_mismatch",
                 f"{url} isn't this agent-bridge: is it running, with these settings, at that address?",
             )
         return info
@@ -251,14 +282,24 @@ def enrollment_routes(
         registry.reload()
         record = registry.find_id(bridge_id)
         if record is None:
-            raise Refused(404, "not_enrolled", "This agent host isn't enrolled with the gateway.")
+            raise Refused(
+                404, "not_enrolled", "This agent host isn't enrolled with the gateway."
+            )
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not hmac.compare_digest(token.encode(), record.token.encode()):
+        if scheme.lower() != "bearer" or not hmac.compare_digest(
+            token.encode(), record.token.encode()
+        ):
             raise Refused(401, "unauthorized", "That isn't this agent host's token.")
         return bridge_id
 
     def _joined(name: str) -> Response:
-        return JSONResponse({"name": name, "gateway_id": enrollment.gateway_id(), "api_version": API_VERSION})
+        return JSONResponse(
+            {
+                "name": name,
+                "gateway_id": enrollment.gateway_id(),
+                "api_version": API_VERSION,
+            }
+        )
 
     def handled(endpoint):
         async def handle(request: Request) -> Response:
@@ -272,14 +313,20 @@ def enrollment_routes(
                 return _error(409, "conflict", str(error))
             except OSError as error:
                 log.error("Can't save the agent hosts (%s).", error)
-                return _error(500, "state_unwritable", "The gateway couldn't save its agent hosts; see its log.")
+                return _error(
+                    500,
+                    "state_unwritable",
+                    "The gateway couldn't save its agent hosts; see its log.",
+                )
 
         return handle
 
     router = Router(
         routes=[
             Route("/enroll", handled(enroll), methods=["POST"]),
-            Route("/bridges/{bridge_id}/address", handled(update_address), methods=["PUT"]),
+            Route(
+                "/bridges/{bridge_id}/address", handled(update_address), methods=["PUT"]
+            ),
             Route("/bridges/{bridge_id}/name", handled(rename), methods=["PUT"]),
             Route("/bridges/{bridge_id}", handled(unenroll), methods=["DELETE"]),
             *lan_routes,
@@ -293,13 +340,17 @@ def enrollment_routes(
         nonlocal told
         # Only these paths: a Router would also take the lifespan events, which `app` needs.
         if scope["type"] == "http" and (
-            scope["path"] == "/enroll" or scope["path"].startswith("/bridges/") or scope["path"] in lan_paths
+            scope["path"] == "/enroll"
+            or scope["path"].startswith("/bridges/")
+            or scope["path"] in lan_paths
         ):
             # Before routing: the Router's 405 for a wrong method, or plain-text 404 for a
             # wrong path, would tell outsiders which routes exist.
             if (reason := _outside(Request(scope))) is not None:
                 log.warning("404 %s %s: %s.", scope["method"], scope["path"], reason)
-                await JSONResponse({"error": "not found"}, status_code=404)(scope, receive, send)
+                await JSONResponse({"error": "not found"}, status_code=404)(
+                    scope, receive, send
+                )
             else:
                 await router(scope, receive, send)
         elif scope["type"] != "lifespan" and not _is_loopback(scope):
@@ -309,9 +360,12 @@ def enrollment_routes(
                 told = True
                 log.error(
                     "Refusing what the tunnel forwards: uvicorn gave its caller as %s, from X-Forwarded-For, "
-                    "instead of 127.0.0.1. Start it with --no-proxy-headers.", scope["client"][0],
+                    "instead of 127.0.0.1. Start it with --no-proxy-headers.",
+                    scope["client"][0],
                 )
-            await JSONResponse({"error": "not found"}, status_code=404)(scope, receive, send)
+            await JSONResponse({"error": "not found"}, status_code=404)(
+                scope, receive, send
+            )
         else:
             await app(scope, receive, send)
 
@@ -326,7 +380,9 @@ def is_lan(address: str) -> bool:
         return False
     if ip.version == 6 and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
-    return ip.is_loopback or ip.is_link_local or any(ip in network for network in _PRIVATE)
+    return (
+        ip.is_loopback or ip.is_link_local or any(ip in network for network in _PRIVATE)
+    )
 
 
 def lan_url(value: str) -> str:
@@ -336,11 +392,20 @@ def lan_url(value: str) -> str:
         url = httpx.URL(value)
     except httpx.InvalidURL:
         url = None
-    if url is None or url.scheme != "http" or not url.host or url.path not in ("", "/") or url.query:
-        raise Refused(422, "bad_url", "The address must be like http://192.168.1.20:8765.")
+    if (
+        url is None
+        or url.scheme != "http"
+        or not url.host
+        or url.path not in ("", "/")
+        or url.query
+    ):
+        raise Refused(
+            422, "bad_url", "The address must be like http://192.168.1.20:8765."
+        )
     if not is_lan(url.host):
         raise Refused(
-            422, "url_not_private",
+            422,
+            "url_not_private",
             f"{url.host} isn't a private, loopback or link-local IP address; the gateway calls only those.",
         )
     return value.rstrip("/")
@@ -359,7 +424,11 @@ def _forwarded_from_outside(scope: Scope) -> bool:
     """A tunnel request whose caller isn't on the LAN: only uvicorn's proxy headers make
     one, by taking the caller from X-Forwarded-For."""
     client = scope.get("client")
-    return bool(client) and not is_lan(client[0]) and any(name in TUNNEL_HEADERS for name, _ in scope["headers"])
+    return (
+        bool(client)
+        and not is_lan(client[0])
+        and any(name in TUNNEL_HEADERS for name, _ in scope["headers"])
+    )
 
 
 def _is_loopback(scope: Scope) -> bool:
@@ -388,7 +457,9 @@ async def _body(request: Request, model: type[BaseModel]):
     except ValidationError as error:
         # Without the input: it may hold the secret or the token.
         problems = error.errors(include_input=False, include_url=False)
-        raise Refused(422, "invalid_request", f"Invalid request: {invalid(problems)}") from None
+        raise Refused(
+            422, "invalid_request", f"Invalid request: {invalid(problems)}"
+        ) from None
 
 
 def _check(check: Callable[[str], str], value: str, field: str) -> None:
@@ -399,7 +470,9 @@ def _check(check: Callable[[str], str], value: str, field: str) -> None:
 
 
 def _error(status: int, code: str, message: str) -> Response:
-    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+    return JSONResponse(
+        {"error": {"code": code, "message": message}}, status_code=status
+    )
 
 
 def _hash(secret: str) -> str:

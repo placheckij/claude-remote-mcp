@@ -62,7 +62,15 @@ from agent_bridge.state import (
     state_file,
 )
 
-OK, FAILED, INVALID, NAME_TAKEN, UNREACHABLE, SAVE_FAILED, OUTDATED = 0, 1, 2, 3, 4, 5, 6
+OK, FAILED, INVALID, NAME_TAKEN, UNREACHABLE, SAVE_FAILED, OUTDATED = (
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+)
 # A --log-file larger than this is set aside as <name>.1.
 LOG_LIMIT = 1024 * 1024
 # The gateway's codes for a host it has no record of with this token (enrollment.py).
@@ -77,7 +85,9 @@ class _Refused(Exception):
     """What to print before exiting with 1."""
 
 
-def main(argv: list[str] | None = None, *, run: Callable[..., None] = uvicorn.run) -> int:
+def main(
+    argv: list[str] | None = None, *, run: Callable[..., None] = uvicorn.run
+) -> int:
     """`run` serves the app; tests replace it."""
     args = _parser().parse_args(argv)
     try:
@@ -110,52 +120,132 @@ def main(argv: list[str] | None = None, *, run: Callable[..., None] = uvicorn.ru
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="agent-bridge", description="Run agent-bridge and join it to a gateway.")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {BRIDGE_VERSION}")
+    parser = argparse.ArgumentParser(
+        prog="agent-bridge", description="Run agent-bridge and join it to a gateway."
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {BRIDGE_VERSION}"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
-    serve = commands.add_parser("serve", help="run the service, from the env file and state file")
-    serve.add_argument("--log-file", type=Path, metavar="PATH", help="append the log to PATH instead of stderr")
-    enroll_command = commands.add_parser("enroll", help="join the gateway that printed the string")
-    enroll_command.add_argument("string", help="what `sudo mcp-gateway enroll` printed, crm1@…")
-    rename_command = commands.add_parser("rename", help="rename this host on the gateway")
+    serve = commands.add_parser(
+        "serve", help="run the service, from the env file and state file"
+    )
+    serve.add_argument(
+        "--log-file",
+        type=Path,
+        metavar="PATH",
+        help="append the log to PATH instead of stderr",
+    )
+    enroll_command = commands.add_parser(
+        "enroll", help="join the gateway that printed the string"
+    )
+    enroll_command.add_argument(
+        "string", help="what `sudo mcp-gateway enroll` printed, crm1@…"
+    )
+    rename_command = commands.add_parser(
+        "rename", help="rename this host on the gateway"
+    )
     rename_command.add_argument("name", help="the new name, like linux-box")
     commands.add_parser("unenroll", help="leave the gateway")
-    check = commands.add_parser("check", help="check the running service; or check a value's format")
-    formats = check.add_mutually_exclusive_group()
-    formats.add_argument("--token-format", metavar="TOKEN", help="exit 0 if TOKEN can be AGENT_BRIDGE_TOKEN, else 2")
-    formats.add_argument("--name-format", metavar="NAME", help="exit 0 if NAME can be AGENT_BRIDGE_NAME, else 2")
-    setup = commands.add_parser(
-        "setup", help="install or update the service on this host and enroll it; keeps what is installed, "
-                      "and asks for what is missing",
+    check = commands.add_parser(
+        "check", help="check the running service; or check a value's format"
     )
-    setup.add_argument("--roots", metavar="DIRS", help=f"the {os.pathsep}-separated folders agents may start in")
-    setup.add_argument("--name", help="this host's name in agent ids (default: the hostname); a new one on an "
-                                      "enrolled host renames it on the gateway")
-    setup.add_argument("--host", metavar="ADDRESS", help="the LAN address to listen on (default: found)")
+    formats = check.add_mutually_exclusive_group()
+    formats.add_argument(
+        "--token-format",
+        metavar="TOKEN",
+        help="exit 0 if TOKEN can be AGENT_BRIDGE_TOKEN, else 2",
+    )
+    formats.add_argument(
+        "--name-format",
+        metavar="NAME",
+        help="exit 0 if NAME can be AGENT_BRIDGE_NAME, else 2",
+    )
+    setup = commands.add_parser(
+        "setup",
+        help="install or update the service on this host and enroll it; keeps what is installed, "
+        "and asks for what is missing",
+    )
+    setup.add_argument(
+        "--roots",
+        metavar="DIRS",
+        help=f"the {os.pathsep}-separated folders agents may start in",
+    )
+    setup.add_argument(
+        "--name",
+        help="this host's name in agent ids (default: the hostname); a new one on an "
+        "enrolled host renames it on the gateway",
+    )
+    setup.add_argument(
+        "--host",
+        metavar="ADDRESS",
+        help="the LAN address to listen on (default: found)",
+    )
     setup.add_argument("--port", help="the port to listen on (default: 8765)")
     setup.add_argument("--herdr-bin", metavar="PATH", help="herdr (default: found)")
-    setup.add_argument("--claude-config-dir", metavar="DIR", help="a separate Claude config for agents; '' for none")
-    setup.add_argument("--trust-root", metavar="DIR", help="trust agents' folders under DIR in that config; '' for none")
-    setup.add_argument("--enrollment", metavar="STRING", help="what `sudo mcp-gateway enroll` printed; '' to enroll later")
-    setup.add_argument("--accounts", metavar="JSON", help="AGENT_BRIDGE_ACCOUNTS, the named Claude logins; '' removes them")
-    setup.add_argument("--rotate-token", action="store_true",
-                       help="a new token; needs --enrollment, so the gateway learns it")
-    setup.add_argument("--herdr-service", action=argparse.BooleanOptionalAction, default=None,
-                       help="start herdr's server at boot or login too (default: as installed, else yes)")
-    setup.add_argument("--agent-restore", dest="restore_agents", action=argparse.BooleanOptionalAction, default=None,
-                       help="bring the Claude agents back after a restart, instead of herdr, which setup turns off "
-                            "(default: as installed, else yes)")
-    commands.add_parser(
-        "upgrade", help="upgrade the installed package to the latest release and run its setup again; on Windows, "
-                        "run it as uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade",
+    setup.add_argument(
+        "--claude-config-dir",
+        metavar="DIR",
+        help="a separate Claude config for agents; '' for none",
     )
-    commands.add_parser("uninstall", help="leave the gateway, then remove the service, its settings, state and log")
-    commands.add_parser("save-agents", help="save the Claude agents running in herdr now, to restore after a restart")
+    setup.add_argument(
+        "--trust-root",
+        metavar="DIR",
+        help="trust agents' folders under DIR in that config; '' for none",
+    )
+    setup.add_argument(
+        "--enrollment",
+        metavar="STRING",
+        help="what `sudo mcp-gateway enroll` printed; '' to enroll later",
+    )
+    setup.add_argument(
+        "--accounts",
+        metavar="JSON",
+        help="AGENT_BRIDGE_ACCOUNTS, the named Claude logins; '' removes them",
+    )
+    setup.add_argument(
+        "--rotate-token",
+        action="store_true",
+        help="a new token; needs --enrollment, so the gateway learns it",
+    )
+    setup.add_argument(
+        "--herdr-service",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="start herdr's server at boot or login too (default: as installed, else yes)",
+    )
+    setup.add_argument(
+        "--agent-restore",
+        dest="restore_agents",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="bring the Claude agents back after a restart, instead of herdr, which setup turns off "
+        "(default: as installed, else yes)",
+    )
+    commands.add_parser(
+        "upgrade",
+        help="upgrade the installed package to the latest release and run its setup again; on Windows, "
+        "run it as uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade",
+    )
+    commands.add_parser(
+        "uninstall",
+        help="leave the gateway, then remove the service, its settings, state and log",
+    )
+    commands.add_parser(
+        "save-agents",
+        help="save the Claude agents running in herdr now, to restore after a restart",
+    )
     start_herdr = commands.add_parser(
-        "start-herdr", help="start herdr's server in the background unless one runs (what the macOS launch "
-                            "agent and the Windows task agent-bridge-herdr run at login)")
-    start_herdr.add_argument("--herdr-bin", metavar="PATH", help="herdr (default: AGENT_BRIDGE_HERDR_BIN)")
-    start_herdr.add_argument("--log-file", type=Path, metavar="PATH", help="append to PATH instead of stderr")
+        "start-herdr",
+        help="start herdr's server in the background unless one runs (what the macOS launch "
+        "agent and the Windows task agent-bridge-herdr run at login)",
+    )
+    start_herdr.add_argument(
+        "--herdr-bin", metavar="PATH", help="herdr (default: AGENT_BRIDGE_HERDR_BIN)"
+    )
+    start_herdr.add_argument(
+        "--log-file", type=Path, metavar="PATH", help="append to PATH instead of stderr"
+    )
     return parser
 
 
@@ -237,11 +327,17 @@ def _open_log(path: Path, starting: str = "agent-bridge") -> logging.Handler:
             os.replace(path, path.with_name(f"{path.name}.1"))
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        handler = _RotatingLog(path, maxBytes=LOG_LIMIT, backupCount=1, encoding="utf-8")
+        handler = _RotatingLog(
+            path, maxBytes=LOG_LIMIT, backupCount=1, encoding="utf-8"
+        )
     except OSError as error:
         raise _Refused(f"Can't write {path} ({error.strerror}).") from None
-    handler.stream.write(f"==== {datetime.now():%Y-%m-%d %H:%M:%S} starting {starting}\n")
-    handler.setFormatter(_NoTraceback("%(asctime)s %(levelname)-9s %(message)s", "%Y-%m-%d %H:%M:%S"))
+    handler.stream.write(
+        f"==== {datetime.now():%Y-%m-%d %H:%M:%S} starting {starting}\n"
+    )
+    handler.setFormatter(
+        _NoTraceback("%(asctime)s %(levelname)-9s %(message)s", "%Y-%m-%d %H:%M:%S")
+    )
     root = logging.getLogger()
     root.setLevel(logging.INFO)
     root.addHandler(handler)
@@ -268,14 +364,18 @@ def _start_herdr(herdr_bin: str | None, log_file: Path | None) -> int:
         try:
             spawn_server(binary, str(Path.home()))
         except OSError as error:
-            raise _Refused(f"Couldn't start herdr's server ({binary} server): {error.strerror or error}") from None
+            raise _Refused(
+                f"Couldn't start herdr's server ({binary} server): {error.strerror or error}"
+            ) from None
         for _ in range(HERDR_START_LOOKS):
             time.sleep(HERDR_START_POLL_S)
             if running():
                 log.info("started herdr's server (%s server)", binary)
                 return OK
-        raise _Refused(f"herdr's server ({binary} server) didn't answer within "
-                       f"{HERDR_START_LOOKS * HERDR_START_POLL_S:g} s; see herdr's own server log")
+        raise _Refused(
+            f"herdr's server ({binary} server) didn't answer within "
+            f"{HERDR_START_LOOKS * HERDR_START_POLL_S:g} s; see herdr's own server log"
+        )
     except (_Refused, HerdrError) as error:
         if handler:
             log.error("%s", error)
@@ -293,7 +393,9 @@ def _save_agents() -> int:
     settings = _settings(for_service=False)
     if not settings.restore_agents:
         # A file saved now would bring back agents long gone once restore is on again.
-        print("Agent restore is off (AGENT_BRIDGE_RESTORE_AGENTS=false), so no agents were saved.")
+        print(
+            "Agent restore is off (AGENT_BRIDGE_RESTORE_AGENTS=false), so no agents were saved."
+        )
         return OK
     herdr = Herdr(binary=settings.herdr_bin)
     path = agents_file()
@@ -334,18 +436,26 @@ def _enroll(string: str) -> int:
     except GatewayError as error:
         print(f"Couldn't enroll: {error}", file=sys.stderr)
         return NAME_TAKEN if error.code == "name_taken" else FAILED
-    gateway = Gateway(url=gateway_url, gateway_id=reply["gateway_id"], name=reply["name"])
+    gateway = Gateway(
+        url=gateway_url, gateway_id=reply["gateway_id"], name=reply["name"]
+    )
     try:
         save(path, state.model_copy(update={"gateway": gateway}))
     except StateError as error:
         # The gateway has it already; enrolling again replaces that record.
-        print(f"The gateway enrolled this host as {reply['name']}, but {error} Fix that, then run again "
-              "(with a new string from `sudo mcp-gateway enroll` once this one expires):", file=sys.stderr)
+        print(
+            f"The gateway enrolled this host as {reply['name']}, but {error} Fix that, then run again "
+            "(with a new string from `sudo mcp-gateway enroll` once this one expires):",
+            file=sys.stderr,
+        )
         print(f"  agent-bridge enroll '{string.strip()}'", file=sys.stderr)
         return SAVE_FAILED
     print(f"Enrolled as {reply['name']} with the gateway at {gateway_url}.")
     if reply.get("api_version", API_VERSION) < API_VERSION:
-        print("The gateway is older than this agent-bridge and may not call it: update the gateway.", file=sys.stderr)
+        print(
+            "The gateway is older than this agent-bridge and may not call it: update the gateway.",
+            file=sys.stderr,
+        )
     return OK
 
 
@@ -358,7 +468,10 @@ def _rename(name: str) -> int:
     state = load(path)
     gateway = state.gateway if state else None
     if state is None or gateway is None:
-        print("Not enrolled with a gateway, so there is nothing to rename: enroll with the new name.", file=sys.stderr)
+        print(
+            "Not enrolled with a gateway, so there is nothing to rename: enroll with the new name.",
+            file=sys.stderr,
+        )
         return FAILED
     settings = _settings()
     by_hand = f"Rename it on the gateway host with: sudo mcp-gateway bridges rename {gateway.name} {name}"
@@ -379,15 +492,22 @@ def _rename(name: str) -> int:
             # A refused address (e.g. one it can't reach while agent-bridge is stopped) still
             # took the token, which it checks first.
             if now is not None or (refusal is not None and refusal not in NOT_KNOWN):
-                by_hand = ("Rename it on the gateway host with: "
-                           f"sudo mcp-gateway bridges rename {now or gateway.name} {name}")
-                print(f"The gateway at {gateway.url} is too old to rename hosts: update the gateway.\n{by_hand}",
-                      file=sys.stderr)
+                by_hand = (
+                    "Rename it on the gateway host with: "
+                    f"sudo mcp-gateway bridges rename {now or gateway.name} {name}"
+                )
+                print(
+                    f"The gateway at {gateway.url} is too old to rename hosts: update the gateway.\n{by_hand}",
+                    file=sys.stderr,
+                )
                 return OUTDATED
         if refusal in NOT_KNOWN:
             # It has no host by the old name to rename by hand.
-            print(f"The gateway refused: {error} Enroll again under the new name: run `sudo mcp-gateway enroll` "
-                  "on the gateway host for a string.", file=sys.stderr)
+            print(
+                f"The gateway refused: {error} Enroll again under the new name: run `sudo mcp-gateway enroll` "
+                "on the gateway host for a string.",
+                file=sys.stderr,
+            )
             return FAILED
         print(f"The gateway refused: {error}\n{by_hand}", file=sys.stderr)
         return FAILED
@@ -395,14 +515,19 @@ def _rename(name: str) -> int:
         rename(path, gateway, reply["name"])
     except StateError as error:
         # The gateway has the new name already, so its command for the old one would fail.
-        print(f"The gateway at {gateway.url} has this host as {reply['name']} now, but {error} Fix that, then run "
-              "`agent-bridge check`, which saves the gateway's name.", file=sys.stderr)
+        print(
+            f"The gateway at {gateway.url} has this host as {reply['name']} now, but {error} Fix that, then run "
+            "`agent-bridge check`, which saves the gateway's name.",
+            file=sys.stderr,
+        )
         return SAVE_FAILED
     print(f"The gateway at {gateway.url} has this host as {reply['name']}.")
     return OK
 
 
-def _address_report(gateway_url: str, state: State, settings: Settings) -> tuple[str | None, str | None]:
+def _address_report(
+    gateway_url: str, state: State, settings: Settings
+) -> tuple[str | None, str | None]:
     """The gateway's name for this host from its answer to the address report, or the code
     it refused it with (None for no answer, or not the gateway's own)."""
     try:
@@ -435,7 +560,9 @@ def _unenroll() -> int:
             print(f"The gateway refused: {error}\n{by_hand}", file=sys.stderr)
             return OK
     save(path, state.model_copy(update={"gateway": None}))
-    print(f"Left the gateway at {gateway.url}; {gateway.name} is no longer one of its hosts.")
+    print(
+        f"Left the gateway at {gateway.url}; {gateway.name} is no longer one of its hosts."
+    )
     return OK
 
 
@@ -444,7 +571,9 @@ def _setup(args: argparse.Namespace) -> int:
     if platform is None:
         return FAILED
     options = platform.Options.from_args(args)
-    return platform.setup(options, platform.system(), lambda: read_line(sys.stdin.buffer))
+    return platform.setup(
+        options, platform.system(), lambda: read_line(sys.stdin.buffer)
+    )
 
 
 def _upgrade() -> int:
@@ -534,22 +663,36 @@ def _check() -> int:
         print("--    herdr's Claude hook isn't in the default Claude config")
     state = load(state_file())
     try:
-        info = httpx.get(f"{settings.url}/info", headers={"Authorization": f"Bearer {settings.token}"}, timeout=5)
+        info = httpx.get(
+            f"{settings.url}/info",
+            headers={"Authorization": f"Bearer {settings.token}"},
+            timeout=5,
+        )
         info.raise_for_status()
         same = state is not None and info.json().get("bridge_id") == state.bridge_id
-        report(same, f"agent-bridge answers at {settings.url}", "" if same else "with another state file")
+        report(
+            same,
+            f"agent-bridge answers at {settings.url}",
+            "" if same else "with another state file",
+        )
     except (httpx.HTTPError, ValueError) as error:
         report(False, f"agent-bridge answers at {settings.url}", type(error).__name__)
     if state is None or state.gateway is None:
         print("--    not enrolled with a gateway")
     else:
         try:
-            name = asyncio.run(report_address(state.gateway.url, state, settings))["name"]
+            name = asyncio.run(report_address(state.gateway.url, state, settings))[
+                "name"
+            ]
             report(True, f"the gateway at {state.gateway.url} has this host as {name}")
             rename(state_file(), state.gateway, name)
         except GatewayError as error:
             hint = f" {ENROLL_AGAIN}" if error.code in NOT_KNOWN else ""
-            report(False, f"the gateway at {state.gateway.url} has this host", f"{error}{hint}")
+            report(
+                False,
+                f"the gateway at {state.gateway.url} has this host",
+                f"{error}{hint}",
+            )
     return FAILED if failed else OK
 
 
@@ -561,11 +704,17 @@ def _herdr_server(server: dict, version: str) -> tuple[bool, str, str]:
         return False, "herdr's server runs", "start herdr"
     running = server.get("version")
     if server.get("restart_needed"):
-        return (False, f"herdr's server works with herdr {version}",
-                f"it's {running}; herdr says to restart it, which stops its agents")
+        return (
+            False,
+            f"herdr's server works with herdr {version}",
+            f"it's {running}; herdr says to restart it, which stops its agents",
+        )
     if running != version:
-        return (True, f"herdr's server {running} runs",
-                f"herdr is {version}; restart the server when its agents can stop, to update it")
+        return (
+            True,
+            f"herdr's server {running} runs",
+            f"herdr is {version}; restart the server when its agents can stop, to update it",
+        )
     return True, f"herdr's server {running} runs", ""
 
 

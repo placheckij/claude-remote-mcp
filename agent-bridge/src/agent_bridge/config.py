@@ -57,9 +57,13 @@ def check_host(value: str) -> str:
     try:
         address = ipaddress.ip_address(value)
     except ValueError:
-        raise ValueError("must be this host's IP address on the LAN, like 192.168.1.20") from None
+        raise ValueError(
+            "must be this host's IP address on the LAN, like 192.168.1.20"
+        ) from None
     if address.is_unspecified:
-        raise ValueError("must be this host's LAN address, not one that listens on every interface")
+        raise ValueError(
+            "must be this host's LAN address, not one that listens on every interface"
+        )
     return value
 
 
@@ -90,7 +94,9 @@ class Account(BaseModel):
 class Settings(BaseSettings):
     # No env_file here: only from_env() reads `.env`, so constructing Settings directly
     # (as tests do) never picks up a stray file.
-    model_config = SettingsConfigDict(env_prefix="AGENT_BRIDGE_", frozen=True, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="AGENT_BRIDGE_", frozen=True, extra="ignore"
+    )
 
     token: Annotated[str, AfterValidator(check_token_format)]
     # os.pathsep-separated in the environment: ":", or ";" on Windows.
@@ -127,13 +133,16 @@ class Settings(BaseSettings):
             log.warning(
                 "Reading settings from %s in the working folder too; move them to %s, which wins. "
                 "The next release reads only that.",
-                Path(LEGACY_ENV_FILE).absolute(), path,
+                Path(LEGACY_ENV_FILE).absolute(),
+                path,
             )
             files = (Path(LEGACY_ENV_FILE), path)
         try:
             settings = cls(_env_file=files)
         except ValidationError as error:
-            raise RuntimeError(describe(error, cls.model_config["env_prefix"], path)) from None
+            raise RuntimeError(
+                describe(error, cls.model_config["env_prefix"], path)
+            ) from None
         settings.check_combination()
         return settings
 
@@ -204,14 +213,20 @@ class Settings(BaseSettings):
         for name, account in accounts.items():
             for folder in account.folders:
                 if folder in owners:
-                    raise ValueError(f"{folder} is in both the {owners[folder]} and {name} accounts")
+                    raise ValueError(
+                        f"{folder} is in both the {owners[folder]} and {name} accounts"
+                    )
                 owners[folder] = name
         return accounts
 
     def missing_for_service(self) -> list[str]:
         """The environment variables the service needs that weren't set."""
         prefix = self.model_config["env_prefix"]
-        return [f"{prefix}{name.upper()}" for name in SERVICE_SETTINGS if name not in self.model_fields_set]
+        return [
+            f"{prefix}{name.upper()}"
+            for name in SERVICE_SETTINGS
+            if name not in self.model_fields_set
+        ]
 
     @property
     def url(self) -> str | None:
@@ -234,7 +249,11 @@ class Settings(BaseSettings):
     def account_using(self, config_dir: Path | None) -> str | None:
         """The one account on `config_dir` (None: Claude Code's default config), if exactly
         one is."""
-        same = [name for name, account in self.accounts.items() if _same_config(account.config_dir, config_dir)]
+        same = [
+            name
+            for name, account in self.accounts.items()
+            if _same_config(account.config_dir, config_dir)
+        ]
         return same[0] if len(same) == 1 else None
 
     def is_allowed(self, path: Path) -> bool:
@@ -255,7 +274,10 @@ def _same_config(one: Path | None, other: Path | None) -> bool:
     one, other = one.expanduser(), other.expanduser()
     try:
         return one.resolve() == other.resolve() or os.path.samefile(one, other)
-    except (OSError, RuntimeError):  # one missing, or a link loop (RuntimeError before 3.13)
+    except (
+        OSError,
+        RuntimeError,
+    ):  # one missing, or a link loop (RuntimeError before 3.13)
         return one == other
 
 
@@ -264,7 +286,11 @@ def _has_settings(path: Path) -> bool:
     try:
         # As dotenv reads them: `export ` in front, and names in any case.
         return any(
-            line.strip().removeprefix("export ").lstrip().upper().startswith("AGENT_BRIDGE_")
+            line.strip()
+            .removeprefix("export ")
+            .lstrip()
+            .upper()
+            .startswith("AGENT_BRIDGE_")
             for line in path.read_text(encoding="utf-8").splitlines()
         )
     except (OSError, UnicodeDecodeError):
@@ -283,7 +309,9 @@ def narrow_folder(folder: Path) -> Path:
     # resolve() leaves \\?\C:\Users\me and \\localhost\C$\Users\me as they are, so the home
     # check below wouldn't see them as home.
     if os.name == "nt" and str(folder).startswith("\\\\"):
-        raise ValueError(f"{folder} must be on a drive, like C:\\projects, not a \\\\ path")
+        raise ValueError(
+            f"{folder} must be on a drive, like C:\\projects, not a \\\\ path"
+        )
     resolved = folder.expanduser().resolve()
     home = Path.home().resolve()
     if home.is_relative_to(resolved):

@@ -31,8 +31,14 @@ def err(code: str) -> tuple[int, str, str]:
 
 
 def idle(cwd: str) -> dict:
-    return {"agent": "claude", "agent_status": "idle", "cwd": cwd, "pane_id": "w1:p1",
-            "workspace_id": "w1", "name": "probe"}
+    return {
+        "agent": "claude",
+        "agent_status": "idle",
+        "cwd": cwd,
+        "pane_id": "w1:p1",
+        "workspace_id": "w1",
+        "name": "probe",
+    }
 
 
 class Recorder:
@@ -73,14 +79,18 @@ async def test_refuses_a_prompt_too_long_for_a_windows_command_line(
 
 
 @pytest.mark.asyncio
-async def test_the_longest_prompt_allowed_goes_through_when_plain(on_windows: None) -> None:
+async def test_the_longest_prompt_allowed_goes_through_when_plain(
+    on_windows: None,
+) -> None:
     runner = Recorder({("agent", "prompt"): ok({"agent": idle("C:/p")})})
     await Herdr(binary=HERDR_EXE, runner=runner).prompt("w1:p1", "ż" * 20_000, 600_000)
     assert len(runner.calls) == 1
 
 
 @pytest.mark.asyncio
-async def test_only_windows_limits_the_command_line(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_only_windows_limits_the_command_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(herdr, "WINDOWS", False)
     runner = Recorder({("agent", "prompt"): ok({"agent": idle("/p")})})
     await Herdr(runner=runner).prompt("w1:p1", '"' * 20_000, 600_000)
@@ -94,7 +104,9 @@ async def command_line_too_long(argv: Sequence[str]) -> tuple[int, str, str]:
 
 
 @pytest.mark.asyncio
-async def test_a_command_line_windows_refuses_is_not_reported_as_herdr_missing() -> None:
+async def test_a_command_line_windows_refuses_is_not_reported_as_herdr_missing() -> (
+    None
+):
     with pytest.raises(HerdrError) as raised:
         await Herdr(binary=HERDR_EXE, runner=command_line_too_long).list_agents()
     assert raised.value.code == "command_too_long"
@@ -104,7 +116,9 @@ def test_a_prompt_too_long_for_windows_is_the_callers_to_shorten(
     on_windows: None, tmp_path: Path
 ) -> None:
     runner = Recorder({("agent", "get"): ok({"agent": idle(str(tmp_path))})})
-    settings = Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),), herdr_bin=HERDR_EXE)
+    settings = Settings(
+        token=TOKEN, allowed_roots=(tmp_path.resolve(),), herdr_bin=HERDR_EXE
+    )
     app = create_app(settings, Herdr(binary=HERDR_EXE, runner=runner))
     response = TestClient(app).post(
         "/agents/w1:p1/prompt", headers=AUTH, json={"text": '"' * 20_000}
@@ -147,7 +161,9 @@ async def test_the_limit_is_where_windows_puts_it() -> None:
 
 
 START = {
-    ("workspace", "create"): ok({"workspace": {"workspace_id": "w5"}, "root_pane": {"pane_id": "w5:p1"}}),
+    ("workspace", "create"): ok(
+        {"workspace": {"workspace_id": "w5"}, "root_pane": {"pane_id": "w5:p1"}}
+    ),
     ("workspace", "close"): ok({"type": "ok"}),
 }
 
@@ -156,11 +172,13 @@ START = {
 async def test_a_start_blocked_on_the_trust_dialog_is_an_untrusted_folder() -> None:
     # herdr on Windows calls an agent on the trust dialog blocked, so `agent start` fails
     # with agent_not_ready before the bridge's own check for the dialog.
-    runner = Recorder({
-        **START,
-        ("agent", "start"): err("agent_not_ready"),
-        ("pane", "wait-output"): ok({"matched_line": "Yes, I trust this folder"}),
-    })
+    runner = Recorder(
+        {
+            **START,
+            ("agent", "start"): err("agent_not_ready"),
+            ("pane", "wait-output"): ok({"matched_line": "Yes, I trust this folder"}),
+        }
+    )
     with pytest.raises(HerdrError) as raised:
         await Herdr(runner=runner).start_agent("probe", "C:/p", {}, ())
     assert raised.value.code == "folder_not_trusted"
@@ -169,11 +187,13 @@ async def test_a_start_blocked_on_the_trust_dialog_is_an_untrusted_folder() -> N
 
 @pytest.mark.asyncio
 async def test_a_start_not_ready_for_another_reason_stays_not_ready() -> None:
-    runner = Recorder({
-        **START,
-        ("agent", "start"): err("agent_not_ready"),
-        ("pane", "wait-output"): err("timeout"),
-    })
+    runner = Recorder(
+        {
+            **START,
+            ("agent", "start"): err("agent_not_ready"),
+            ("pane", "wait-output"): err("timeout"),
+        }
+    )
     with pytest.raises(HerdrError) as raised:
         await Herdr(runner=runner).start_agent("probe", "C:/p", {}, ())
     assert raised.value.code == "agent_not_ready"
@@ -182,11 +202,13 @@ async def test_a_start_not_ready_for_another_reason_stays_not_ready() -> None:
 
 @pytest.mark.asyncio
 async def test_a_failing_dialog_check_keeps_the_reason_the_start_failed() -> None:
-    runner = Recorder({
-        **START,
-        ("agent", "start"): err("agent_not_ready"),
-        ("pane", "wait-output"): err("pane_not_found"),
-    })
+    runner = Recorder(
+        {
+            **START,
+            ("agent", "start"): err("agent_not_ready"),
+            ("pane", "wait-output"): err("pane_not_found"),
+        }
+    )
     with pytest.raises(HerdrError) as raised:
         await Herdr(runner=runner).start_agent("probe", "C:/p", {}, ())
     assert raised.value.code == "agent_not_ready"

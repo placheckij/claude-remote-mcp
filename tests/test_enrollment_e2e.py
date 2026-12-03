@@ -48,16 +48,34 @@ class FakeHerdr:
         if args[:2] == ["workspace", "create"]:
             workspace = f"w{len(self.created) + 1}"
             self.created[workspace] = args[args.index("--cwd") + 1]
-            return ok({"workspace": {"workspace_id": workspace}, "root_pane": {"pane_id": f"{workspace}:p1"}})
+            return ok(
+                {
+                    "workspace": {"workspace_id": workspace},
+                    "root_pane": {"pane_id": f"{workspace}:p1"},
+                }
+            )
         if args[:2] == ["pane", "wait-output"]:
             # No trust dialog.
-            return 1, "", json.dumps({"id": "cli", "error": {"code": "timeout", "message": "timeout"}})
+            return (
+                1,
+                "",
+                json.dumps(
+                    {"id": "cli", "error": {"code": "timeout", "message": "timeout"}}
+                ),
+            )
         if args[:2] == ["agent", "start"]:
             pane = args[args.index("--pane") + 1]
             workspace = pane.split(":")[0]
-            agent = {"agent": "claude", "agent_status": "idle", "cwd": self.created[workspace],
-                     "foreground_cwd": self.created[workspace], "name": args[2], "pane_id": pane,
-                     "terminal_title_stripped": args[2], "workspace_id": workspace}
+            agent = {
+                "agent": "claude",
+                "agent_status": "idle",
+                "cwd": self.created[workspace],
+                "foreground_cwd": self.created[workspace],
+                "name": args[2],
+                "pane_id": pane,
+                "terminal_title_stripped": args[2],
+                "workspace_id": workspace,
+            }
             self.agents.append(agent)
             return ok({"agent": agent})
         if args[:2] in (["agent", "get"], ["agent", "prompt"]):
@@ -74,8 +92,12 @@ class Served:
     """An ASGI app served by uvicorn on a loopback port, in a thread."""
 
     def __init__(self, sock: socket.socket, app, **options):
-        self.server = uvicorn.Server(uvicorn.Config(app, log_level="warning", **options))
-        self.thread = threading.Thread(target=self.server.run, kwargs={"sockets": [sock]}, daemon=True)
+        self.server = uvicorn.Server(
+            uvicorn.Config(app, log_level="warning", **options)
+        )
+        self.thread = threading.Thread(
+            target=self.server.run, kwargs={"sockets": [sock]}, daemon=True
+        )
         self.thread.start()
         deadline = time.monotonic() + 10
         while not self.server.started:
@@ -121,7 +143,12 @@ class Bridge:
         )
         self.use()
         settings = BridgeSettings.from_env()
-        app = bridge_app(settings, Herdr(runner=self.herdr), load_or_create(self.state_file), self.state_file)
+        app = bridge_app(
+            settings,
+            Herdr(runner=self.herdr),
+            load_or_create(self.state_file),
+            self.state_file,
+        )
         self.served = Served(sock, app)
 
     def stop(self) -> None:
@@ -140,13 +167,31 @@ class Gateway:
     def open_enrollment(self, capsys: pytest.CaptureFixture) -> str:
         """Runs `mcp-gateway enroll`; the string it prints."""
         port = self.url.rsplit(":", 1)[1]
-        assert gateway_cli.main(["--state-dir", str(self.state_dir), "enroll", "--address", "127.0.0.1",
-                                 "--port", port]) == 0
-        return next(word.strip("'") for word in capsys.readouterr().out.split() if word.startswith("'crm1@"))
+        assert (
+            gateway_cli.main(
+                [
+                    "--state-dir",
+                    str(self.state_dir),
+                    "enroll",
+                    "--address",
+                    "127.0.0.1",
+                    "--port",
+                    port,
+                ]
+            )
+            == 0
+        )
+        return next(
+            word.strip("'")
+            for word in capsys.readouterr().out.split()
+            if word.startswith("'crm1@")
+        )
 
 
 @pytest.fixture
-def hosts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Gateway, Bridge, Bridge]]:
+def hosts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[Gateway, Bridge, Bridge]]:
     for name in list(os.environ):
         if name.startswith(("AGENT_BRIDGE_", "MCP_GATEWAY_")):
             monkeypatch.delenv(name)
@@ -154,12 +199,19 @@ def hosts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Gat
     monkeypatch.setattr(bridge_gateway, "REPORT_DELAYS", (0.1, 0.2, 0.4, 0.8))
     gateway = Gateway("", tmp_path / "gateway")
     sock = loopback_socket()
-    settings = GatewaySettings(oauth_passphrase="p" * 24, state_dir=gateway.state_dir,
-                               public_host="mcp.example.com", token=MCP_TOKEN)
+    settings = GatewaySettings(
+        oauth_passphrase="p" * 24,
+        state_dir=gateway.state_dir,
+        public_host="mcp.example.com",
+        token=MCP_TOKEN,
+    )
     # As mcp-gateway setup starts it.
     served = Served(sock, gateway_app(settings), proxy_headers=False)
     gateway.url = f"http://127.0.0.1:{sock.getsockname()[1]}"
-    bridges = Bridge("alpha", tmp_path / "alpha", monkeypatch), Bridge("beta", tmp_path / "beta", monkeypatch)
+    bridges = (
+        Bridge("alpha", tmp_path / "alpha", monkeypatch),
+        Bridge("beta", tmp_path / "beta", monkeypatch),
+    )
     for bridge in bridges:
         bridge.start()
     try:
@@ -173,8 +225,16 @@ def hosts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Gat
 def tool(gateway: Gateway, name: str, **arguments) -> str:
     response = httpx.post(
         f"{gateway.url}/mcp",
-        headers={"Authorization": f"Bearer {MCP_TOKEN}", "Accept": "application/json, text/event-stream"},
-        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}},
+        headers={
+            "Authorization": f"Bearer {MCP_TOKEN}",
+            "Accept": "application/json, text/event-stream",
+        },
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        },
         timeout=30,
     )
     assert response.status_code == 200, response.text
@@ -183,7 +243,9 @@ def tool(gateway: Gateway, name: str, **arguments) -> str:
     return result["content"][0]["text"]
 
 
-def enroll(bridge: Bridge, string: str, capsys: pytest.CaptureFixture) -> tuple[int, str]:
+def enroll(
+    bridge: Bridge, string: str, capsys: pytest.CaptureFixture
+) -> tuple[int, str]:
     bridge.use()
     code = bridge_cli.main(["enroll", string])
     captured = capsys.readouterr()
@@ -196,16 +258,27 @@ def test_two_bridges_enroll_and_serve_through_one_gateway(
     gateway, alpha, beta = hosts
     string = gateway.open_enrollment(capsys)
 
-    assert enroll(alpha, string, capsys) == (0, f"Enrolled as alpha with the gateway at {gateway.url}.\n")
+    assert enroll(alpha, string, capsys) == (
+        0,
+        f"Enrolled as alpha with the gateway at {gateway.url}.\n",
+    )
     assert enroll(beta, string, capsys)[0] == 0
     assert [host["name"] for host in gateway.hosts()] == ["alpha", "beta"]
 
     # A taken name, e.g. picked when re-running a setup, is refused with the code the
     # setups ask again on.
-    beta.env_file.write_text(beta.env_file.read_text().replace("AGENT_BRIDGE_NAME=beta", "AGENT_BRIDGE_NAME=alpha"))
+    beta.env_file.write_text(
+        beta.env_file.read_text().replace(
+            "AGENT_BRIDGE_NAME=beta", "AGENT_BRIDGE_NAME=alpha"
+        )
+    )
     assert enroll(beta, string, capsys)[0] == 3
     assert [host["name"] for host in gateway.hosts()] == ["alpha", "beta"]
-    beta.env_file.write_text(beta.env_file.read_text().replace("AGENT_BRIDGE_NAME=alpha", "AGENT_BRIDGE_NAME=beta"))
+    beta.env_file.write_text(
+        beta.env_file.read_text().replace(
+            "AGENT_BRIDGE_NAME=alpha", "AGENT_BRIDGE_NAME=beta"
+        )
+    )
 
     # Each project is on one host, so no host has to be named.
     started = tool(gateway, "start_agent", project="alpha-app")
@@ -213,24 +286,51 @@ def test_two_bridges_enroll_and_serve_through_one_gateway(
     tool(gateway, "start_agent", project="beta-app")
     listed = tool(gateway, "list_agents")
     assert "alpha/w1:p1" in listed and "beta/w1:p1" in listed
-    assert "Hello from beta." in tool(gateway, "send_prompt", sender="owner", agent_id="beta/w1:p1", text="hi", wait_seconds=5)
-    assert "Hello from alpha." in tool(gateway, "send_prompt", sender="owner", agent_id="alpha/w1:p1", text="hi", wait_seconds=5)
+    assert "Hello from beta." in tool(
+        gateway,
+        "send_prompt",
+        sender="owner",
+        agent_id="beta/w1:p1",
+        text="hi",
+        wait_seconds=5,
+    )
+    assert "Hello from alpha." in tool(
+        gateway,
+        "send_prompt",
+        sender="owner",
+        agent_id="alpha/w1:p1",
+        text="hi",
+        wait_seconds=5,
+    )
 
 
-def test_the_tunnel_gets_through_with_the_callers_address(hosts: tuple[Gateway, Bridge, Bridge]) -> None:
+def test_the_tunnel_gets_through_with_the_callers_address(
+    hosts: tuple[Gateway, Bridge, Bridge],
+) -> None:
     gateway, _, _ = hosts
     # What cloudflared forwards from Cloudflare.
     headers = {"X-Forwarded-For": "203.0.113.9", "CF-Connecting-IP": "203.0.113.9"}
 
     assert httpx.post(f"{gateway.url}/mcp", headers=headers).status_code == 401
-    assert httpx.get(f"{gateway.url}/.well-known/oauth-authorization-server", headers=headers).status_code == 200
+    assert (
+        httpx.get(
+            f"{gateway.url}/.well-known/oauth-authorization-server", headers=headers
+        ).status_code
+        == 200
+    )
 
 
 def test_the_setup_scripts_start_the_gateway_without_proxy_headers() -> None:
     root = Path(__file__).parent.parent / "mcp-gateway"
-    for path in (root / "src" / "mcp_gateway" / "deploy" / "setup.sh", root / "README.md"):
-        starts = [line for line in path.read_text().splitlines() if "uvicorn mcp_gateway.server:main" in line
-                  and "--host 0.0.0.0" in line]
+    for path in (
+        root / "src" / "mcp_gateway" / "deploy" / "setup.sh",
+        root / "README.md",
+    ):
+        starts = [
+            line
+            for line in path.read_text().splitlines()
+            if "uvicorn mcp_gateway.server:main" in line and "--host 0.0.0.0" in line
+        ]
         assert starts and all("--no-proxy-headers" in line for line in starts), path
 
 
@@ -246,7 +346,10 @@ def test_a_bridge_on_a_new_port_reports_it_and_one_leaves(
     beta.start()
     new_url = f"http://127.0.0.1:{BridgeSettings.from_env().port}"
     deadline = time.monotonic() + 10
-    while next(host["url"] for host in gateway.hosts() if host["name"] == "beta") != new_url:
+    while (
+        next(host["url"] for host in gateway.hosts() if host["name"] == "beta")
+        != new_url
+    ):
         assert time.monotonic() < deadline, "the gateway didn't take the new address"
         time.sleep(0.05)
     tool(gateway, "start_agent", project="beta-app")

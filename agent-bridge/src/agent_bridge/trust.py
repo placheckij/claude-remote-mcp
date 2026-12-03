@@ -80,7 +80,9 @@ def trust_folder(config_dir: Path, folder: Path, trust_root: Path) -> bool:
             f"CLAUDE_CONFIG_DIR={config_dir} claude once on the agent host and log in."
         ) from None
     except ValueError:
-        raise TrustError(f"{path} is not valid JSON, so folder trust was not written") from None
+        raise TrustError(
+            f"{path} is not valid JSON, so folder trust was not written"
+        ) from None
     # Claude Code may leave null where an object is expected; treat it as empty.
     projects = config.get("projects") or {}
     config["projects"] = projects
