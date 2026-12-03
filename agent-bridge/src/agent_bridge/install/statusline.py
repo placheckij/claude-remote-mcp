@@ -132,8 +132,11 @@ def pause(config_dir: Path, ours: Callable[[str], bool]) -> Paused | None:
     such relay. Raises OSError, or ValueError for a settings.json that isn't JSON."""
     path, settings = _load(config_dir)
     status = settings.get("statusLine")
-    command = status.get("command") if isinstance(status, dict) else None
-    match = WRAPPED.fullmatch(command) if isinstance(command, str) else None
+    if not isinstance(status, dict) or not isinstance(
+        command := status.get("command"), str
+    ):
+        return None
+    match = WRAPPED.fullmatch(command)
     if match is None or not ours(_unquoted(match.group("relay"))):
         return None
     _, inner = unwrapped(command)
