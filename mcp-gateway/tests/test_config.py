@@ -88,14 +88,14 @@ def test_an_empty_setting_counts_as_unset(env: pytest.MonkeyPatch) -> None:
 
 def test_refuses_a_short_token(env: pytest.MonkeyPatch) -> None:
     env.setenv("MCP_GATEWAY_TOKEN", "short")
-    with pytest.raises(RuntimeError, match="MCP_GATEWAY_TOKEN: .*at least 32"):
+    with pytest.raises(RuntimeError, match=r"MCP_GATEWAY_TOKEN: .*at least 32"):
         Settings.from_env()
 
 
 def test_refuses_a_short_passphrase(env: pytest.MonkeyPatch) -> None:
     env.setenv("MCP_GATEWAY_OAUTH_PASSPHRASE", "hunter2")
     with pytest.raises(
-        RuntimeError, match="MCP_GATEWAY_OAUTH_PASSPHRASE: .*at least 16"
+        RuntimeError, match=r"MCP_GATEWAY_OAUTH_PASSPHRASE: .*at least 16"
     ):
         Settings.from_env()
 

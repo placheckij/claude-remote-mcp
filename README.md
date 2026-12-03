@@ -148,7 +148,8 @@ gateway and an agent-bridge work together, bump both majors and release both.
    merge that to main.
 2. Tag that commit on main and push the tag:
    `git tag agent-bridge-v0.3.0 && git push origin agent-bridge-v0.3.0`.
-3. The workflow runs CI, checks that the tag is the package's version, builds it, and waits
+3. The workflow runs CI and `pip-audit` on `uv.lock` (a known vulnerability stops the
+   release), checks that the tag is the package's version, builds it, and waits
    for approval in the `pypi` environment. Approve it in the run; it then publishes to PyPI
    through Trusted Publishing and creates the GitHub Release. For agent-bridge, it then
    updates the formula in [placheckij/homebrew-tap](https://github.com/placheckij/homebrew-tap)

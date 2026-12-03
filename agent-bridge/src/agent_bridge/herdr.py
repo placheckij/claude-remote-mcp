@@ -5,6 +5,7 @@ parses its JSON envelopes (`{"result": ...}` or `{"error": {"code", "message"}}`
 """
 
 import asyncio
+import contextlib
 import json
 import subprocess
 import sys
@@ -314,10 +315,8 @@ class Herdr:
         except BaseException:
             # Also on cancellation; shielded so the close itself isn't cancelled, and a
             # failing close must not replace the reason the start failed.
-            try:
+            with contextlib.suppress(Exception):
                 await asyncio.shield(self._json("workspace", "close", workspace_id))
-            except Exception:
-                pass
             raise
         return Started(started["agent"], notice is not None and shown == notice)
 

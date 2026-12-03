@@ -108,7 +108,7 @@ class Run:
                 self.run_checks()
             except Skip as reason:
                 print(f"skipped: {reason}")
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - any error fails this check
                 self.fail(f"{type(error).__name__}: {error}")
             finally:
                 for process in self.processes:

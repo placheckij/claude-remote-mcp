@@ -1031,7 +1031,7 @@ def test_start_agent_leaves_the_account_to_the_agent_host(
     fake.routes[("POST", "/agents")] = httpx.Response(
         201, json={**AGENT, "id": "w9:p1", "account": "personal"}
     )
-    is_error, text = call_tool(client, "start_agent", project="webapp")
+    _, text = call_tool(client, "start_agent", project="webapp")
     assert text.startswith("Started on the personal account: w9:p1")
     assert "account" not in start_body(fake)
 

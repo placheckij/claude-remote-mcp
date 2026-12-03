@@ -380,7 +380,7 @@ def test_windows_paths_are_one_word_in_git_bash_and_powershell(
         Path("C:/Users/Jan Kowalski/.local/bin/agent-bridge-statusline.exe")
     ) == ("C:/Users/JANKOW~1/.local/bin/AGENT-~1.EXE")
     monkeypatch.setattr(statusline, "_short_path", lambda path: path)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="can't hold unquoted"):
         statusline.relay_word(
             Path("C:/Users/Jan Kowalski/.local/bin/agent-bridge-statusline.exe")
         )

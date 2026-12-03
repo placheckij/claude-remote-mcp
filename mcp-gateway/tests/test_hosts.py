@@ -1349,7 +1349,7 @@ def test_a_change_taken_in_by_the_gateways_own_save_gets_a_client(
 def test_a_new_url_or_token_gets_a_new_client(
     tmp_path: Path, field: str, value: str
 ) -> None:
-    hosts, _, clients = hosts_on(tmp_path)
+    hosts, _, _ = hosts_on(tmp_path)
     old = hosts.all()[0].bridge
     path = tmp_path / "bridges.json"
     data = json.loads(path.read_text())
@@ -1533,7 +1533,7 @@ def test_emergency_broadcast_reaches_every_agent(make) -> None:
         assert "sender" not in body
         # Each request may take WAIT_MARGIN_S beyond it, all within the call's time.
         assert (
-            1 <= body["timeout_s"]
+            body["timeout_s"] >= 1
             and body["timeout_s"] + WAIT_MARGIN_S <= tools.MAX_WAIT_SECONDS
         )
 

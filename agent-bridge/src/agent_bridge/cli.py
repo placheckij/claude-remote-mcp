@@ -604,7 +604,7 @@ def _uninstall() -> int:
     return platform.uninstall(platform.system())
 
 
-def _platform(command: str):  # noqa: ANN202 - the platform's install module
+def _platform(command: str):  # The platform's install module.
     if sys.platform == "darwin":
         from agent_bridge.install import macos
 

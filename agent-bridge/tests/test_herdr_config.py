@@ -141,7 +141,7 @@ def test_a_config_it_cant_read_is_left_alone(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text("[session\n", encoding="utf-8")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(tomllib.TOMLDecodeError):
         turn_off_resume(path)
 
     assert path.read_text(encoding="utf-8") == "[session\n"
@@ -372,6 +372,6 @@ def test_a_session_key_that_isnt_a_table_is_refused_as_not_herdrs_config(
     path = tmp_path / "config.toml"
     path.write_text("session = 1\n", encoding="utf-8")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="isn't a table"):
         turn_off_resume(path)
     assert path.read_text(encoding="utf-8") == "session = 1\n"

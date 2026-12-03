@@ -1428,7 +1428,7 @@ def _oem() -> str:
 def _system32(*parts: str) -> str:
     """Windows' own program, by its full path: by name alone, Windows would look in the current
     folder first."""
-    return str(Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32", *parts))
+    return str(Path(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", *parts))
 
 
 def _powershell() -> str:
