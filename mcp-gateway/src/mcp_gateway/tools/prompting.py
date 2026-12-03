@@ -76,9 +76,6 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
         # An agent's prompt isn't waited for, but the bridge may take a while (behind another
         # agent's prompt, then until the agent starts on it), so it gets the longest wait.
         timeout_s = wait_seconds if shown_sender is None else MAX_WAIT_SECONDS
-        # A bridge from before senders ignores the field: it waits, refuses a busy agent, and
-        # types the text without the sender's id. It never says agent_busy to a sender.
-        old_bridge = f"{host.name}'s agent-bridge is too old to queue prompts from agents or say who sent them"
         try:
             result = await host.bridge.prompt(
                 bare, text, timeout_s, lines, sender=shown_sender
@@ -91,25 +88,17 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
                 "wait_for_agent before sending it again."
             )
         except BridgeError as error:
-            # Facts only. The owner keeps an older agent-bridge's text; an agent doesn't get its
-            # "answer it with answer_agent", which is not an agent's call.
+            # Facts only. Without what the agent asks (its screen couldn't be read), the owner
+            # keeps agent-bridge's text; an agent doesn't get its "answer it with
+            # answer_agent", which is not an agent's call.
             if error.code == "agent_blocked" and (
                 error.approval or shown_sender is not None
             ):
                 raise ToolError(not_sent_blocked(error.approval)) from error
-            if shown_sender is not None and error.code == "agent_busy":
-                raise ToolError(
-                    f"{str(error).rstrip('.')}. {old_bridge}. Update its agent-bridge."
-                ) from error
             raise ToolError(str(error)) from error
-        if result.get("delivery") in ("queued", "sent"):
+        if result["delivery"] in ("queued", "sent"):
             agent = {**result["agent"], "id": hosts.show(host, result["agent"]["id"])}
             return handed_over(result, agent)
-        if shown_sender is not None:
-            return (
-                f"{reported(host, result, timeout_s)}\n{old_bridge}: the agent got the text without "
-                "your id. Update its agent-bridge."
-            )
         return reported(host, result, wait_seconds)
 
     @mcp.tool(annotations=ACTION)
@@ -163,10 +152,6 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
             if problem := version_problem(one.name, info["api_version"]):
                 raise _Outdated(problem)
             agents = await one.bridge.list_agents()
-            if not isinstance(agents, list):
-                raise BridgeError(
-                    "The agent host answered /agents with something other than a list of agents."
-                )
             return [agent["id"] for agent in agents if wanted.matches(agent)]
 
         answers = await gather_hosts(asked, recipients_on, LIST_TIMEOUT_S)

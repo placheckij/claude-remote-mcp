@@ -23,6 +23,14 @@ START_TIMEOUT_S = 25
 # /info answers at once; it only runs `herdr --version`.
 INFO_TIMEOUT_S = 5
 
+# The keys the gateway reads from agent-bridge's answers; a current agent-bridge always
+# sends them, some as null.
+INFO_KEYS = ("name", "platform", "bridge_version", "bridge_id", "accounts")
+AGENT_KEYS = ("id", "name", "title", "status", "cwd", "question", "project", "account")
+STARTED_KEYS = (*AGENT_KEYS, "remote_control")
+RESULT_KEYS = ("agent", "output", "timed_out", "unconfirmed", "delivery", "approval")
+UNUSABLE = "The agent host's answer couldn't be used; update its agent-bridge."
+
 
 class BridgeError(Exception):
     """A refusal or failure reported by agent-bridge, with its human-readable message and,
@@ -39,7 +47,7 @@ class BridgeError(Exception):
         self.status = status
         # agent-bridge's error code (e.g. "agent_busy"), when it gave one.
         self.code = code
-        # agent_blocked: what the agent asks ({question, options}), from an agent-bridge that reads it.
+        # agent_blocked: what the agent asks ({question, options}), when agent-bridge could read it.
         self.approval = approval
 
 
@@ -110,7 +118,7 @@ class AgentBridge:
         # The gateway decides by api_version whether to call the host at all.
         if not isinstance(info, dict) or type(info.get("api_version")) is not int:
             raise BridgeError("The agent host answered /info without an API version.")
-        return info
+        return _with(info, INFO_KEYS)
 
     async def find_project(
         self, name: str, timeout: float = INFO_TIMEOUT_S
@@ -129,10 +137,16 @@ class AgentBridge:
         return found["cwd"]
 
     async def list_agents(self) -> list[dict]:
-        return await self._request("GET", "/agents")
+        agents = await self._request("GET", "/agents")
+        if not isinstance(agents, list):
+            raise BridgeError(
+                "The agent host answered /agents with something other than a list of agents."
+            )
+        return [_with(agent, AGENT_KEYS) for agent in agents]
 
     async def get_agent(self, agent_id: str) -> dict:
-        return await self._request("GET", f"/agents/{agent_id}")
+        agent = await self._request("GET", f"/agents/{agent_id}")
+        return _with(agent, (*AGENT_KEYS, "context"))
 
     async def read_output(self, agent_id: str, lines: int) -> dict:
         return await self._request(
@@ -149,24 +163,24 @@ class AgentBridge:
         message_type: str | None = None,
     ) -> dict:
         """`sender`: the sending agent's id, as the user sees it; None for the owner.
-        `message_type`: "emergency_broadcast" to have it queued whoever sends it; an
-        agent-bridge from before message types ignores it."""
+        `message_type`: "emergency_broadcast" to have it queued whoever sends it."""
         body = {"text": text, "timeout_s": timeout_s, "lines": lines}
         if sender is not None:
             body["sender"] = sender
         if message_type is not None:
             body["message_type"] = message_type
-        return await self._request(
+        result = await self._request(
             "POST",
             f"/agents/{agent_id}/prompt",
             json=body,
             timeout=timeout_s + WAIT_MARGIN_S,
         )
+        return _result(result)
 
     async def wait(
         self, agent_id: str, timeout_s: int, lines: int, expect_change: bool = False
     ) -> dict:
-        return await self._request(
+        result = await self._request(
             "POST",
             f"/agents/{agent_id}/wait",
             json={
@@ -176,6 +190,7 @@ class AgentBridge:
             },
             timeout=timeout_s + WAIT_MARGIN_S,
         )
+        return _result(result)
 
     async def send_keys(self, agent_id: str, keys: list[str]) -> None:
         await self._request("POST", f"/agents/{agent_id}/keys", json={"keys": keys})
@@ -190,14 +205,14 @@ class AgentBridge:
         timeout: float = START_TIMEOUT_S,
     ) -> dict:
         """Start in `project` (agent-bridge resolves it). Without a name the agent is named
-        after its folder. An agent-bridge before Remote Control ignores `remote_control` and
-        leaves it out of its answer."""
+        after its folder."""
         fields = {"project": project, "name": name, "account": account}
         body: dict[str, object] = {key: value for key, value in fields.items() if value}
         if remote_control:
             body["remote_control"] = True
         # Starting waits for Claude to boot and for the trust check.
-        return await self._request("POST", "/agents", json=body, timeout=timeout)
+        agent = await self._request("POST", "/agents", json=body, timeout=timeout)
+        return _with(agent, STARTED_KEYS)
 
     async def rename_agent(self, agent_id: str, name: str) -> dict:
         return await self._request("PATCH", f"/agents/{agent_id}", json={"name": name})
@@ -207,6 +222,20 @@ class AgentBridge:
 
     async def aclose(self) -> None:
         await self.client.aclose()
+
+
+def _with(answer: Any, keys: tuple[str, ...]) -> dict:
+    """`answer` if it is an object with every key in `keys`; refused otherwise."""
+    if not isinstance(answer, dict) or any(key not in answer for key in keys):
+        raise BridgeError(UNUSABLE)
+    return answer
+
+
+def _result(answer: Any) -> dict:
+    """A prompt's or wait's answer, with the agent it describes."""
+    result = _with(answer, RESULT_KEYS)
+    _with(result["agent"], AGENT_KEYS)
+    return result
 
 
 def _code(response: httpx.Response) -> str | None:

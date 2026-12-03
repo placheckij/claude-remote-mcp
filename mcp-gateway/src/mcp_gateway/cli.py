@@ -359,7 +359,7 @@ def _add(
         )
     info = asyncio.run(_info(url, connect(url, token)))
     if name is None:
-        name = info.get("name")
+        name = info["name"]
         # The bridge names itself after its hostname, which may not fit a host name here.
         if not isinstance(name, str) or not re.fullmatch(NAME_PATTERN, name):
             raise _Refused(
@@ -368,9 +368,9 @@ def _add(
             )
     registry.add(name, url, token, info)
     print(
-        f"Added {name} ({info.get('platform')}, agent-bridge {info.get('bridge_version')}) at {url}."
+        f"Added {name} ({info['platform']}, agent-bridge {info['bridge_version']}) at {url}."
     )
-    if problem := version_problem(name, info.get("api_version")):
+    if problem := version_problem(name, info["api_version"]):
         print(
             f"{problem} Until then it shows in list_agents, but isn't called.",
             file=sys.stderr,

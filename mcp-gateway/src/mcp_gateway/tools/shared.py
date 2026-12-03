@@ -63,16 +63,14 @@ class _Wanted:
     def matches(self, agent: dict) -> bool:
         if not self.in_project(agent):
             return False
-        return (
-            self.account is None or (agent.get("account") or "").lower() == self.account
-        )
+        return self.account is None or (agent["account"] or "").lower() == self.account
 
     def in_project(self, agent: dict) -> bool:
         if self.project is None:
             return True
         # As listed (the project, e.g. "webapp") or as its full path.
         below = self.project if self.project.endswith("/") else f"{self.project}/"
-        places = [folder(agent), agent.get("cwd") or ""]
+        places = [folder(agent), agent["cwd"] or ""]
         places = [place.replace("\\", "/").lower() for place in places]
         return any(place == self.project or place.startswith(below) for place in places)
 

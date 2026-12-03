@@ -118,7 +118,7 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
             raise ToolError(str(error)) from error
         started = (
             f"Started on the {agent['account']} account:"
-            if agent.get("account")
+            if agent["account"]
             else "Started"
         )
         # Started on the one host found; one not asked may have the project too.
@@ -127,9 +127,7 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
             if unasked
             else ""
         )
-        remote = _remote_control_note(
-            target.name, remote_control, agent.get("remote_control")
-        )
+        remote = _remote_control_note(remote_control, agent["remote_control"])
         # The account is said up front, not again in the agent's line.
         return (
             f"{started} {shown(target, {**agent, 'account': None})}{remote}{unchecked}"
@@ -214,15 +212,13 @@ def _is_absolute(project: str) -> bool:
     return posixpath.isabs(project) or PureWindowsPath(project).is_absolute()
 
 
-def _remote_control_note(host: str, asked: bool, state: str | None) -> str:
+def _remote_control_note(asked: bool, state: str) -> str:
     """What start_agent says about Remote Control, only when it isn't as asked: `state` is
-    the agent-bridge's, None from one before Remote Control."""
+    the agent-bridge's ("on", "off" or "blocked")."""
     if state == "blocked":
         return "\nRemote Control is off: the account's organization doesn't allow it."
     if state == "on" and not asked:
         return "\nRemote Control is still on: the host turns it on for every agent."
-    if asked and state is None:
-        return f"\nRemote Control is off: update {host}'s agent-bridge to turn it on."
     return ""
 
 
