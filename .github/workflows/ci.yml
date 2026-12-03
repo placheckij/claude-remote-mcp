@@ -49,8 +49,12 @@ jobs:
         run: uv run --frozen --package claude-remote-mcp-gateway pytest mcp-gateway
       # Exact, so packages the steps above installed from member dev groups are gone and the
       # root dev group alone has to cover this run. Keep it last for the same reason.
+      # The coverage report goes to the run's summary only: no external coverage service.
       - name: root tests (both packages in one run)
-        run: uv run --frozen --exact pytest
+        run: >-
+          uv run --frozen --exact pytest
+          --cov=agent_bridge --cov=mcp_gateway --cov-fail-under=92
+          --cov-report=term --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
 
   # Native Windows, for the agent-bridge only: the gateway runs on Linux.
   windows:
