@@ -25,6 +25,7 @@ from agent_bridge.schemas import (
     AgentSummary,
     ContextUse,
     HostInfo,
+    MessageType,
     Output,
     PromptResult,
     StartedAgent,
@@ -44,6 +45,9 @@ BLOCKED_MESSAGE = (
     "The agent is waiting for an answer to a question, so the prompt was not sent. Read the "
     "question with read_output and answer it with answer_agent first."
 )
+
+# Who a broadcast without a sender comes from: the person using the gateway.
+OWNER = "owner"
 
 # How long a wait with expect_change gives the agent to leave its old state; herdr's own
 # `agent prompt --wait` uses the same window.
@@ -194,10 +198,18 @@ class AgentService:
         return last_lines(await self.herdr.read(agent_id, min(rows, SNAPSHOT_LINES), source), lines)
 
     async def prompt(
-        self, agent_id: str, text: str, timeout_s: int | None, lines: int, sender: str | None = None
+        self,
+        agent_id: str,
+        text: str,
+        timeout_s: int | None,
+        lines: int,
+        sender: str | None = None,
+        message_type: MessageType = MessageType.MESSAGE,
     ) -> PromptResult:
+        if message_type == MessageType.EMERGENCY_BROADCAST:
+            return await self._send(agent_id, text, f"[broadcast from {sender or OWNER}]")
         if sender is not None:
-            return await self._send(agent_id, text, sender)
+            return await self._send(agent_id, text, f"[from {sender}]")
         lock = self._prompt_locks.setdefault(agent_id, asyncio.Lock())
         # An agent's prompt being typed, or just typed and not yet seen working (_send).
         if lock.locked() or self._locked(self._send_locks, agent_id):
@@ -222,10 +234,10 @@ class AgentService:
                     raise await self._blocked(agent_id) from error
                 raise
 
-    async def _send(self, agent_id: str, text: str, sender: str) -> PromptResult:
-        """Hand an agent's prompt over without waiting: typed into a busy agent, Claude Code
-        queues it and takes it in at its next step. Prefixed with the sender, so the agent
-        knows who wrote and where to reply."""
+    async def _send(self, agent_id: str, text: str, prefix: str) -> PromptResult:
+        """Hand an agent's prompt or a broadcast over without waiting: typed into a busy agent,
+        Claude Code queues it and takes it in at its next step. `prefix` names the sender, so
+        the agent knows who wrote and where to reply."""
         async with self._send_locks.setdefault(agent_id, asyncio.Lock()):
             agent = await self._controllable(agent_id)
             if agent.status == "blocked":
@@ -242,7 +254,7 @@ class AgentService:
                     raise await self._blocked(agent_id)
                 busy = started is not None
             try:
-                await self.herdr.prompt(agent_id, f"[from {sender}] {text}", None)
+                await self.herdr.prompt(agent_id, f"{prefix} {text}", None)
             except HerdrError as error:
                 # herdr checks again before typing; blocked since the check above.
                 if error.code == "agent_blocked":

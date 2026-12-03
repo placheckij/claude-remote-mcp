@@ -3,6 +3,7 @@
 Responses are trimmed to what a voice-driven caller needs; raw terminal output is capped.
 """
 
+from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, model_validator
@@ -61,6 +62,12 @@ class Output(BaseModel):
     truncated: bool
 
 
+class MessageType(StrEnum):
+    MESSAGE = "message"
+    # One prompt to a group of agents: queued if the agent is busy, whoever sends it.
+    EMERGENCY_BROADCAST = "emergency_broadcast"
+
+
 class PromptRequest(BaseModel):
     # The length check comes first, so its error names characters, not "items".
     text: Annotated[str, Field(min_length=1, max_length=MAX_PROMPT_CHARS), AfterValidator(_no_nul)]
@@ -70,6 +77,8 @@ class PromptRequest(BaseModel):
     # the owner, and from gateways before it. An agent's prompt is handed over without
     # waiting, and queued if the agent is busy. Becomes required in the next release.
     sender: str | None = Field(default=None, pattern=r"^(?:[a-z][a-z0-9-]{0,31}/)?w[0-9A-Za-z]+:p[0-9A-Za-z]+$")
+    # An emergency broadcast is handed over as an agent's prompt is, the owner's too.
+    message_type: MessageType = MessageType.MESSAGE
 
 
 class WaitRequest(BaseModel):

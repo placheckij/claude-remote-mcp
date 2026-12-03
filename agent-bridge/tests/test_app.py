@@ -1492,6 +1492,73 @@ def test_a_prompt_from_an_agent_to_a_working_agent_is_queued(root: Path) -> None
     ]
 
 
+def working_agent_runner(root: Path) -> FakeRunner:
+    return FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent(status="working", cwd=str(root / "project"))}),
+            ("agent", "prompt"): ok({"agent": agent(status="working")}),
+            ("agent", "wait"): ok({"agent": agent(status="working")}),
+        }
+    )
+
+
+def test_an_owners_emergency_broadcast_to_a_working_agent_is_queued(root: Path) -> None:
+    # The owner's prompt is otherwise refused while the agent works; a broadcast must reach
+    # every agent, so it is handed over as an agent's prompt is.
+    runner = working_agent_runner(root)
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "stop", "message_type": "emergency_broadcast"}
+    )
+    assert response.status_code == 200
+    assert response.json()["delivery"] == "queued"
+    assert runner.called("agent", "prompt") == [["agent", "prompt", "w1:p1", "[broadcast from owner] stop"]]
+
+
+def test_an_agents_emergency_broadcast_names_the_sender(root: Path) -> None:
+    runner = working_agent_runner(root)
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt",
+        headers=AUTH,
+        json={"text": "stop", "sender": "mac/w2:p1", "message_type": "emergency_broadcast"},
+    )
+    assert response.status_code == 200
+    assert runner.called("agent", "prompt") == [["agent", "prompt", "w1:p1", "[broadcast from mac/w2:p1] stop"]]
+
+
+def test_an_emergency_broadcast_to_a_blocked_agent_is_refused(root: Path) -> None:
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent(status="blocked", cwd=str(root / "project"))}),
+            ("agent", "read"): (0, PERMISSION, ""),
+        }
+    )
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "stop", "message_type": "emergency_broadcast"}
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "agent_blocked"
+    assert runner.called("agent", "prompt") == []
+
+
+def test_an_unknown_message_type_is_refused(root: Path) -> None:
+    runner = FakeRunner({})
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi", "message_type": "shout"}
+    )
+    assert response.status_code == 422
+    assert runner.calls == []
+
+
+def test_an_owners_message_to_a_working_agent_is_still_refused(root: Path) -> None:
+    runner = working_agent_runner(root)
+    response = client(runner, root).post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi", "message_type": "message"}
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "agent_busy"
+    assert runner.called("agent", "prompt") == []
+
+
 @pytest.mark.parametrize("status", ["working", "idle"])
 def test_an_agents_prompt_typed_is_reported_delivered_even_if_herdr_then_fails(root: Path, status: str) -> None:
     # Reported as a failure, it would be sent again and reach the agent twice.
