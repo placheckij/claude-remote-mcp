@@ -1092,3 +1092,91 @@ def test_an_old_bridges_refusal_to_the_owner_is_unchanged(make) -> None:
     gateway.route("mac", "POST", "/agents/w1:p1/prompt", blocked(None))
     is_error, text = gateway.call("send_prompt", agent_id="w1:p1", text="hi", sender="owner")
     assert is_error and text.endswith(BLOCKED_MESSAGE)
+
+
+def broadcast_bodies(gateway: Gateway, name: str) -> dict[str, dict]:
+    """The prompts a host's fake got, by agent id."""
+    return {
+        r.url.path.split("/")[2]: json.loads(r.content)
+        for r in gateway.fakes[name].requests if r.url.path.endswith("/prompt")
+    }
+
+
+def test_emergency_broadcast_reaches_every_agent(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("linux", "GET", "/agents", agents("w1:p1", "w2:p1"))
+    for name, agent_id in [("mac", "w1:p1"), ("linux", "w1:p1"), ("linux", "w2:p1")]:
+        gateway.route(name, "POST", f"/agents/{agent_id}/prompt", handed_over("queued"))
+    is_error, text = gateway.call("emergency_broadcast", text="stop", sender="owner")
+    assert not is_error
+    assert text == "Sent to 3 agents."
+    bodies = [*broadcast_bodies(gateway, "mac").values(), *broadcast_bodies(gateway, "linux").values()]
+    assert len(bodies) == 3
+    for body in bodies:
+        assert body["text"] == "stop" and body["message_type"] == "emergency_broadcast"
+        assert "sender" not in body
+        # Within the call's time, which also covers listing the agents.
+        assert 1 <= body["timeout_s"] <= tools.MAX_WAIT_SECONDS
+
+
+def test_emergency_broadcast_names_the_agents_that_missed_it(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("linux", "GET", "/agents", agents("w1:p1", "w2:p1"))
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", httpx.ReadTimeout("slow"))
+    gateway.route("linux", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    # An agent-bridge from before message types takes it as the owner's prompt: refused while working.
+    gateway.route("linux", "POST", "/agents/w2:p1/prompt", httpx.Response(409, json={
+        "error": {"code": "agent_busy", "message": "The agent is still working on an earlier request."},
+    }))
+    text = gateway.call("emergency_broadcast", text="stop", sender="owner")[1]
+    assert text == "Sent to 1 agent.\nNot received by 2 agents: mac/w1:p1, linux/w2:p1."
+
+
+def test_emergency_broadcast_skips_the_sender(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1", "w2:p1"))
+    gateway.route("linux", "GET", "/agents", agents())
+    gateway.route("mac", "POST", "/agents/w2:p1/prompt", handed_over("queued"))
+    text = gateway.call("emergency_broadcast", text="stop", sender="mac/w1:p1")[1]
+    assert text == "Sent to 1 agent."
+    bodies = broadcast_bodies(gateway, "mac")
+    assert list(bodies) == ["w2:p1"]
+    assert bodies["w2:p1"]["sender"] == "mac/w1:p1"
+
+
+def test_emergency_broadcast_by_project_and_host(make) -> None:
+    gateway = make(["mac", "linux"])
+    api = {**AGENT, "id": "w2:p1", "cwd": "/home/me/projects/api", "project": "api"}
+    gateway.route("linux", "GET", "/agents", httpx.Response(200, json=[AGENT, api]))
+    gateway.route("linux", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
+    text = gateway.call("emergency_broadcast", text="stop", sender="owner", project="webapp", host="linux")[1]
+    assert text == "Sent to 1 agent."
+    assert list(broadcast_bodies(gateway, "linux")) == ["w1:p1"]
+    assert "/agents" not in gateway.paths("mac")
+
+
+def test_emergency_broadcast_names_hosts_it_couldnt_reach(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("sent", "idle"))
+    gateway.fakes["linux"].down = True
+    text = gateway.call("emergency_broadcast", text="stop", sender="owner")[1]
+    assert text == "Sent to 1 agent.\nCouldn't reach linux."
+
+
+def test_emergency_broadcast_with_no_agents(make) -> None:
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("linux", "GET", "/agents", agents())
+    text = gateway.call("emergency_broadcast", text="stop", sender="owner", project="nothing-here")[1]
+    assert text == "No agents in nothing-here."
+    assert broadcast_bodies(gateway, "mac") == {}
+
+
+def test_emergency_broadcast_says_it_is_not_for_one_agent(make) -> None:
+    gateway = make(["mac"])
+    response = rpc(gateway.client, "tools/list", {})
+    (tool,) = [t for t in response.json()["result"]["tools"] if t["name"] == "emergency_broadcast"]
+    assert "Not for one-to-one messages" in tool["description"]

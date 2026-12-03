@@ -1,5 +1,7 @@
 """The MCP tools claude.ai sees; each one wraps an agent-bridge call."""
 
+import asyncio
+import logging
 import posixpath
 import re
 from pathlib import PureWindowsPath
@@ -13,7 +15,7 @@ from pydantic import AfterValidator, Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
-from mcp_gateway.bridge import INFO_TIMEOUT_S, START_TIMEOUT_S, BridgeError, BridgeTimeout
+from mcp_gateway.bridge import INFO_TIMEOUT_S, START_TIMEOUT_S, WAIT_MARGIN_S, BridgeError, BridgeTimeout
 from mcp_gateway.config import Settings
 from mcp_gateway.hosts import NO_HOSTS, Host, Hosts, gather_hosts, version_problem
 from mcp_gateway.oauth import LOGIN_PATH, GatewayOAuth
@@ -48,6 +50,8 @@ check with read_output before sending the same prompt again. Agent ids look like
 or "mac/w1:p1" with the host in front when several hosts are set up. send_prompt needs a
 sender: "owner" for the user in the Claude app; a Claude Code agent gives its own agent id,
 and its prompt is not waited for but queued if the other agent is busy.
+emergency_broadcast only when one prompt must reach a whole group of agents at once (all,
+a project's or a host's); never to message one agent.
 """
 
 
@@ -56,6 +60,9 @@ def instructions(hosts: list[str]) -> str:
     if not hosts:
         return INSTRUCTIONS + "No agent hosts are set up yet.\n"
     return INSTRUCTIONS + f"Agent hosts: {', '.join(hosts)}.\n"
+
+
+log = logging.getLogger(__name__)
 
 
 # Every tool sets all four hints: some directories (OpenAI's) reject a tool missing any.
@@ -101,6 +108,8 @@ WaitSeconds = Annotated[
     ),
 ]
 OWNER = "owner"
+# agent-bridge's message type for a prompt queued into every agent of a group.
+EMERGENCY_BROADCAST = "emergency_broadcast"
 # Who sends a prompt, as the caller says: nothing checks it. The owner's prompts are waited
 # for; agents' are handed over at once (queued if the agent is busy) and prefixed with this.
 Sender = Annotated[
@@ -318,6 +327,76 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
                 "your id. Update its agent-bridge."
             )
         return reported(host, result, wait_seconds)
+
+    @mcp.tool(annotations=ACTION)
+    async def emergency_broadcast(
+        text: Annotated[
+            str,
+            Field(min_length=1, max_length=MAX_PROMPT_CHARS, description="The prompt, as the user said it."),
+            AfterValidator(_no_nul),
+        ],
+        sender: Sender,
+        project: Annotated[
+            str | None,
+            Field(min_length=1, max_length=200, pattern=r"\S", description='Only agents in this project folder, e.g. "webapp".'),
+        ] = None,
+        host: Annotated[
+            str | None,
+            Field(pattern=f"^{NAME_PATTERN}$", description="Only this agent host's agents, as list_agents names it."),
+        ] = None,
+    ) -> str:
+        """Queue one prompt into every agent at once, or every agent in a project or on a
+        host. Only for a prompt the whole group must get together; busy agents take it in at
+        their next step. Not for one-to-one messages between the owner or an agent and
+        another agent: use send_prompt. Nothing is waited for; the reply names the agents
+        that didn't get it."""
+        began = monotonic()
+        shown_sender = None
+        if sender != OWNER:
+            sender_host, sender_bare = hosts.host_of(sender)
+            shown_sender = hosts.show(sender_host, sender_bare)
+        everywhere = hosts.all()
+        if not everywhere:
+            raise ToolError(NO_HOSTS)
+        asked = everywhere if host is None else [hosts.named(host)]
+        wanted = _Wanted(project, None)
+
+        async def recipients_on(one: Host) -> list[str]:
+            info = await hosts.info(one)
+            if problem := version_problem(one.name, info["api_version"]):
+                raise _Outdated(problem)
+            agents = await one.bridge.list_agents()
+            if not isinstance(agents, list):
+                raise BridgeError("The agent host answered /agents with something other than a list of agents.")
+            return [agent["id"] for agent in agents if wanted.matches(agent, root)]
+
+        answers = await gather_hosts(asked, recipients_on, LIST_TIMEOUT_S)
+        unreached = [one.name for one, answer in zip(asked, answers) if isinstance(answer, BaseException)]
+        targets = [
+            (one, bare)
+            for one, answer in zip(asked, answers) if not isinstance(answer, BaseException)
+            for bare in answer if hosts.show(one, bare) != shown_sender
+        ]
+        if not targets and not unreached:
+            where = f"{wanted} on {host}" if host is not None else str(wanted)
+            return f"No agents{where}." if where else "No agents are running."
+        # The whole call within MAX_WAIT_SECONDS: listing took some of it, and each request
+        # may take WAIT_MARGIN_S beyond the bridge's own timeout.
+        timeout_s = max(int(MAX_WAIT_SECONDS - WAIT_MARGIN_S - (monotonic() - began)), 1)
+        results = await asyncio.gather(
+            *(
+                one.bridge.prompt(bare, text, timeout_s, 1, sender=shown_sender, message_type=EMERGENCY_BROADCAST)
+                for one, bare in targets
+            ),
+            return_exceptions=True,
+        )
+        missed = []
+        for (one, bare), result in zip(targets, results):
+            if isinstance(result, BaseException):
+                if not isinstance(result, BridgeError):
+                    log.error("Broadcasting to %s failed unexpectedly", hosts.show(one, bare), exc_info=result)
+                missed.append(hosts.show(one, bare))
+        return _broadcast_reply(len(targets) - len(missed), missed, unreached)
 
     @mcp.tool(annotations=READ_ONLY)
     async def wait_for_agent(
@@ -621,6 +700,16 @@ def _by_host(everywhere: list[Host], answers: list, wanted: _Wanted) -> str:
     if empty:
         lines.append(f"No agents{wanted} on {_and(empty)}.")
     return "\n".join(lines + failed + _notes(answers))
+
+
+def _broadcast_reply(sent: int, missed: list[str], unreached: list[str]) -> str:
+    """emergency_broadcast's reply: facts only, read aloud."""
+    lines = [f"Sent to {count(sent, 'agent')}."]
+    if missed:
+        lines.append(f"Not received by {count(len(missed), 'agent')}: {', '.join(missed)}.")
+    if unreached:
+        lines.append(f"Couldn't reach {_and(unreached)}.")
+    return "\n".join(lines)
 
 
 def _and(names: list[str]) -> str:
