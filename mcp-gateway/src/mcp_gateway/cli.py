@@ -1,5 +1,6 @@
 """`mcp-gateway bridges …` adds, lists, renames and removes agent hosts in bridges.json;
 `mcp-gateway enroll` opens a window for agent-bridges to add themselves (enrollment.py);
+`mcp-gateway webhook key` makes the key a webhook service registers with (webhook.py);
 `mcp-gateway setup` installs this version as the service (deploy/setup.sh).
 
 The running gateway takes changes in before its next request. On the gateway host the
@@ -31,6 +32,7 @@ from mcp_gateway.config import ENV_FILE
 from mcp_gateway.enrollment import PREFIX, WINDOW_S, Enrollment, is_lan
 from mcp_gateway.hosts import Host, Hosts, version_problem
 from mcp_gateway.registry import NAME_PATTERN, Registry, RegistryError
+from mcp_gateway.webhook import WebhookState
 
 EXAMPLE_URL = "http://192.168.1.20:8765"
 # Where the gateway listens (setup.sh's PORT).
@@ -76,6 +78,10 @@ def main(
         if args.group == "enroll":
             _enroll(Enrollment(state_dir / "enrollment.json"), args.address or lan_address(), args.port, reachable)
             return 0
+        if args.group == "webhook":
+            print(WebhookState(state_dir / "webhook.json").new_key())
+            print("This is the webhook key; it replaces any previous one.", file=sys.stderr)
+            return 0
         registry = Registry(state_dir / "bridges.json")
         if args.command == "add":
             _add(registry, args.url, args.name, ask_token, connect)
@@ -112,6 +118,8 @@ def _parser() -> argparse.ArgumentParser:
     # setup.sh's wrapper sets MCP_GATEWAY_PORT to the port it serves on.
     port = int(os.environ.get("MCP_GATEWAY_PORT") or DEFAULT_PORT)
     enroll.add_argument("--port", type=int, default=port, help=f"the gateway's port (default {port})")
+    webhook = groups.add_parser("webhook", help="the outbound webhook").add_subparsers(dest="command", required=True)
+    webhook.add_parser("key", help="make the key a service registers with; replaces any previous one")
     bridges = groups.add_parser("bridges", help="the agent-bridges this gateway calls").add_subparsers(
         dest="command", required=True
     )
