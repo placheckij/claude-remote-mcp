@@ -20,7 +20,6 @@ from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import REMOTE_CONTROL_BLOCKED_TEXT, Herdr, HerdrError
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION, host_name, platform_name
 from agent_bridge.saved_agents import SavedAgent, forget
-from agent_bridge.state import StateError
 from agent_bridge.schemas import (
     AgentSummary,
     ContextUse,
@@ -33,6 +32,7 @@ from agent_bridge.schemas import (
     summarize,
 )
 from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question, read_approval
+from agent_bridge.state import StateError
 from agent_bridge.trust import CONFIG_FILE, TrustError, trust_folder
 
 log = logging.getLogger(__name__)

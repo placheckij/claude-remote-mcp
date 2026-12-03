@@ -125,6 +125,7 @@ uv sync --all-packages --frozen
 uv run --frozen --package claude-remote-mcp-agent-bridge pytest agent-bridge
 uv run --frozen --package claude-remote-mcp-gateway pytest mcp-gateway
 uv run --frozen --exact pytest   # both packages plus tests/ (enrollment end to end)
+uv run --frozen ruff check       # lint; `--fix` sorts imports
 ```
 
 ### Releasing

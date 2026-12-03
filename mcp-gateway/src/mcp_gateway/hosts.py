@@ -128,7 +128,7 @@ class Hosts:
         """Asks every host about itself at once and records the answers, as the gateway
         starts and `bridges list` does: their versions are current after an upgrade."""
         hosts = self.all()
-        return list(zip(hosts, await gather_hosts(hosts, self.info, INFO_TIMEOUT_S)))
+        return list(zip(hosts, await gather_hosts(hosts, self.info, INFO_TIMEOUT_S), strict=True))
 
     async def usable(self, host: Host) -> None:
         """Refuses a host whose bridge version the gateway doesn't call. The bridge may
