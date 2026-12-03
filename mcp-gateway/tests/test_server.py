@@ -223,8 +223,8 @@ def test_health_check_is_open_and_says_nothing(client: TestClient) -> None:
 def test_lists_the_tools(client: TestClient) -> None:
     tools = {tool["name"] for tool in rpc(client, "tools/list").json()["result"]["tools"]}
     assert tools == {
-        "list_agents", "agent_details", "read_output", "send_prompt", "wait_for_agent",
-        "answer_agent", "start_agent", "rename_agent", "stop_agent",
+        "list_agents", "agent_details", "read_output", "send_prompt", "emergency_broadcast",
+        "wait_for_agent", "answer_agent", "start_agent", "rename_agent", "stop_agent",
     }
 
 
@@ -784,6 +784,7 @@ HINTS = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
         ("wait_for_agent", (True, False, True, False)),
         # Sending again types the prompt again, and starting again starts a second agent.
         ("send_prompt", (False, False, False, False)),
+        ("emergency_broadcast", (False, False, False, False)),
         ("start_agent", (False, False, False, False)),
         # The agent's own name doesn't count as taken, so renaming again changes nothing.
         ("rename_agent", (False, False, True, False)),
@@ -807,7 +808,7 @@ def test_hints_are_checked_for_every_tool(client: TestClient) -> None:
     tools = {tool["name"] for tool in rpc(client, "tools/list").json()["result"]["tools"]}
     assert tools == {
         "list_agents", "agent_details", "read_output", "wait_for_agent", "send_prompt",
-        "start_agent", "rename_agent", "answer_agent", "stop_agent",
+        "emergency_broadcast", "start_agent", "rename_agent", "answer_agent", "stop_agent",
     }
 
 

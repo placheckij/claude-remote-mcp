@@ -115,12 +115,22 @@ class AgentBridge:
         return await self._request("GET", f"/agents/{agent_id}/output", params={"lines": lines})
 
     async def prompt(
-        self, agent_id: str, text: str, timeout_s: int, lines: int, sender: str | None = None
+        self,
+        agent_id: str,
+        text: str,
+        timeout_s: int,
+        lines: int,
+        sender: str | None = None,
+        message_type: str | None = None,
     ) -> dict:
-        """`sender`: the sending agent's id, as the user sees it; None for the owner."""
+        """`sender`: the sending agent's id, as the user sees it; None for the owner.
+        `message_type`: "emergency_broadcast" to have it queued whoever sends it; an
+        agent-bridge from before message types ignores it."""
         body = {"text": text, "timeout_s": timeout_s, "lines": lines}
         if sender is not None:
             body["sender"] = sender
+        if message_type is not None:
+            body["message_type"] = message_type
         return await self._request(
             "POST", f"/agents/{agent_id}/prompt", json=body, timeout=timeout_s + WAIT_MARGIN_S
         )

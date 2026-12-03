@@ -69,7 +69,9 @@ async def read_output(
 
 @router.post("/agents/{agent_id}/prompt")
 async def prompt(agent_id: AgentId, body: PromptRequest, agents: Agents) -> PromptResult:
-    return await agents.prompt(agent_id, body.text, body.timeout_s, body.lines, sender=body.sender)
+    return await agents.prompt(
+        agent_id, body.text, body.timeout_s, body.lines, sender=body.sender, message_type=body.message_type
+    )
 
 
 @router.post("/agents/{agent_id}/wait")
