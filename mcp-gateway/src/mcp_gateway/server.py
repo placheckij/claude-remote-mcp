@@ -27,6 +27,7 @@ from mcp_gateway.hosts import Hosts
 from mcp_gateway.oauth import GatewayOAuth
 from mcp_gateway.registry import Registry, RegistryError
 from mcp_gateway.tools import build_server, instructions
+from mcp_gateway.webhook import Deliverer, WebhookState, webhook_routes
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ def create_app(
     oauth: GatewayOAuth | None = None,
     enrollment: Enrollment | None = None,
     check_hosts: bool = True,
+    deliverer: Deliverer | None = None,
 ) -> ASGIApp:
     """`connect` makes the client for a bridge's URL and token; `check_hosts` asks every
     host about itself at startup."""
@@ -69,7 +71,12 @@ def create_app(
     )
     # In front of the token check: bridges have no OAuth token, and the routes check their own.
     enrollment = enrollment or Enrollment(settings.state_dir / "enrollment.json")
-    return enrollment_routes(app, registry, enrollment, connect)
+    deliverer = deliverer or Deliverer(WebhookState(settings.state_dir / "webhook.json"))
+
+    async def tool_names() -> set[str]:
+        return {tool.name for tool in await mcp.list_tools()}
+
+    return enrollment_routes(app, registry, enrollment, connect, webhook_routes(deliverer.state, deliverer, tool_names))
 
 
 class StatelessEdges:

@@ -31,6 +31,7 @@ or with a NUL character) come back the same way as one sentence.
 - [Configuration](#configuration)
 - [Agent hosts](#agent-hosts)
   - [Enrollment](#enrollment)
+  - [Webhook](#webhook)
 - [Security](#security)
 - [OAuth sign-in](#oauth-sign-in)
   - [One process](#one-process)
@@ -103,7 +104,7 @@ unset. An invalid setting stops startup with one line per problem, naming the va
 | Variable | |
 |---|---|
 | `MCP_GATEWAY_OAUTH_PASSPHRASE` | required, 16+ chars; typed on the [sign-in page](#oauth-sign-in) when the connector is added |
-| `MCP_GATEWAY_STATE_DIR` | required; where the gateway keeps its state, all mode 600: signed-in clients and token hashes (`oauth.json`), agent hosts (`bridges.json`) and the enrollment window (`enrollment.json`), e.g. `/var/lib/mcp-gateway`. The running gateway locks it (`oauth.lock`); see [One process](#one-process) |
+| `MCP_GATEWAY_STATE_DIR` | required; where the gateway keeps its state, all mode 600: signed-in clients and token hashes (`oauth.json`), agent hosts (`bridges.json`) the enrollment window (`enrollment.json`) and the webhook's key hash and registration (`webhook.json`), e.g. `/var/lib/mcp-gateway`. The running gateway locks it (`oauth.lock`); see [One process](#one-process) |
 | `MCP_GATEWAY_TOKEN` | optional, 32+ chars (the setup script takes only letters, digits, `. _ ~ + / -` and trailing `=`); the static token from before OAuth, still accepted as `Authorization: Bearer …` while set. Leave it unset unless a connector added with request headers still uses it |
 | `MCP_GATEWAY_PUBLIC_HOST` | required; the tunnel hostname in lowercase, e.g. `mcp.example.com`, as the `Host` check is exact (the setup script lowercases it). `/mcp` refuses any other `Host` but `127.0.0.1:*` and `localhost:*`. The OAuth issuer is `https://<host>` and the connector URL `https://<host>/mcp` |
 | `MCP_GATEWAY_BRIDGE_URL`, `MCP_GATEWAY_BRIDGE_TOKEN` | legacy, both or neither; see [Agent hosts](#agent-hosts) |
@@ -183,6 +184,40 @@ as a warning.
   gateway call nothing else. A VPN address such as Tailscale's 100.64/10 can't enroll; add
   such a host with `bridges add`, which takes any `http(s)://` URL.
 
+### Webhook
+
+```sh
+sudo mcp-gateway webhook key
+```
+
+prints the gateway key once and keeps only its hash in `webhook.json` (mode 600); a new
+one replaces the old. A service on the LAN registers with it:
+
+```sh
+curl -X POST http://192.168.1.10:8766/webhook \
+  -H "Authorization: Bearer <gateway key>" -H "Content-Type: application/json" \
+  -d '{"url": "http://192.168.1.20:9000/events", "secret": "<32+ printable characters>",
+       "tools": {"send_prompt": "both", "list_agents": "request"}}'
+```
+
+- **`url`** is a plain `http://` URL with a private, loopback or link-local IP address
+  (as for enrollment) and any path, without a query or fragment: `422 bad_url`
+  otherwise.
+- **`secret`** is at least 32 printable characters.
+- **`tools`** maps tool names to `"request"`, `"response"` or `"both"`; at least one, and
+  each must be a tool of the gateway (`422 unknown_tool` names the one that isn't).
+- **The test event.** Before saving, the gateway posts a signed `test` event to the URL
+  and waits up to 2 seconds for a 2xx. Otherwise it answers `502 test_failed` with the
+  reason, and the previous registration stays.
+- **One registration.** A successful `POST` answers `200` with the registration, its
+  secret shown as `"********"`, and replaces the previous one. There is no way to update
+  or remove it other than registering again.
+- **`GET /webhook`** with the same key answers `200` with that registration, or `404
+  not_registered`.
+- **Keys.** A missing or wrong key is `401`; five wrong ones from an address lock it out
+  for 15 minutes (`429`). Callers and paths are limited as for enrollment: `404` for
+  anything the tunnel forwarded or from outside the LAN, before the key is checked.
+
 ## Security
 
 What stands between the internet and an agent:
@@ -220,8 +255,9 @@ What stands between the internet and an agent:
 6. **Optional: Cloudflare Access** with a service token in front of the hostname (see
    below).
 
-mcp-gateway listens on every interface, so agent hosts can [enroll](#enrollment), but
-only the enrollment routes answer callers other than this host: `/mcp`, the sign-in and
+mcp-gateway listens on every interface, so agent hosts can [enroll](#enrollment) and a
+service can register a [webhook](#webhook), but only those routes (`/enroll`, `/bridges/*`,
+`/webhook`) answer callers other than this host: `/mcp`, the sign-in and
 everything else answer `404` to all but loopback, where cloudflared (or a reverse proxy
 installed by hand) calls from.
 

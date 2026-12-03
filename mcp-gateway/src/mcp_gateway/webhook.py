@@ -6,6 +6,7 @@ events for. The latest registration is the only one, and is kept in webhook.json
 
 WebhookState (here) is that file: the key, the failed attempts with it, the registration.
 Deliverer posts the signed events, each in its own task so that no tool call waits for one.
+webhook_routes is POST/GET /webhook, the LAN-only way to register and to read it back.
 """
 
 import asyncio
@@ -16,15 +17,18 @@ import logging
 import secrets
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError, field_validator
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
 
-from mcp_gateway.enrollment import Refused
+from mcp_gateway.enrollment import Refused, _body, _error, _peer, is_lan
 from mcp_gateway.files import locked, read_bytes, write_json
 from mcp_gateway.registry import check_token
 
@@ -38,6 +42,8 @@ SEQ_MAX = 2**32 - 1
 TIMEOUT_S = 2.0
 MAX_IN_FLIGHT = 32
 LOG_EVERY_S = 60
+
+WEBHOOK_PATH = "/webhook"
 
 Mode = Literal["request", "response", "both"]
 
@@ -259,3 +265,67 @@ class Deliverer:
         )
         self._failed = self._dropped = 0
         self._last_logged = now
+
+
+def webhook_routes(
+    state: WebhookState, deliverer: Deliverer, tool_names: Callable[[], Awaitable[set[str]]]
+) -> list[Route]:
+    """POST and GET /webhook, for enrollment_routes to serve to the LAN only."""
+
+    def masked(registration: Registration) -> Response:
+        return JSONResponse(registration.model_dump() | {"secret": "********"})
+
+    async def register(request: Request) -> Response:
+        state.check_key(_bearer(request), _peer(request))
+        registration = await _body(request, Registration)
+        _check_url(registration.url)
+        known = await tool_names()
+        for tool in registration.tools:
+            if tool not in known:
+                raise Refused(422, "unknown_tool", f"{tool} isn't one of the gateway's tools.")
+        if (reason := await deliverer.test(registration)) is not None:
+            raise Refused(502, "test_failed", f"The test event to {registration.url} failed: {reason}.")
+        state.register(registration)
+        return masked(registration)
+
+    async def show(request: Request) -> Response:
+        state.check_key(_bearer(request), _peer(request))
+        registration = state.registration()
+        if registration is None:
+            raise Refused(404, "not_registered", "No webhook is registered.")
+        return masked(registration)
+
+    def handled(endpoint):
+        async def handle(request: Request) -> Response:
+            try:
+                return await endpoint(request)
+            except Refused as error:
+                return _error(error.status, error.code, str(error))
+            except OSError as error:
+                log.error("Can't save the webhook (%s).", error)
+                return _error(500, "state_unwritable", "The gateway couldn't save the webhook; see its log.")
+
+        return handle
+
+    return [
+        Route(WEBHOOK_PATH, handled(register), methods=["POST"]),
+        Route(WEBHOOK_PATH, handled(show), methods=["GET"]),
+    ]
+
+
+def _bearer(request: Request) -> str:
+    scheme, _, key = request.headers.get("authorization", "").partition(" ")
+    return key if scheme.lower() == "bearer" else ""
+
+
+def _check_url(value: str) -> None:
+    """Refused unless an http:// URL with a LAN IP host and no query or fragment: the
+    gateway posts to it, and mustn't be made to post anywhere else."""
+    try:
+        url = httpx.URL(value)
+    except httpx.InvalidURL:
+        url = None
+    if url is None or url.scheme != "http" or not url.host or url.query or url.fragment or not is_lan(url.host):
+        raise Refused(
+            422, "bad_url", "The url must be like http://192.168.1.20:9000/events: http, a private IP address, no query."
+        )

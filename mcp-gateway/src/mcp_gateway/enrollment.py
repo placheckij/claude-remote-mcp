@@ -7,7 +7,7 @@ bridge, and adds it. The bridge reports its address on every start (PUT
 /bridges/{id}/address; its /info there is recorded, and a new one is checked the same
 way), renames itself (PUT
 /bridges/{id}/name) and removes itself on uninstall (DELETE /bridges/{id}), all with its
-own token.
+own token. Other LAN routes (the webhook's) can be handed in to be served the same way.
 
 The routes share the listener with /mcp but serve the LAN only: the tunnel doesn't
 publish them, and they answer 404 to anything it forwarded or that comes from elsewhere.
@@ -21,7 +21,7 @@ import logging
 import secrets
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import httpx
@@ -156,8 +156,9 @@ def enrollment_routes(
     registry: Registry,
     enrollment: Enrollment,
     connect: Callable[[str, str], AgentBridge],
+    lan_routes: Sequence[Route] = (),
 ) -> ASGIApp:
-    """`app` with the enrollment routes in front of it."""
+    """`app` with the enrollment routes, and `lan_routes` beside them, in front of it."""
 
     async def enroll(request: Request) -> Response:
         body = await _body(request, _EnrollRequest)
@@ -274,15 +275,19 @@ def enrollment_routes(
             Route("/bridges/{bridge_id}/address", handled(update_address), methods=["PUT"]),
             Route("/bridges/{bridge_id}/name", handled(rename), methods=["PUT"]),
             Route("/bridges/{bridge_id}", handled(unenroll), methods=["DELETE"]),
+            *lan_routes,
         ]
     )
+    lan_paths = {route.path for route in lan_routes}
 
     told = False
 
     async def routes(scope: Scope, receive: Receive, send: Send) -> None:
         nonlocal told
         # Only these paths: a Router would also take the lifespan events, which `app` needs.
-        if scope["type"] == "http" and (scope["path"] == "/enroll" or scope["path"].startswith("/bridges/")):
+        if scope["type"] == "http" and (
+            scope["path"] == "/enroll" or scope["path"].startswith("/bridges/") or scope["path"] in lan_paths
+        ):
             # Before routing: the Router's 405 for a wrong method, or plain-text 404 for a
             # wrong path, would tell outsiders which routes exist.
             if (reason := _outside(Request(scope))) is not None:

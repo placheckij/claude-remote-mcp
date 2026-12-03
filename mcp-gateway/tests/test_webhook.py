@@ -11,8 +11,11 @@ from pathlib import Path
 
 import httpx
 import pytest
+from starlette.testclient import TestClient
 
+from mcp_gateway.config import Settings
 from mcp_gateway.enrollment import Refused
+from mcp_gateway.server import create_app
 from mcp_gateway.webhook import SEQ_MAX, Deliverer, Registration, WebhookState
 
 SECRET = "s" * 32
@@ -283,3 +286,121 @@ async def test_no_registration_sends_nothing(tmp_path: Path) -> None:
     deliverer.response("id", "list_agents", True, "x")
     await deliverer.drain()
     await deliverer.aclose()
+
+
+URL = "http://192.168.1.20:9000/events"
+LAN = ("192.168.1.20", 50000)
+
+
+class Hook:
+    """The gateway app with a webhook state and a consumer answering by MockTransport."""
+
+    def __init__(self, state_dir: Path):
+        self.state = WebhookState(state_dir / "webhook.json")
+        self.key = self.state.new_key()
+        self.auth = {"Authorization": f"Bearer {self.key}"}
+        self.posts: list[httpx.Request] = []
+        self.status = 204
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            self.posts.append(request)
+            return httpx.Response(self.status)
+
+        deliverer = Deliverer(self.state, transport=httpx.MockTransport(answer))
+        settings = Settings(oauth_passphrase="p" * 24, state_dir=state_dir, public_host="mcp.example.com")
+        self.app = create_app(settings, deliverer=deliverer)
+
+    def client(self, peer: tuple[str, int] = LAN) -> TestClient:
+        # Not entered: the routes need no lifespan, which the MCP app allows only once.
+        return TestClient(self.app, base_url="http://192.168.1.10:8766", client=peer)
+
+    def register(self, headers=None, peer=LAN, **fields) -> httpx.Response:
+        body = {"url": URL, "secret": SECRET, "tools": {"send_prompt": "both"}, **fields}
+        return self.client(peer).post("/webhook", json=body, headers=self.auth if headers is None else headers)
+
+
+@pytest.fixture
+def hook(tmp_path: Path) -> Hook:
+    return Hook(tmp_path)
+
+
+def test_registers_a_webhook_after_its_test_event(hook: Hook) -> None:
+    response = hook.register(tools={"send_prompt": "both"})
+    assert response.status_code == 200
+    assert response.json() == {"url": URL, "secret": "********", "tools": {"send_prompt": "both"}}
+    (test,) = hook.posts
+    assert json.loads(test.content)["type"] == "test"
+    assert hook.client().get("/webhook", headers=hook.auth).json() == response.json()
+
+
+def test_a_failed_test_event_keeps_the_previous_registration(hook: Hook) -> None:
+    first = hook.register()
+    hook.status = 500
+    failed = hook.register(url="http://192.168.1.21:9000/other")
+    assert failed.status_code == 502
+    assert failed.json()["error"]["code"] == "test_failed"
+    assert "answered 500" in failed.json()["error"]["message"]
+    assert hook.client().get("/webhook", headers=hook.auth).json() == first.json()
+
+
+def test_a_new_registration_replaces_the_old(hook: Hook) -> None:
+    hook.register()
+    second = hook.register(url="http://192.168.1.21:9000/other", tools={"list_agents": "request"})
+    assert second.status_code == 200
+    got = hook.client().get("/webhook", headers=hook.auth).json()
+    assert got == {"url": "http://192.168.1.21:9000/other", "secret": "********", "tools": {"list_agents": "request"}}
+
+
+@pytest.mark.parametrize(
+    "url", ["https://192.168.1.20/x", "http://example.com/x", "http://8.8.8.8/x", "http://192.168.1.20/x?q=1",
+            "http://192.168.1.20/x#f", "nonsense"]
+)
+def test_refuses_a_url_off_the_lan(hook: Hook, url: str) -> None:
+    response = hook.register(url=url)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "bad_url"
+    assert hook.posts == []
+
+
+def test_refuses_an_unknown_tool_or_mode(hook: Hook) -> None:
+    unknown = hook.register(tools={"send_prompt": "both", "no_such_tool": "request"})
+    assert unknown.status_code == 422
+    assert unknown.json()["error"]["code"] == "unknown_tool"
+    assert "no_such_tool" in unknown.json()["error"]["message"]
+    mode = hook.register(tools={"send_prompt": "sometimes"})
+    assert mode.status_code == 422
+    assert mode.json()["error"]["code"] == "invalid_request"
+    assert hook.posts == []
+
+
+def test_refuses_a_short_secret(hook: Hook) -> None:
+    response = hook.register(secret="short")
+    assert response.status_code == 422
+    assert "short" not in response.text
+
+
+def test_wrong_or_missing_key_is_refused(hook: Hook) -> None:
+    for headers in ({}, {"Authorization": "Bearer " + "x" * 64}):
+        assert hook.register(headers=headers).status_code == 401
+        assert hook.client().get("/webhook", headers=headers).status_code == 401
+    assert hook.posts == []
+
+
+def test_get_without_a_registration_is_404(hook: Hook) -> None:
+    response = hook.client().get("/webhook", headers=hook.auth)
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_registered"
+
+
+@pytest.mark.parametrize("header", ["cf-connecting-ip", "cf-ray"])
+def test_the_tunnel_gets_404(hook: Hook, header: str) -> None:
+    headers = {**hook.auth, header: "1.2.3.4"}
+    assert hook.register(headers=headers).status_code == 404
+    assert hook.client().get("/webhook", headers=headers).status_code == 404
+    assert hook.posts == []
+
+
+def test_callers_off_the_lan_get_404(hook: Hook) -> None:
+    assert hook.register(peer=("8.8.8.8", 1)).status_code == 404
+    assert hook.client(("8.8.8.8", 1)).get("/webhook", headers=hook.auth).status_code == 404
+    assert hook.posts == []
