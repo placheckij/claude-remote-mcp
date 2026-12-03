@@ -104,6 +104,7 @@ class WebhookState:
             del self._locked_until[address]
             self._failures.pop(address, None)
         if hmac.compare_digest(_hash(key), key_sha256):
+            self._failures.pop(address, None)
             return
         self._failures[address] = self._failures.get(address, 0) + 1
         if self._failures[address] >= MAX_KEY_FAILURES_PER_ADDRESS:
@@ -171,6 +172,7 @@ class Deliverer:
         # Problems since the last warning, and when that was.
         self._failed = 0
         self._dropped = 0
+        self._last_error: str | None = None
         self._last_logged = float("-inf")
 
     def request(self, tool: str, arguments: dict) -> str | None:
@@ -198,7 +200,7 @@ class Deliverer:
         """Posts a test event to `registration` and waits: None on a 2xx, else why not."""
         try:
             status = await self._post(registration, "test", json.dumps(self._envelope("test", {})).encode())
-        except httpx.TimeoutException:
+        except (httpx.TimeoutException, TimeoutError):
             return f"didn't answer within {self._timeout_s:g} s"
         except Exception as error:
             return f"couldn't be reached ({type(error).__name__})"
@@ -237,9 +239,9 @@ class Deliverer:
                 self._problem(dropped=True)
                 return
             task = asyncio.create_task(self._deliver(registration, type_, body))
-        except Exception:
+        except Exception as error:
             log.exception("Webhook event could not be scheduled.")
-            self._problem()
+            self._problem(error=error)
             return
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -247,8 +249,8 @@ class Deliverer:
     async def _deliver(self, registration: Registration, type_: str, body: bytes) -> None:
         try:
             await self._post(registration, type_, body)
-        except Exception:
-            self._problem()
+        except Exception as error:
+            self._problem(error=error)
 
     async def _post(self, registration: Registration, type_: str, body: bytes) -> int:
         headers = {
@@ -256,9 +258,13 @@ class Deliverer:
             "X-Gateway-Signature": signature(registration.secret, body, int(self._clock())),
             "X-Gateway-Event": type_,
         }
-        return (await self._client.post(registration.url, content=body, headers=headers)).status_code
+        # httpx's timeout applies per phase; this one bounds the whole POST.
+        async with asyncio.timeout(self._timeout_s):
+            return (await self._client.post(registration.url, content=body, headers=headers)).status_code
 
-    def _problem(self, dropped: bool = False) -> None:
+    def _problem(self, dropped: bool = False, error: BaseException | None = None) -> None:
+        if error is not None:
+            self._last_error = type(error).__name__
         if dropped:
             self._dropped += 1
         else:
@@ -267,12 +273,15 @@ class Deliverer:
         if now - self._last_logged < LOG_EVERY_S:
             return
         log.warning(
-            "Webhook events not delivered since the last warning: %d failed, %d dropped (%d in flight).",
+            "Webhook events not delivered since the last warning: %d failed, %d dropped (%d in flight); "
+            "last error: %s.",
             self._failed,
             self._dropped,
             len(self._tasks),
+            self._last_error or "none",
         )
         self._failed = self._dropped = 0
+        self._last_error = None
         self._last_logged = now
 
 

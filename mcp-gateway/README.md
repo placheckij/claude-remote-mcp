@@ -104,7 +104,7 @@ unset. An invalid setting stops startup with one line per problem, naming the va
 | Variable | |
 |---|---|
 | `MCP_GATEWAY_OAUTH_PASSPHRASE` | required, 16+ chars; typed on the [sign-in page](#oauth-sign-in) when the connector is added |
-| `MCP_GATEWAY_STATE_DIR` | required; where the gateway keeps its state, all mode 600: signed-in clients and token hashes (`oauth.json`), agent hosts (`bridges.json`) the enrollment window (`enrollment.json`) and the webhook's key hash and registration (`webhook.json`), e.g. `/var/lib/mcp-gateway`. The running gateway locks it (`oauth.lock`); see [One process](#one-process) |
+| `MCP_GATEWAY_STATE_DIR` | required; where the gateway keeps its state, all mode 600: signed-in clients and token hashes (`oauth.json`), agent hosts (`bridges.json`), the enrollment window (`enrollment.json`) and the webhook's key hash and registration (`webhook.json`), e.g. `/var/lib/mcp-gateway`. The running gateway locks it (`oauth.lock`); see [One process](#one-process) |
 | `MCP_GATEWAY_TOKEN` | optional, 32+ chars (the setup script takes only letters, digits, `. _ ~ + / -` and trailing `=`); the static token from before OAuth, still accepted as `Authorization: Bearer …` while set. Leave it unset unless a connector added with request headers still uses it |
 | `MCP_GATEWAY_PUBLIC_HOST` | required; the tunnel hostname in lowercase, e.g. `mcp.example.com`, as the `Host` check is exact (the setup script lowercases it). `/mcp` refuses any other `Host` but `127.0.0.1:*` and `localhost:*`. The OAuth issuer is `https://<host>` and the connector URL `https://<host>/mcp` |
 | `MCP_GATEWAY_BRIDGE_URL`, `MCP_GATEWAY_BRIDGE_TOKEN` | legacy, both or neither; see [Agent hosts](#agent-hosts) |
@@ -201,8 +201,8 @@ curl -X POST http://192.168.1.10:8766/webhook \
 ```
 
 - **`url`** is a plain `http://` URL whose host is an IP address in a private range
-  (10/8, 172.16/12, 192.168/16, fc00::/7; not loopback or link-local, so never the
-  gateway itself) with any path, and no credentials, query or fragment: `422 bad_url`
+  (10/8, 172.16/12, 192.168/16, fc00::/7; not loopback, link-local or a metadata
+  address) with any path, and no credentials, query or fragment: `422 bad_url`
   otherwise.
 - **`secret`** is at least 32 printable characters.
 - **`tools`** maps tool names to `"request"`, `"response"` or `"both"`; at least one, and
@@ -227,7 +227,7 @@ or `"response"` in `tools` sends only that one; a call that is cancelled sends n
 
 ```json
 {"type": "request", "call_id": "6f1c…", "seq": 41, "gateway_run": "b2e0…", "at": "2026-12-03T08:15:02.123Z",
- "tool": "send_prompt", "arguments": {"agent_id": "mac/w1:p1", "prompt": "run the webapp tests", "sender": "owner"}}
+ "tool": "send_prompt", "arguments": {"agent_id": "mac/w1:p1", "text": "run the webapp tests", "sender": "owner"}}
 {"type": "response", "call_id": "6f1c…", "seq": 42, "gateway_run": "b2e0…", "at": "2026-12-03T08:15:09.480Z",
  "tool": "send_prompt", "ok": true, "reply": "…"}
 ```
@@ -237,7 +237,8 @@ or `"response"` in `tools` sends only that one; a call that is cancelled sends n
   `seq`, `gateway_run` and `at` (UTC, milliseconds).
 - **`seq`** counts every event from 0 to 2³²−1 and then starts again at 0; it also starts
   at 0 when the gateway starts, with a new `gateway_run` (uuid4). Within one
-  `gateway_run` a missing `seq` is an event that was lost. Events are posted at the same
+  `gateway_run` a gap in `seq` is an event that was lost or sent elsewhere: `test` events
+  from registrations, and events sent to a previous registration, use `seq` too. Events are posted at the same
   time, so they can arrive out of order: sort by `seq`.
 - **Signature.** Each POST has `X-Gateway-Event: <type>` and
   `X-Gateway-Signature: t=<unix seconds>,v1=<hex>`, where `<hex>` is the HMAC-SHA256,
@@ -248,9 +249,12 @@ or `"response"` in `tools` sends only that one; a call that is cancelled sends n
   import hashlib, hmac, time
 
   def verify(secret: str, header: str, body: bytes, max_age_s: int = 300) -> bool:
-      fields = dict(part.split("=", 1) for part in header.split(","))
-      expected = hmac.new(secret.encode(), fields["t"].encode() + b"." + body, hashlib.sha256).hexdigest()
-      return hmac.compare_digest(expected, fields.get("v1", "")) and abs(time.time() - int(fields["t"])) <= max_age_s
+      try:
+          fields = dict(part.split("=", 1) for part in header.split(","))
+          expected = hmac.new(secret.encode(), fields["t"].encode() + b"." + body, hashlib.sha256).hexdigest()
+          return hmac.compare_digest(expected, fields.get("v1", "")) and abs(time.time() - int(fields["t"])) <= max_age_s
+      except (ValueError, KeyError):
+          return False
   ```
 - **At most once.** No tool call waits for its events, and none is changed by them.
   Each is posted once, with a 2-second timeout, and never retried; the answer's status

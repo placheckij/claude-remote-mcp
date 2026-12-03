@@ -1,4 +1,5 @@
-"""The webhook's state: the gateway key and the registration."""
+"""The webhook: its state (key, registration), delivery of signed events, the /webhook
+routes, and the events around tool calls through /mcp."""
 
 import asyncio
 import hashlib
@@ -60,6 +61,17 @@ def test_wrong_keys_lock_out_one_address_for_a_while(tmp_path: Path) -> None:
     with pytest.raises(Refused) as again:
         state.check_key("x" * 64, "192.168.1.66")
     assert again.value.status == 401
+
+
+def test_a_correct_key_resets_the_wrong_key_count(tmp_path: Path) -> None:
+    state = WebhookState(tmp_path / "webhook.json")
+    key = state.new_key()
+    for _ in range(2):  # 4 wrong, 1 right, 4 wrong: never 5 in a row
+        for _ in range(4):
+            with pytest.raises(Refused) as refused:
+                state.check_key("x" * 64, "192.168.1.66")
+            assert refused.value.status == 401
+        state.check_key(key, "192.168.1.66")
 
 
 def test_no_key_says_how_to_make_one(tmp_path: Path) -> None:
@@ -249,6 +261,8 @@ async def test_a_dead_consumer_is_logged_at_most_once_a_minute(tmp_path: Path, c
     assert len(posts) == 3 and len(caplog.records) == 2
     assert "1 failed" in caplog.records[0].getMessage()
     assert "2 failed" in caplog.records[1].getMessage()
+    assert "ConnectError" in caplog.records[0].getMessage()
+    assert "ConnectError" in caplog.records[1].getMessage()
 
 
 @pytest.mark.asyncio
@@ -285,11 +299,18 @@ async def test_the_test_event_reports_why_it_failed(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_no_registration_sends_nothing(tmp_path: Path) -> None:
-    deliverer = Deliverer(WebhookState(tmp_path / "webhook.json"), transport=httpx.MockTransport(lambda r: 1 / 0))
+    posts: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        posts.append(request)
+        return httpx.Response(204)
+
+    deliverer = Deliverer(WebhookState(tmp_path / "webhook.json"), transport=httpx.MockTransport(record))
     assert deliverer.request("list_agents", {}) is None
     deliverer.response("id", "list_agents", True, "x")
     await deliverer.drain()
     await deliverer.aclose()
+    assert posts == []
 
 
 @pytest.mark.asyncio
@@ -338,6 +359,45 @@ async def test_proxy_variables_dont_reroute_events(tmp_path: Path, monkeypatch: 
 
 
 @pytest.mark.asyncio
+async def test_a_consumer_trickling_its_answer_is_cut_off_at_the_timeout(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def trickle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            head = await reader.readuntil(b"\r\n\r\n")
+            length = re.search(rb"content-length: *(\d+)", head, re.IGNORECASE)
+            await reader.readexactly(int(length.group(1)) if length else 0)
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n")
+            for _ in range(1000):  # a byte every 0.1 s: never idle for the 0.5 s per-phase timeout
+                writer.write(b"x")
+                await writer.drain()
+                await asyncio.sleep(0.1)
+        except (ConnectionError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(trickle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    state = WebhookState(tmp_path / "webhook.json")
+    registration = Registration(url=f"http://127.0.0.1:{port}/e", secret=SECRET, tools={"list_agents": "request"})
+    state.register(registration)
+    deliverer = Deliverer(state, timeout_s=0.5)
+    started = time.monotonic()
+    assert "within 0.5 s" in (await deliverer.test(registration) or "")
+    assert time.monotonic() - started < 1.5
+    started = time.monotonic()
+    with caplog.at_level(logging.WARNING, logger="mcp_gateway.webhook"):
+        deliverer.request("list_agents", {})
+        await deliverer.drain()
+    assert time.monotonic() - started < 1.5
+    assert "1 failed" in caplog.text and "TimeoutError" in caplog.text
+    await deliverer.aclose()
+    server.close()
+    await server.wait_closed()
+
+
+@pytest.mark.asyncio
 async def test_closing_lets_posts_finish_then_cancels_the_rest(tmp_path: Path) -> None:
     finished: list[str] = []
 
@@ -361,7 +421,6 @@ async def test_closing_lets_posts_finish_then_cancels_the_rest(tmp_path: Path) -
     await asyncio.wait_for(deliverer.drain(), 0.1)  # nothing left in flight
 
 
-URL = "http://192.168.1.20:9000/events"
 LAN = ("192.168.1.20", 50000)
 
 
