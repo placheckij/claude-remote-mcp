@@ -52,12 +52,18 @@ def create_app(
     except RegistryError as error:
         oauth.close()
         raise StartupError(str(error)) from None
-    legacy = (settings.bridge_url, settings.bridge_token) if settings.bridge_url else None
+    legacy = (
+        (settings.bridge_url, settings.bridge_token) if settings.bridge_url else None
+    )
     hosts = Hosts(registry, connect, legacy)
-    deliverer = deliverer or Deliverer(WebhookState(settings.state_dir / "webhook.json"))
+    deliverer = deliverer or Deliverer(
+        WebhookState(settings.state_dir / "webhook.json")
+    )
     mcp = build_server(settings, hosts, oauth, deliverer)
     # The instructions name the hosts, so they follow the registry.
-    hosts.on_change = lambda names: setattr(mcp._lowlevel_server, "instructions", instructions(names))
+    hosts.on_change = lambda names: setattr(
+        mcp._lowlevel_server, "instructions", instructions(names)
+    )
     hosts.on_change(registry.names())
     app = mcp.streamable_http_app(
         stateless_http=True,
@@ -78,7 +84,13 @@ def create_app(
     async def tool_names() -> set[str]:
         return {tool.name for tool in await mcp.list_tools()}
 
-    return enrollment_routes(app, registry, enrollment, connect, webhook_routes(deliverer.state, deliverer, tool_names))
+    return enrollment_routes(
+        app,
+        registry,
+        enrollment,
+        connect,
+        webhook_routes(deliverer.state, deliverer, tool_names),
+    )
 
 
 class StatelessEdges:
@@ -97,7 +109,12 @@ class StatelessEdges:
     """
 
     def __init__(
-        self, app: ASGIApp, hosts: Hosts, oauth: GatewayOAuth, deliverer: Deliverer, check_hosts: bool = True
+        self,
+        app: ASGIApp,
+        hosts: Hosts,
+        oauth: GatewayOAuth,
+        deliverer: Deliverer,
+        check_hosts: bool = True,
     ):
         self.app = app
         self.hosts = hosts
@@ -108,7 +125,11 @@ class StatelessEdges:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
-            await self.app(scope, self._refreshing_hosts_on_startup(receive), self._closing_hosts_on_shutdown(send))
+            await self.app(
+                scope,
+                self._refreshing_hosts_on_startup(receive),
+                self._closing_hosts_on_shutdown(send),
+            )
             return
         if scope["type"] == "http" and scope["path"] == "/mcp":
             origin = Headers(scope=scope).get("origin")
@@ -116,12 +137,21 @@ class StatelessEdges:
                 log.error(
                     "403 %s %s: Origin %r is not allowed (allowed: %s); the token was valid, "
                     "so if this is the Claude app, every call fails until the Origin is allowed",
-                    scope["method"], scope["path"], origin, ", ".join(ALLOWED_ORIGINS),
+                    scope["method"],
+                    scope["path"],
+                    origin,
+                    ", ".join(ALLOWED_ORIGINS),
                 )
-                await JSONResponse({"error": "origin not allowed"}, status_code=403)(scope, receive, send)
+                await JSONResponse({"error": "origin not allowed"}, status_code=403)(
+                    scope, receive, send
+                )
                 return
             if scope["method"] == "GET":
-                response = JSONResponse({"error": "method not allowed"}, status_code=405, headers={"Allow": "POST"})
+                response = JSONResponse(
+                    {"error": "method not allowed"},
+                    status_code=405,
+                    headers={"Allow": "POST"},
+                )
                 await response(scope, receive, send)
                 return
             await self.hosts.refresh()
@@ -144,7 +174,11 @@ class StatelessEdges:
         try:
             for host, answer in await self.hosts.ask_all():
                 if isinstance(answer, BridgeError):
-                    log.warning("%s didn't answer at the gateway's start (%s).", host.name, answer)
+                    log.warning(
+                        "%s didn't answer at the gateway's start (%s).",
+                        host.name,
+                        answer,
+                    )
         except Exception:
             log.exception("Couldn't ask the agent hosts about themselves at startup")
 
@@ -170,7 +204,13 @@ class LevelFormatter(logging.Formatter):
     a traceback gets it, since journald reads each line on its own.
     """
 
-    PRIORITIES = {logging.DEBUG: 7, logging.INFO: 6, logging.WARNING: 4, logging.ERROR: 3, logging.CRITICAL: 2}
+    PRIORITIES = {
+        logging.DEBUG: 7,
+        logging.INFO: 6,
+        logging.WARNING: 4,
+        logging.ERROR: 3,
+        logging.CRITICAL: 2,
+    }
 
     def __init__(self, journald: bool):
         super().__init__("%(message)s")

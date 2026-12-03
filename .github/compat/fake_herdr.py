@@ -45,7 +45,11 @@ def main(args: list[str]) -> int:
         return ok({"agents": agents})
     if command == ["agent", "get"]:
         found = [agent for agent in agents if agent["pane_id"] == args[2]]
-        return ok({"agent": found[0]}) if found else fail("agent_not_found", f"no agent {args[2]}")
+        return (
+            ok({"agent": found[0]})
+            if found
+            else fail("agent_not_found", f"no agent {args[2]}")
+        )
     if command == ["agent", "prompt"]:
         found = [agent for agent in agents if agent["pane_id"] == args[2]]
         if not found:
@@ -56,17 +60,30 @@ def main(args: list[str]) -> int:
         return ok({"agent": found[0]})
     if command == ["agent", "wait"]:
         found = [agent for agent in agents if agent["pane_id"] == args[2]]
-        return ok({"agent": found[0]}) if found else fail("agent_not_found", f"no agent {args[2]}")
+        return (
+            ok({"agent": found[0]})
+            if found
+            else fail("agent_not_found", f"no agent {args[2]}")
+        )
     if command == ["agent", "read"]:
         print("❯ ")
         return 0
     if command == ["workspace", "create"]:
         number = state["next_workspace"]
         state["next_workspace"] += 1
-        workspace = {"workspace_id": f"w{number}", "pane_id": f"w{number}:p1", "cwd": option(args, "--cwd")}
+        workspace = {
+            "workspace_id": f"w{number}",
+            "pane_id": f"w{number}:p1",
+            "cwd": option(args, "--cwd"),
+        }
         state["workspaces"].append(workspace)
         save(state)
-        return ok({"workspace": {"workspace_id": workspace["workspace_id"]}, "root_pane": {"pane_id": workspace["pane_id"]}})
+        return ok(
+            {
+                "workspace": {"workspace_id": workspace["workspace_id"]},
+                "root_pane": {"pane_id": workspace["pane_id"]},
+            }
+        )
     if command == ["agent", "start"]:
         pane_id = option(args, "--pane")
         workspace = next(w for w in state["workspaces"] if w["pane_id"] == pane_id)

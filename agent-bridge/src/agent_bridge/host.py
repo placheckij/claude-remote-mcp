@@ -19,5 +19,5 @@ def host_name() -> str:
 
 
 def platform_name() -> str:
-    """"darwin", "linux" or "windows" (sys.platform says "win32" on 64-bit Windows too)."""
+    """ "darwin", "linux" or "windows" (sys.platform says "win32" on 64-bit Windows too)."""
     return "windows" if sys.platform.startswith("win") else sys.platform

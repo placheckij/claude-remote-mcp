@@ -29,7 +29,10 @@ log = logging.getLogger(__name__)
 
 
 def create_app(
-    settings: Settings, herdr: Herdr | None = None, state: State | None = None, state_path: Path | None = None
+    settings: Settings,
+    herdr: Herdr | None = None,
+    state: State | None = None,
+    state_path: Path | None = None,
 ) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -39,7 +42,9 @@ def create_app(
             report = asyncio.create_task(keep_address(state, settings, state_path))
         keep_saved = None
         if settings.restore_agents:
-            keep_saved = asyncio.create_task(watch(app.state.agents, herdr, agents_file()))
+            keep_saved = asyncio.create_task(
+                watch(app.state.agents, herdr, agents_file())
+            )
         else:
             # Also when restore was turned off in the env file rather than by setup.
             await asyncio.to_thread(_drop_saved_agents)
@@ -71,7 +76,11 @@ def create_app(
 def _drop_saved_agents() -> None:
     """Remove agents.json and what a write or a lock left beside it."""
     path = agents_file()
-    for file in (path, path.with_name(f"{path.name}.tmp"), path.with_name(f"{path.name}.lock")):
+    for file in (
+        path,
+        path.with_name(f"{path.name}.tmp"),
+        path.with_name(f"{path.name}.lock"),
+    ):
         try:
             file.unlink(missing_ok=True)
         except OSError as error:

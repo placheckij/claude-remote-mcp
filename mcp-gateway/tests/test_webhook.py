@@ -84,17 +84,29 @@ def test_no_key_says_how_to_make_one(tmp_path: Path) -> None:
 def test_a_registration_survives_a_restart(tmp_path: Path) -> None:
     state = WebhookState(tmp_path / "webhook.json")
     assert state.registration() is None
-    registration = Registration(url="http://192.168.1.20:9000/hook", secret=SECRET, tools={"send_prompt": "both"})
+    registration = Registration(
+        url="http://192.168.1.20:9000/hook",
+        secret=SECRET,
+        tools={"send_prompt": "both"},
+    )
     state.register(registration)
     assert state.registration() == registration
     assert WebhookState(tmp_path / "webhook.json").registration() == registration
 
 
-def test_registering_keeps_the_key_and_replaces_the_registration(tmp_path: Path) -> None:
+def test_registering_keeps_the_key_and_replaces_the_registration(
+    tmp_path: Path,
+) -> None:
     state = WebhookState(tmp_path / "webhook.json")
     key = state.new_key()
-    state.register(Registration(url="http://192.168.1.20:9000", secret=SECRET, tools={"send_prompt": "both"}))
-    newer = Registration(url="http://192.168.1.21:9000", secret=SECRET, tools={"list_agents": "request"})
+    state.register(
+        Registration(
+            url="http://192.168.1.20:9000", secret=SECRET, tools={"send_prompt": "both"}
+        )
+    )
+    newer = Registration(
+        url="http://192.168.1.21:9000", secret=SECRET, tools={"list_agents": "request"}
+    )
     state.register(newer)
     state.check_key(key, "192.168.1.20")
     state.new_key()  # rotating the key leaves the registration
@@ -105,24 +117,48 @@ def test_registering_keeps_the_key_and_replaces_the_registration(tmp_path: Path)
 
 def test_a_registration_says_which_events_it_wants() -> None:
     registration = Registration(
-        url="http://192.168.1.20:9000", secret=SECRET, tools={"a": "request", "b": "response", "c": "both"}
+        url="http://192.168.1.20:9000",
+        secret=SECRET,
+        tools={"a": "request", "b": "response", "c": "both"},
     )
-    wanted = {(tool, kind) for tool in "abcd" for kind in ("request", "response") if registration.wants(tool, kind)}
-    assert wanted == {("a", "request"), ("b", "response"), ("c", "request"), ("c", "response")}
+    wanted = {
+        (tool, kind)
+        for tool in "abcd"
+        for kind in ("request", "response")
+        if registration.wants(tool, kind)
+    }
+    assert wanted == {
+        ("a", "request"),
+        ("b", "response"),
+        ("c", "request"),
+        ("c", "response"),
+    }
 
 
-@pytest.mark.parametrize("fields", [
-    {"secret": "short"},
-    {"secret": "é" * 32},
-    {"tools": {}},
-    {"tools": {"send_prompt": "sometimes"}},
-])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"secret": "short"},
+        {"secret": "é" * 32},
+        {"tools": {}},
+        {"tools": {"send_prompt": "sometimes"}},
+    ],
+)
 def test_a_registration_is_checked(fields: dict) -> None:
     with pytest.raises(ValueError):
-        Registration(**{"url": "http://192.168.1.20:9000", "secret": SECRET, "tools": {"a": "both"}, **fields})
+        Registration(
+            **{
+                "url": "http://192.168.1.20:9000",
+                "secret": SECRET,
+                "tools": {"a": "both"},
+                **fields,
+            }
+        )
 
 
-def test_an_unreadable_file_starts_over(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_an_unreadable_file_starts_over(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     (tmp_path / "webhook.json").write_text("{nope")
     state = WebhookState(tmp_path / "webhook.json")
     assert state.registration() is None and "webhook.json" in caplog.text
@@ -152,23 +188,37 @@ def make_deliverer(
         return await handler(request) if handler else httpx.Response(204)
 
     deliverer = Deliverer(
-        state, transport=httpx.MockTransport(record), clock=clock or (lambda: now), first_seq=first_seq, **options
+        state,
+        transport=httpx.MockTransport(record),
+        clock=clock or (lambda: now),
+        first_seq=first_seq,
+        **options,
     )
     return deliverer, posts
 
 
 @pytest.mark.asyncio
 async def test_an_event_is_signed_with_the_consumers_secret(tmp_path: Path) -> None:
-    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "both"}, now=1_700_000_000.0)
+    deliverer, posts = make_deliverer(
+        tmp_path, tools={"list_agents": "both"}, now=1_700_000_000.0
+    )
     call_id = deliverer.request("list_agents", {"sender": "owner"})
     await deliverer.drain()
     await deliverer.aclose()
     (post,) = posts
     t, v1 = post.headers["x-gateway-signature"].split(",")
     assert t == "t=1700000000"
-    assert v1 == "v1=" + hmac.new(SECRET.encode(), b"1700000000." + post.content, "sha256").hexdigest()
+    assert (
+        v1
+        == "v1="
+        + hmac.new(SECRET.encode(), b"1700000000." + post.content, "sha256").hexdigest()
+    )
     body = json.loads(post.content)
-    assert body["type"] == "request" and body["call_id"] == call_id and body["arguments"] == {"sender": "owner"}
+    assert (
+        body["type"] == "request"
+        and body["call_id"] == call_id
+        and body["arguments"] == {"sender": "owner"}
+    )
     assert body["tool"] == "list_agents" and body["at"] == "2023-11-14T22:13:20.000Z"
     assert body["gateway_run"] == deliverer.gateway_run
     assert post.headers["x-gateway-event"] == "request"
@@ -178,7 +228,9 @@ async def test_an_event_is_signed_with_the_consumers_secret(tmp_path: Path) -> N
 
 @pytest.mark.asyncio
 async def test_modes_choose_which_events_go_out(tmp_path: Path) -> None:
-    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "request", "read_output": "response"})
+    deliverer, posts = make_deliverer(
+        tmp_path, tools={"list_agents": "request", "read_output": "response"}
+    )
     first = deliverer.request("list_agents", {})
     deliverer.response(first, "list_agents", True, "ok")
     second = deliverer.request("read_output", {})
@@ -187,12 +239,16 @@ async def test_modes_choose_which_events_go_out(tmp_path: Path) -> None:
     await deliverer.drain()
     await deliverer.aclose()
     assert first and second
-    sent = sorted((json.loads(p.content)["tool"], json.loads(p.content)["type"]) for p in posts)
+    sent = sorted(
+        (json.loads(p.content)["tool"], json.loads(p.content)["type"]) for p in posts
+    )
     assert sent == [("list_agents", "request"), ("read_output", "response")]
 
 
 @pytest.mark.asyncio
-async def test_a_calls_two_events_share_its_id_and_seq_counts_up(tmp_path: Path) -> None:
+async def test_a_calls_two_events_share_its_id_and_seq_counts_up(
+    tmp_path: Path,
+) -> None:
     deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "both"})
     call_id = deliverer.request("list_agents", {})
     deliverer.response(call_id, "list_agents", True, "No agents are running.")
@@ -204,12 +260,18 @@ async def test_a_calls_two_events_share_its_id_and_seq_counts_up(tmp_path: Path)
     assert bodies[0]["call_id"] == bodies[1]["call_id"] == call_id
     assert bodies[1]["type"] == "response" and bodies[1]["ok"] is True
     assert bodies[1]["reply"] == "No agents are running." and "error" not in bodies[1]
-    assert bodies[2]["ok"] is False and bodies[2]["error"] == "Host is down" and "reply" not in bodies[2]
+    assert (
+        bodies[2]["ok"] is False
+        and bodies[2]["error"] == "Host is down"
+        and "reply" not in bodies[2]
+    )
 
 
 @pytest.mark.asyncio
 async def test_seq_starts_over_after_its_maximum(tmp_path: Path) -> None:
-    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "both"}, first_seq=SEQ_MAX)
+    deliverer, posts = make_deliverer(
+        tmp_path, tools={"list_agents": "both"}, first_seq=SEQ_MAX
+    )
     call_id = deliverer.request("list_agents", {})
     deliverer.response(call_id, "list_agents", True, "No agents are running.")
     await deliverer.drain()
@@ -218,14 +280,18 @@ async def test_seq_starts_over_after_its_maximum(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_past_the_cap_events_are_dropped_and_logged_once(tmp_path: Path, caplog) -> None:
+async def test_past_the_cap_events_are_dropped_and_logged_once(
+    tmp_path: Path, caplog
+) -> None:
     release = asyncio.Event()
 
     async def blocked(request: httpx.Request) -> httpx.Response:
         await release.wait()
         return httpx.Response(204)
 
-    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "request"}, handler=blocked, max_in_flight=2)
+    deliverer, posts = make_deliverer(
+        tmp_path, tools={"list_agents": "request"}, handler=blocked, max_in_flight=2
+    )
     with caplog.at_level(logging.WARNING, logger="mcp_gateway.webhook"):
         for _ in range(3):
             deliverer.request("list_agents", {})
@@ -240,7 +306,9 @@ async def test_past_the_cap_events_are_dropped_and_logged_once(tmp_path: Path, c
 
 
 @pytest.mark.asyncio
-async def test_a_dead_consumer_is_logged_at_most_once_a_minute(tmp_path: Path, caplog) -> None:
+async def test_a_dead_consumer_is_logged_at_most_once_a_minute(
+    tmp_path: Path, caplog
+) -> None:
     now = [1_700_000_000.0]
 
     async def dead(request: httpx.Request) -> httpx.Response:
@@ -268,7 +336,9 @@ async def test_a_dead_consumer_is_logged_at_most_once_a_minute(tmp_path: Path, c
 @pytest.mark.asyncio
 async def test_a_bad_url_is_counted_not_raised(tmp_path: Path, caplog) -> None:
     deliverer, _ = make_deliverer(tmp_path, tools={"list_agents": "request"})
-    deliverer.state.register(Registration(url="not a url", secret=SECRET, tools={"list_agents": "request"}))
+    deliverer.state.register(
+        Registration(url="not a url", secret=SECRET, tools={"list_agents": "request"})
+    )
     with caplog.at_level(logging.WARNING, logger="mcp_gateway.webhook"):
         deliverer.request("list_agents", {})
         await deliverer.drain()
@@ -278,7 +348,11 @@ async def test_a_bad_url_is_counted_not_raised(tmp_path: Path, caplog) -> None:
 
 @pytest.mark.asyncio
 async def test_the_test_event_reports_why_it_failed(tmp_path: Path) -> None:
-    answers: list = [httpx.Response(204), httpx.Response(500), httpx.ReadTimeout("slow")]
+    answers: list = [
+        httpx.Response(204),
+        httpx.Response(500),
+        httpx.ReadTimeout("slow"),
+    ]
 
     async def answer(request: httpx.Request) -> httpx.Response:
         result = answers.pop(0)
@@ -286,7 +360,9 @@ async def test_the_test_event_reports_why_it_failed(tmp_path: Path) -> None:
             raise result
         return result
 
-    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "both"}, handler=answer)
+    deliverer, posts = make_deliverer(
+        tmp_path, tools={"list_agents": "both"}, handler=answer
+    )
     registration = Registration(url=URL, secret=SECRET, tools={"list_agents": "both"})
     assert await deliverer.test(registration) is None
     assert await deliverer.test(registration) == "answered 500"
@@ -305,7 +381,9 @@ async def test_no_registration_sends_nothing(tmp_path: Path) -> None:
         posts.append(request)
         return httpx.Response(204)
 
-    deliverer = Deliverer(WebhookState(tmp_path / "webhook.json"), transport=httpx.MockTransport(record))
+    deliverer = Deliverer(
+        WebhookState(tmp_path / "webhook.json"), transport=httpx.MockTransport(record)
+    )
     assert deliverer.request("list_agents", {}) is None
     deliverer.response("id", "list_agents", True, "x")
     await deliverer.drain()
@@ -314,7 +392,9 @@ async def test_no_registration_sends_nothing(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_request_event_has_the_arguments_as_they_were_at_the_call(tmp_path: Path) -> None:
+async def test_the_request_event_has_the_arguments_as_they_were_at_the_call(
+    tmp_path: Path,
+) -> None:
     deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "request"})
     arguments = {"sender": "mac/w1:p1", "host": {"name": "mac"}}
     deliverer.request("list_agents", arguments)
@@ -323,14 +403,21 @@ async def test_the_request_event_has_the_arguments_as_they_were_at_the_call(tmp_
     await deliverer.drain()
     await deliverer.aclose()
     (post,) = posts
-    assert json.loads(post.content)["arguments"] == {"sender": "mac/w1:p1", "host": {"name": "mac"}}
+    assert json.loads(post.content)["arguments"] == {
+        "sender": "mac/w1:p1",
+        "host": {"name": "mac"},
+    }
 
 
 @pytest.mark.asyncio
-async def test_proxy_variables_dont_reroute_events(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_proxy_variables_dont_reroute_events(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     received: list[bytes] = []
 
-    async def consumer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def consumer(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
         head = await reader.readuntil(b"\r\n\r\n")
         length = re.search(rb"content-length: *(\d+)", head, re.IGNORECASE)
         await reader.readexactly(int(length.group(1)) if length else 0)
@@ -347,7 +434,13 @@ async def test_proxy_variables_dont_reroute_events(tmp_path: Path, monkeypatch: 
     for name in ("NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
     state = WebhookState(tmp_path / "webhook.json")
-    state.register(Registration(url=f"http://127.0.0.1:{port}/events", secret=SECRET, tools={"list_agents": "both"}))
+    state.register(
+        Registration(
+            url=f"http://127.0.0.1:{port}/events",
+            secret=SECRET,
+            tools={"list_agents": "both"},
+        )
+    )
     # httpx's own transport: given one, httpx ignores the proxy variables anyway.
     deliverer = Deliverer(state)
     deliverer.request("list_agents", {})
@@ -362,13 +455,17 @@ async def test_proxy_variables_dont_reroute_events(tmp_path: Path, monkeypatch: 
 async def test_a_consumer_trickling_its_answer_is_cut_off_at_the_timeout(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    async def trickle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def trickle(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
         try:
             head = await reader.readuntil(b"\r\n\r\n")
             length = re.search(rb"content-length: *(\d+)", head, re.IGNORECASE)
             await reader.readexactly(int(length.group(1)) if length else 0)
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n")
-            for _ in range(1000):  # a byte every 0.1 s: never idle for the 0.5 s per-phase timeout
+            for _ in range(
+                1000
+            ):  # a byte every 0.1 s: never idle for the 0.5 s per-phase timeout
                 writer.write(b"x")
                 await writer.drain()
                 await asyncio.sleep(0.1)
@@ -380,7 +477,11 @@ async def test_a_consumer_trickling_its_answer_is_cut_off_at_the_timeout(
     server = await asyncio.start_server(trickle, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
     state = WebhookState(tmp_path / "webhook.json")
-    registration = Registration(url=f"http://127.0.0.1:{port}/e", secret=SECRET, tools={"list_agents": "request"})
+    registration = Registration(
+        url=f"http://127.0.0.1:{port}/e",
+        secret=SECRET,
+        tools={"list_agents": "request"},
+    )
     state.register(registration)
     deliverer = Deliverer(state, timeout_s=0.5)
     started = time.monotonic()
@@ -410,7 +511,10 @@ async def test_closing_lets_posts_finish_then_cancels_the_rest(tmp_path: Path) -
         return httpx.Response(204)
 
     deliverer, posts = make_deliverer(
-        tmp_path, tools={"list_agents": "request", "stop_agent": "request"}, handler=answer, timeout_s=0.5
+        tmp_path,
+        tools={"list_agents": "request", "stop_agent": "request"},
+        handler=answer,
+        timeout_s=0.5,
     )
     deliverer.request("list_agents", {})
     deliverer.request("stop_agent", {})
@@ -439,7 +543,11 @@ class Hook:
             return httpx.Response(self.status)
 
         deliverer = Deliverer(self.state, transport=httpx.MockTransport(answer))
-        settings = Settings(oauth_passphrase="p" * 24, state_dir=state_dir, public_host="mcp.example.com")
+        settings = Settings(
+            oauth_passphrase="p" * 24,
+            state_dir=state_dir,
+            public_host="mcp.example.com",
+        )
         self.app = create_app(settings, deliverer=deliverer)
 
     def client(self, peer: tuple[str, int] = LAN) -> TestClient:
@@ -447,8 +555,15 @@ class Hook:
         return TestClient(self.app, base_url="http://192.168.1.10:8766", client=peer)
 
     def register(self, headers=None, peer=LAN, **fields) -> httpx.Response:
-        body = {"url": URL, "secret": SECRET, "tools": {"send_prompt": "both"}, **fields}
-        return self.client(peer).post("/webhook", json=body, headers=self.auth if headers is None else headers)
+        body = {
+            "url": URL,
+            "secret": SECRET,
+            "tools": {"send_prompt": "both"},
+            **fields,
+        }
+        return self.client(peer).post(
+            "/webhook", json=body, headers=self.auth if headers is None else headers
+        )
 
 
 @pytest.fixture
@@ -459,7 +574,11 @@ def hook(tmp_path: Path) -> Hook:
 def test_registers_a_webhook_after_its_test_event(hook: Hook) -> None:
     response = hook.register(tools={"send_prompt": "both"})
     assert response.status_code == 200
-    assert response.json() == {"url": URL, "secret": "********", "tools": {"send_prompt": "both"}}
+    assert response.json() == {
+        "url": URL,
+        "secret": "********",
+        "tools": {"send_prompt": "both"},
+    }
     (test,) = hook.posts
     assert json.loads(test.content)["type"] == "test"
     assert hook.client().get("/webhook", headers=hook.auth).json() == response.json()
@@ -477,17 +596,35 @@ def test_a_failed_test_event_keeps_the_previous_registration(hook: Hook) -> None
 
 def test_a_new_registration_replaces_the_old(hook: Hook) -> None:
     hook.register()
-    second = hook.register(url="http://192.168.1.21:9000/other", tools={"list_agents": "request"})
+    second = hook.register(
+        url="http://192.168.1.21:9000/other", tools={"list_agents": "request"}
+    )
     assert second.status_code == 200
     got = hook.client().get("/webhook", headers=hook.auth).json()
-    assert got == {"url": "http://192.168.1.21:9000/other", "secret": "********", "tools": {"list_agents": "request"}}
+    assert got == {
+        "url": "http://192.168.1.21:9000/other",
+        "secret": "********",
+        "tools": {"list_agents": "request"},
+    }
 
 
 @pytest.mark.parametrize(
-    "url", ["https://192.168.1.20/x", "http://example.com/x", "http://8.8.8.8/x", "http://192.168.1.20/x?q=1",
-            "http://192.168.1.20/x#f", "nonsense", "http://127.0.0.1:9000/x", "http://169.254.169.254/x",
-            "http://[fe80::1]/x", "http://[::1]/x", "http://0.0.0.0/x", "http://[::ffff:8.8.8.8]/x",
-            "http://user:pass@192.168.1.20/x"]
+    "url",
+    [
+        "https://192.168.1.20/x",
+        "http://example.com/x",
+        "http://8.8.8.8/x",
+        "http://192.168.1.20/x?q=1",
+        "http://192.168.1.20/x#f",
+        "nonsense",
+        "http://127.0.0.1:9000/x",
+        "http://169.254.169.254/x",
+        "http://[fe80::1]/x",
+        "http://[::1]/x",
+        "http://0.0.0.0/x",
+        "http://[::ffff:8.8.8.8]/x",
+        "http://user:pass@192.168.1.20/x",
+    ],
 )
 def test_refuses_a_url_off_the_lan(hook: Hook, url: str) -> None:
     response = hook.register(url=url)
@@ -497,8 +634,13 @@ def test_refuses_a_url_off_the_lan(hook: Hook, url: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "url", ["http://10.0.0.5:9000/events", "http://172.16.0.9/x", "http://[fd00::5]:9000/x",
-            "http://[::ffff:192.168.1.20]/x"]
+    "url",
+    [
+        "http://10.0.0.5:9000/events",
+        "http://172.16.0.9/x",
+        "http://[fd00::5]:9000/x",
+        "http://[::ffff:192.168.1.20]/x",
+    ],
 )
 def test_accepts_a_private_address(hook: Hook, url: str) -> None:
     assert hook.register(url=url).status_code == 200
@@ -544,7 +686,10 @@ def test_the_tunnel_gets_404(hook: Hook, header: str) -> None:
 
 def test_callers_off_the_lan_get_404(hook: Hook) -> None:
     assert hook.register(peer=("8.8.8.8", 1)).status_code == 404
-    assert hook.client(("8.8.8.8", 1)).get("/webhook", headers=hook.auth).status_code == 404
+    assert (
+        hook.client(("8.8.8.8", 1)).get("/webhook", headers=hook.auth).status_code
+        == 404
+    )
     assert hook.posts == []
 
 
@@ -558,12 +703,24 @@ CLOUDFLARED = ("127.0.0.1", 50000)
 BRIDGE_TOKEN = "b" * 32
 BRIDGE_URL = "http://mac.lan:8765"
 INFO = {
-    "api_version": 2, "name": "mac", "platform": "darwin", "bridge_version": "0.1.0", "herdr_version": "0.9.5",
-    "roots": ["/Users/me/projects"], "projects_root": "/Users/me/projects", "accounts": [], "max_agents": 10,
+    "api_version": 2,
+    "name": "mac",
+    "platform": "darwin",
+    "bridge_version": "0.1.0",
+    "herdr_version": "0.9.5",
+    "roots": ["/Users/me/projects"],
+    "projects_root": "/Users/me/projects",
+    "accounts": [],
+    "max_agents": 10,
 }
 AGENT = {
-    "id": "w1:p1", "name": "webapp", "title": "repo-1", "status": "idle", "cwd": "/home/me/projects/webapp",
-    "workspace_id": "w1", "project": "webapp",
+    "id": "w1:p1",
+    "name": "webapp",
+    "title": "repo-1",
+    "status": "idle",
+    "cwd": "/home/me/projects/webapp",
+    "workspace_id": "w1",
+    "project": "webapp",
 }
 OTHER_URL = "http://192.168.1.21:9000/events"
 OTHER_SECRET = "o" * 32
@@ -577,7 +734,11 @@ class Gateway:
         state_dir.mkdir()
         self.state_dir = state_dir
         # The fake agent-bridge's answers by (method, path).
-        self.bridge = bridge if bridge is not None else {("GET", "/info"): httpx.Response(200, json=INFO)}
+        self.bridge = (
+            bridge
+            if bridge is not None
+            else {("GET", "/info"): httpx.Response(200, json=INFO)}
+        )
         Registry(state_dir / "bridges.json").add("mac", BRIDGE_URL, BRIDGE_TOKEN, INFO)
         self.posts: list[httpx.Request] = []
         self.hanging = False
@@ -589,13 +750,23 @@ class Gateway:
                 await asyncio.Event().wait()
             return httpx.Response(204)
 
-        self.deliverer = Deliverer(WebhookState(state_dir / "webhook.json"), transport=httpx.MockTransport(consume))
+        self.deliverer = Deliverer(
+            WebhookState(state_dir / "webhook.json"),
+            transport=httpx.MockTransport(consume),
+        )
         settings = Settings(
-            token=MCP_TOKEN, oauth_passphrase="p" * 24, state_dir=state_dir, public_host=MCP_HOST,
+            token=MCP_TOKEN,
+            oauth_passphrase="p" * 24,
+            state_dir=state_dir,
+            public_host=MCP_HOST,
             projects_root="/home/me/projects",
         )
-        app = create_app(settings, self.connect, check_hosts=False, deliverer=self.deliverer)
-        self.client = TestClient(app, base_url=f"https://{MCP_HOST}", client=CLOUDFLARED)
+        app = create_app(
+            settings, self.connect, check_hosts=False, deliverer=self.deliverer
+        )
+        self.client = TestClient(
+            app, base_url=f"https://{MCP_HOST}", client=CLOUDFLARED
+        )
         # Entered: the POSTs run on the app's event loop, which lasts as long as its lifespan.
         self.client.__enter__()
 
@@ -603,8 +774,13 @@ class Gateway:
         def answer(request: httpx.Request) -> httpx.Response:
             return self.bridge[(request.method, request.url.path)]
 
-        return AgentBridge(httpx.AsyncClient(base_url=bridge_url, transport=httpx.MockTransport(answer),
-                                             headers={"Authorization": f"Bearer {token}"}))
+        return AgentBridge(
+            httpx.AsyncClient(
+                base_url=bridge_url,
+                transport=httpx.MockTransport(answer),
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        )
 
     def close(self) -> None:
         if self.plain is not None:
@@ -619,10 +795,17 @@ class Gateway:
 
     def call(self, tool: str, **arguments) -> tuple[bool, str]:
         headers = {
-            "Authorization": f"Bearer {MCP_TOKEN}", "Accept": "application/json, text/event-stream",
-            "Content-Type": "application/json", "Host": MCP_HOST,
+            "Authorization": f"Bearer {MCP_TOKEN}",
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            "Host": MCP_HOST,
         }
-        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
+        body = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments},
+        }
         response = self.client.post("/mcp", headers=headers, json=body)
         assert response.status_code == 200, response.text
         result = response.json()["result"]
@@ -645,7 +828,9 @@ class Gateway:
             time.sleep(0.01)
         posts = self.sent(url)
         assert len(posts) == count
-        return sorted((json.loads(post.content) for post in posts), key=lambda event: event["seq"])
+        return sorted(
+            (json.loads(post.content) for post in posts), key=lambda event: event["seq"]
+        )
 
 
 @pytest.fixture
@@ -663,18 +848,31 @@ def test_a_call_sends_its_request_then_its_response(gw: Gateway) -> None:
     request, response = gw.events(2)
     assert request["type"] == "request" and request["tool"] == "list_agents"
     assert request["arguments"] == {"sender": "mac/w1:p1"}
-    assert response == {**response, "type": "response", "call_id": request["call_id"], "ok": True, "reply": text}
+    assert response == {
+        **response,
+        "type": "response",
+        "call_id": request["call_id"],
+        "ok": True,
+        "reply": text,
+    }
     assert response["tool"] == "list_agents" and "error" not in response
 
 
 def test_a_failed_call_sends_the_error_the_caller_got(gw: Gateway) -> None:
-    gw.bridge[("GET", "/agents/w1:p1")] = httpx.Response(500, json={"detail": "herdr crashed"})
+    gw.bridge[("GET", "/agents/w1:p1")] = httpx.Response(
+        500, json={"detail": "herdr crashed"}
+    )
     gw.subscribe({"agent_details": "both"})
     is_error, text = gw.call("agent_details", agent_id="w1:p1")
     assert is_error
     request, response = gw.events(2)
     assert request["arguments"] == {"agent_id": "w1:p1"}
-    assert response == {**response, "call_id": request["call_id"], "ok": False, "error": text}
+    assert response == {
+        **response,
+        "call_id": request["call_id"],
+        "ok": False,
+        "error": text,
+    }
     assert "reply" not in response
 
 
@@ -684,12 +882,19 @@ def test_invalid_arguments_still_send_both_events(gw: Gateway) -> None:
     assert is_error and "lines" in text
     request, response = gw.events(2)
     assert request["arguments"] == {"agent_id": "w1:p1", "lines": 0}
-    assert response == {**response, "call_id": request["call_id"], "ok": False, "error": text}
+    assert response == {
+        **response,
+        "call_id": request["call_id"],
+        "ok": False,
+        "error": text,
+    }
 
 
 def test_unsubscribed_tools_send_nothing(gw: Gateway) -> None:
     gw.bridge[("GET", "/agents")] = httpx.Response(200, json=[AGENT])
-    gw.bridge[("GET", "/agents/w1:p1")] = httpx.Response(200, json={**AGENT, "context": None})
+    gw.bridge[("GET", "/agents/w1:p1")] = httpx.Response(
+        200, json={**AGENT, "context": None}
+    )
     gw.subscribe({"agent_details": "response"})
     gw.call("list_agents")
     gw.call("agent_details", agent_id="w1:p1")
@@ -721,4 +926,10 @@ def test_a_new_registration_takes_over_for_later_events(gw: Gateway) -> None:
     for post in gw.sent(OTHER_URL):
         t, v1 = post.headers["x-gateway-signature"].split(",")
         timestamp = t.removeprefix("t=").encode()
-        assert v1 == "v1=" + hmac.new(OTHER_SECRET.encode(), timestamp + b"." + post.content, "sha256").hexdigest()
+        assert (
+            v1
+            == "v1="
+            + hmac.new(
+                OTHER_SECRET.encode(), timestamp + b"." + post.content, "sha256"
+            ).hexdigest()
+        )

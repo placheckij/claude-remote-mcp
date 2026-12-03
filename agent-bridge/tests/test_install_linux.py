@@ -17,7 +17,9 @@ from dotenv import dotenv_values
 from agent_bridge import cli
 from agent_bridge.install import common, flow, herdr_config, linux
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the Linux setup uses POSIX paths")
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="the Linux setup uses POSIX paths"
+)
 
 ENROLLMENT = "crm1@10.0.0.1:8766#" + "a" * 24
 COMMAND = "/home/me/.local/bin/agent-bridge"
@@ -98,7 +100,9 @@ class FakeLinux:
             # The service makes its state file when it starts.
             if args[-1] == UNIT and not self.state_file.exists():
                 self.state_file.parent.mkdir(parents=True, exist_ok=True)
-                self.state_file.write_text(json.dumps({"version": 1, "bridge_id": "b1"}))
+                self.state_file.write_text(
+                    json.dumps({"version": 1, "bridge_id": "b1"})
+                )
         if args[0] == "disable" and "--now" in args:
             self.running.pop(args[-1], None)
         return 0
@@ -129,13 +133,24 @@ class FakeLinux:
         if args[0] == "check":
             gateway = self.gateway()
             if gateway is None:
-                return 0, "ok    agent-bridge answers\n--    not enrolled with a gateway\n"
+                return (
+                    0,
+                    "ok    agent-bridge answers\n--    not enrolled with a gateway\n",
+                )
             if self.gateway_token != self.env("TOKEN"):
-                return 1, f"FAIL  the gateway at {gateway['url']} has this host (That isn't this agent host's token.)\n"
-            return 0, f"ok    the gateway at {gateway['url']} has this host as {self.gateway_name}\n"
+                return (
+                    1,
+                    f"FAIL  the gateway at {gateway['url']} has this host (That isn't this agent host's token.)\n",
+                )
+            return (
+                0,
+                f"ok    the gateway at {gateway['url']} has this host as {self.gateway_name}\n",
+            )
         if args[0] == "unenroll":
             if self.unenroll_code == 0 and self.state_file.exists():
-                self.state_file.write_text(json.dumps({"version": 1, "bridge_id": "b1"}))
+                self.state_file.write_text(
+                    json.dumps({"version": 1, "bridge_id": "b1"})
+                )
                 self.gateway_token = None
             return self.unenroll_code, ""
         code = self.enroll_codes.pop(0) if self.enroll_codes else 0
@@ -152,13 +167,27 @@ class FakeLinux:
         return dotenv_values(self.env_file).get(f"AGENT_BRIDGE_{key}")
 
     def gateway(self) -> dict | None:
-        return json.loads(self.state_file.read_text()).get("gateway") if self.state_file.exists() else None
+        return (
+            json.loads(self.state_file.read_text()).get("gateway")
+            if self.state_file.exists()
+            else None
+        )
 
     def save_gateway(self, name: str) -> None:
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        self.state_file.write_text(json.dumps(
-            {"version": 1, "bridge_id": "b1",
-             "gateway": {"url": "http://10.0.0.1:8766", "gateway_id": "g1", "name": name}}))
+        self.state_file.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "bridge_id": "b1",
+                    "gateway": {
+                        "url": "http://10.0.0.1:8766",
+                        "gateway_id": "g1",
+                        "name": name,
+                    },
+                }
+            )
+        )
 
     @property
     def env_file(self) -> Path:
@@ -199,8 +228,15 @@ def every_flag(host: FakeLinux, **changes: str | None) -> list[str]:
         "--trust-root": "",
         "--enrollment": ENROLLMENT,
     }
-    flags.update({f"--{key.replace('_', '-')}": value for key, value in changes.items()})
-    return [part for flag, value in flags.items() if value is not None for part in (flag, value)]
+    flags.update(
+        {f"--{key.replace('_', '-')}": value for key, value in changes.items()}
+    )
+    return [
+        part
+        for flag, value in flags.items()
+        if value is not None
+        for part in (flag, value)
+    ]
 
 
 @dataclass
@@ -210,7 +246,12 @@ class Run:
     asked: list[str]
 
 
-def setup(host: FakeLinux, capsys: pytest.CaptureFixture, *flags: str, answers: tuple[str, ...] = ()) -> Run:
+def setup(
+    host: FakeLinux,
+    capsys: pytest.CaptureFixture,
+    *flags: str,
+    answers: tuple[str, ...] = (),
+) -> Run:
     lines = iter(answers)
     options = linux.Options.from_args(cli._parser().parse_args(["setup", *flags]))
     code = linux.setup(options, host, lambda: next(lines, None))
@@ -236,8 +277,12 @@ def installed_by_setup_sh(host: FakeLinux) -> str:
         "AGENT_BRIDGE_LOG_LEVEL='debug'\n"
     )
     host.units.mkdir(parents=True)
-    (host.units / UNIT).write_text('[Service]\nExecStart="/home/me/claude-remote-mcp/.venv/bin/agent-bridge" serve\n')
-    (host.units / HERDR_UNIT).write_text(f'[Service]\nExecStart="{host.herdr}" server\n')
+    (host.units / UNIT).write_text(
+        '[Service]\nExecStart="/home/me/claude-remote-mcp/.venv/bin/agent-bridge" serve\n'
+    )
+    (host.units / HERDR_UNIT).write_text(
+        f'[Service]\nExecStart="{host.herdr}" server\n'
+    )
     host.running = {UNIT: "50", HERDR_UNIT: "60"}
     host.service_port = 8765
     host.holders = {8765: "PID 50: agent-bridge serve"}
@@ -294,7 +339,9 @@ def test_lingering_already_on_is_left_alone(host: FakeLinux, capsys) -> None:
     assert host.ran("loginctl") == []
 
 
-def test_lingering_refused_still_installs_and_says_how_to_turn_it_on(host: FakeLinux, capsys) -> None:
+def test_lingering_refused_still_installs_and_says_how_to_turn_it_on(
+    host: FakeLinux, capsys
+) -> None:
     host.linger_allowed = False
 
     run = setup(host, capsys, *every_flag(host))
@@ -303,7 +350,9 @@ def test_lingering_refused_still_installs_and_says_how_to_turn_it_on(host: FakeL
     assert "sudo loginctl enable-linger me" in run.out
 
 
-def test_without_a_user_manager_it_stops_before_changing_anything(host: FakeLinux, capsys) -> None:
+def test_without_a_user_manager_it_stops_before_changing_anything(
+    host: FakeLinux, capsys
+) -> None:
     host.user_manager = False
 
     run = setup(host, capsys, *every_flag(host))
@@ -314,7 +363,9 @@ def test_without_a_user_manager_it_stops_before_changing_anything(host: FakeLinu
     assert host.ran("systemctl") == []
 
 
-def test_without_a_user_manager_it_stops_before_any_question(host: FakeLinux, capsys) -> None:
+def test_without_a_user_manager_it_stops_before_any_question(
+    host: FakeLinux, capsys
+) -> None:
     host.user_manager = False
 
     run = setup(host, capsys)
@@ -335,11 +386,15 @@ def test_with_sudo_it_says_to_run_as_your_own_user(host: FakeLinux, capsys) -> N
     assert "user manager" not in out
 
 
-def test_the_herdr_unit_is_written_before_the_bridge_unit(host: FakeLinux, capsys) -> None:
+def test_the_herdr_unit_is_written_before_the_bridge_unit(
+    host: FakeLinux, capsys
+) -> None:
     run = setup(host, capsys, *every_flag(host))
 
     # So a setup stopped between them doesn't leave a host that re-runs read as having none.
-    assert run.out.index(f"Writing {host.units / HERDR_UNIT}") < run.out.index(f"Writing {host.units / UNIT}")
+    assert run.out.index(f"Writing {host.units / HERDR_UNIT}") < run.out.index(
+        f"Writing {host.units / UNIT}"
+    )
 
 
 def test_the_default_name_is_the_hostname(host: FakeLinux, capsys) -> None:
@@ -350,7 +405,9 @@ def test_the_default_name_is_the_hostname(host: FakeLinux, capsys) -> None:
     assert host.env("NAME") == "linux-3"
 
 
-def test_from_a_checkout_it_says_to_install_the_package(host: FakeLinux, capsys) -> None:
+def test_from_a_checkout_it_says_to_install_the_package(
+    host: FakeLinux, capsys
+) -> None:
     host.checkout = True
 
     run = setup(host, capsys, *every_flag(host))
@@ -363,7 +420,9 @@ def test_from_a_checkout_it_says_to_install_the_package(host: FakeLinux, capsys)
 # --- Unit paths -----------------------------------------------------------------------
 
 
-def test_paths_with_spaces_dollars_and_percents_are_quoted_for_systemd(host: FakeLinux, tmp_path: Path, capsys) -> None:
+def test_paths_with_spaces_dollars_and_percents_are_quoted_for_systemd(
+    host: FakeLinux, tmp_path: Path, capsys
+) -> None:
     herdr = tmp_path / "my tools $HOME 100%" / "herdr"
     herdr.parent.mkdir()
     herdr.write_text("#!/bin/sh\n")
@@ -373,13 +432,18 @@ def test_paths_with_spaces_dollars_and_percents_are_quoted_for_systemd(host: Fak
     run = setup(host, capsys, *every_flag(host, herdr_bin=str(herdr)))
 
     assert run.code == 0, run.out
-    assert 'ExecStart="/opt/my tools/50%%/$${X}/agent-bridge" serve' in (host.units / UNIT).read_text()
+    assert (
+        'ExecStart="/opt/my tools/50%%/$${X}/agent-bridge" serve'
+        in (host.units / UNIT).read_text()
+    )
     escaped = str(herdr).replace("%", "%%").replace("$", "$$")
     assert f'ExecStart="{escaped}" server' in (host.units / HERDR_UNIT).read_text()
 
 
 @pytest.mark.parametrize("path", ['/opt/a"b/agent-bridge', "/opt/a\\b/agent-bridge"])
-def test_a_path_systemd_cant_run_is_refused_before_anything_is_written(host: FakeLinux, capsys, path: str) -> None:
+def test_a_path_systemd_cant_run_is_refused_before_anything_is_written(
+    host: FakeLinux, capsys, path: str
+) -> None:
     host.command_path = path
 
     run = setup(host, capsys, *every_flag(host))
@@ -408,7 +472,10 @@ def test_a_running_herdr_service_is_never_restarted(host: FakeLinux, capsys) -> 
     run = setup(host, capsys, *every_flag(host))
 
     assert run.code == 0
-    assert not any(HERDR_UNIT in call and call[0] in ("start", "restart", "stop") for call in host.ran("systemctl"))
+    assert not any(
+        HERDR_UNIT in call and call[0] in ("start", "restart", "stop")
+        for call in host.ran("systemctl")
+    )
     assert f"herdr's server runs as {HERDR_UNIT}" in run.out
 
 
@@ -422,7 +489,9 @@ def test_a_herdr_server_started_by_hand_is_left_to_run(host: FakeLinux, capsys) 
     assert "starts it from the next boot" in run.out
 
 
-def test_no_herdr_service_installs_no_herdr_unit_and_removes_one_installed(host: FakeLinux, capsys) -> None:
+def test_no_herdr_service_installs_no_herdr_unit_and_removes_one_installed(
+    host: FakeLinux, capsys
+) -> None:
     host.units.mkdir(parents=True)
     (host.units / HERDR_UNIT).write_text("old")
     host.running[HERDR_UNIT] = "60"
@@ -437,7 +506,9 @@ def test_no_herdr_service_installs_no_herdr_unit_and_removes_one_installed(host:
     assert HERDR_UNIT in host.running
 
 
-def test_a_host_without_a_herdr_service_keeps_none_on_a_rerun(host: FakeLinux, capsys) -> None:
+def test_a_host_without_a_herdr_service_keeps_none_on_a_rerun(
+    host: FakeLinux, capsys
+) -> None:
     setup(host, capsys, *every_flag(host), "--no-herdr-service")
     host.calls.clear()
 
@@ -461,13 +532,20 @@ def herdr_resume() -> bool | None:
     path = herdr_config.herdr_config_paths()[0]
     if not path.exists():
         return None
-    return tomllib.loads(path.read_text(encoding="utf-8")).get("session", {}).get("resume_agents_on_restore")
+    return (
+        tomllib.loads(path.read_text(encoding="utf-8"))
+        .get("session", {})
+        .get("resume_agents_on_restore")
+    )
 
 
 def test_agent_restore_turns_off_herdrs_resume_and_installs_its_hook_in_an_accounts_config(
-        host: FakeLinux, capsys) -> None:
+    host: FakeLinux, capsys
+) -> None:
     work = host.home / ".claude-work"
-    accounts = json.dumps({"personal": {"config_dir": None}, "work": {"config_dir": str(work)}})
+    accounts = json.dumps(
+        {"personal": {"config_dir": None}, "work": {"config_dir": str(work)}}
+    )
 
     run = setup(host, capsys, *every_flag(host, accounts=accounts))
 
@@ -489,13 +567,18 @@ def test_agent_restore_turns_off_herdrs_resume_and_installs_its_hook_in_an_accou
 
 
 @pytest.mark.parametrize("failing", [("enable", UNIT), ("restart", UNIT)])
-def test_a_bridge_unit_that_doesnt_start_stops_the_setup(host: FakeLinux, capsys, failing: tuple[str, str]) -> None:
+def test_a_bridge_unit_that_doesnt_start_stops_the_setup(
+    host: FakeLinux, capsys, failing: tuple[str, str]
+) -> None:
     host.failing = {failing}
 
     run = setup(host, capsys, *every_flag(host))
 
     assert run.code == 1
-    assert f"systemctl --user couldn't start {UNIT}; see: journalctl --user -u {UNIT}" in run.out
+    assert (
+        f"systemctl --user couldn't start {UNIT}; see: journalctl --user -u {UNIT}"
+        in run.out
+    )
     assert ("enroll", ENROLLMENT) not in host.ran("agent-bridge")
 
 
@@ -511,7 +594,9 @@ def test_units_systemd_didnt_reload_stop_the_setup(host: FakeLinux, capsys) -> N
     assert ("restart", UNIT) not in host.ran("systemctl")
 
 
-def test_a_rotation_the_unit_doesnt_start_for_puts_the_token_back(host: FakeLinux, capsys) -> None:
+def test_a_rotation_the_unit_doesnt_start_for_puts_the_token_back(
+    host: FakeLinux, capsys
+) -> None:
     token = installed_by_setup_sh(host)
     host.failing = {("restart", UNIT)}
 
@@ -522,7 +607,9 @@ def test_a_rotation_the_unit_doesnt_start_for_puts_the_token_back(host: FakeLinu
     assert host.env("TOKEN") == token
 
 
-def test_a_herdr_unit_that_cant_be_enabled_stops_the_setup(host: FakeLinux, capsys) -> None:
+def test_a_herdr_unit_that_cant_be_enabled_stops_the_setup(
+    host: FakeLinux, capsys
+) -> None:
     host.failing = {("enable", HERDR_UNIT)}
 
     run = setup(host, capsys, *every_flag(host))
@@ -538,13 +625,18 @@ def test_a_herdr_unit_that_doesnt_start_is_a_warning(host: FakeLinux, capsys) ->
     run = setup(host, capsys, *every_flag(host))
 
     assert run.code == 0, run.out
-    assert f"warning: {HERDR_UNIT} didn't start; see: journalctl --user -u {HERDR_UNIT}" in run.out
+    assert (
+        f"warning: {HERDR_UNIT} didn't start; see: journalctl --user -u {HERDR_UNIT}"
+        in run.out
+    )
 
 
 # --- Settings in ~/.env, which serve reads in the unit's working folder ----------------
 
 
-def test_settings_in_the_home_folders_env_are_checked_too(host: FakeLinux, capsys) -> None:
+def test_settings_in_the_home_folders_env_are_checked_too(
+    host: FakeLinux, capsys
+) -> None:
     (host.home / ".env").write_text("AGENT_BRIDGE_MAX_AGENTS=abc\n")
 
     run = setup(host, capsys, *every_flag(host))
@@ -554,7 +646,9 @@ def test_settings_in_the_home_folders_env_are_checked_too(host: FakeLinux, capsy
     assert not host.env_file.exists()
 
 
-def test_valid_settings_in_the_home_folders_env_are_a_warning(host: FakeLinux, capsys) -> None:
+def test_valid_settings_in_the_home_folders_env_are_a_warning(
+    host: FakeLinux, capsys
+) -> None:
     (host.home / ".env").write_text("AGENT_BRIDGE_MAX_AGENTS=3\nOTHER=x\n")
 
     run = setup(host, capsys, *every_flag(host))
@@ -563,7 +657,9 @@ def test_valid_settings_in_the_home_folders_env_are_a_warning(host: FakeLinux, c
     assert f"also reads the settings in {host.home / '.env'}" in run.out
 
 
-def test_a_home_folder_env_that_isnt_utf_8_is_left_alone(host: FakeLinux, capsys) -> None:
+def test_a_home_folder_env_that_isnt_utf_8_is_left_alone(
+    host: FakeLinux, capsys
+) -> None:
     (host.home / ".env").write_bytes(b"NAME=caf\xe9\n")
 
     run = setup(host, capsys, *every_flag(host))
@@ -572,7 +668,9 @@ def test_a_home_folder_env_that_isnt_utf_8_is_left_alone(host: FakeLinux, capsys
     assert ".env" not in run.out
 
 
-def test_a_home_folder_env_without_settings_is_left_alone(host: FakeLinux, capsys) -> None:
+def test_a_home_folder_env_without_settings_is_left_alone(
+    host: FakeLinux, capsys
+) -> None:
     (host.home / ".env").write_text("OTHER=x\n")
 
     run = setup(host, capsys, *every_flag(host))
@@ -584,7 +682,9 @@ def test_a_home_folder_env_without_settings_is_left_alone(host: FakeLinux, capsy
 # --- Re-runs and taking over a setup.sh install ---------------------------------------
 
 
-def test_a_rerun_asks_nothing_keeps_the_token_and_leaves_herdr_running(host: FakeLinux, capsys) -> None:
+def test_a_rerun_asks_nothing_keeps_the_token_and_leaves_herdr_running(
+    host: FakeLinux, capsys
+) -> None:
     setup(host, capsys, *every_flag(host))
     token = host.env("TOKEN")
     host.calls.clear()
@@ -595,11 +695,16 @@ def test_a_rerun_asks_nothing_keeps_the_token_and_leaves_herdr_running(host: Fak
     assert run.asked == []
     assert host.env("TOKEN") == token
     assert ("enroll", ENROLLMENT) not in host.ran("agent-bridge")
-    assert not any(HERDR_UNIT in call and call[0] in ("start", "restart", "stop") for call in host.ran("systemctl"))
+    assert not any(
+        HERDR_UNIT in call and call[0] in ("start", "restart", "stop")
+        for call in host.ran("systemctl")
+    )
     assert "enrolled with the gateway at http://10.0.0.1:8766 as linux-2" in run.out
 
 
-def test_a_setup_sh_install_is_taken_over_without_questions(host: FakeLinux, capsys) -> None:
+def test_a_setup_sh_install_is_taken_over_without_questions(
+    host: FakeLinux, capsys
+) -> None:
     token = installed_by_setup_sh(host)
 
     run = setup(host, capsys)
@@ -615,13 +720,18 @@ def test_a_setup_sh_install_is_taken_over_without_questions(host: FakeLinux, cap
     # The unit runs the package from now on; herdr's server keeps running.
     assert f'ExecStart="{COMMAND}" serve' in (host.units / UNIT).read_text()
     assert ("restart", UNIT) in host.ran("systemctl")
-    assert not any(HERDR_UNIT in call and call[0] in ("start", "restart", "stop") for call in host.ran("systemctl"))
+    assert not any(
+        HERDR_UNIT in call and call[0] in ("start", "restart", "stop")
+        for call in host.ran("systemctl")
+    )
     assert host.gateway()["name"] == "linux-2"
     assert ("enroll", ENROLLMENT) not in host.ran("agent-bridge")
     assert "enrolled with the gateway at http://10.0.0.1:8766 as linux-2" in run.out
 
 
-def test_a_setup_sh_install_without_a_herdr_unit_gets_none(host: FakeLinux, capsys) -> None:
+def test_a_setup_sh_install_without_a_herdr_unit_gets_none(
+    host: FakeLinux, capsys
+) -> None:
     installed_by_setup_sh(host)
     (host.units / HERDR_UNIT).unlink()
 
@@ -643,7 +753,9 @@ def test_the_port_another_program_holds_is_refused(host: FakeLinux, capsys) -> N
 # --- Uninstall ------------------------------------------------------------------------
 
 
-def test_uninstall_leaves_the_gateway_then_removes_the_units_and_files(host: FakeLinux, capsys) -> None:
+def test_uninstall_leaves_the_gateway_then_removes_the_units_and_files(
+    host: FakeLinux, capsys
+) -> None:
     setup(host, capsys, *every_flag(host))
     host.calls.clear()
 
@@ -667,9 +779,15 @@ def test_uninstall_leaves_the_gateway_then_removes_the_units_and_files(host: Fak
     assert "loginctl disable-linger me" in out.out
 
 
-def test_uninstall_removes_what_an_interrupted_write_left(host: FakeLinux, capsys) -> None:
+def test_uninstall_removes_what_an_interrupted_write_left(
+    host: FakeLinux, capsys
+) -> None:
     setup(host, capsys, *every_flag(host))
-    left = [host.env_file.with_name("env.tmp"), host.units / f"{UNIT}.tmp", host.units / f"{HERDR_UNIT}.tmp"]
+    left = [
+        host.env_file.with_name("env.tmp"),
+        host.units / f"{UNIT}.tmp",
+        host.units / f"{HERDR_UNIT}.tmp",
+    ]
     for path in left:
         path.write_text("partial")
 
@@ -699,7 +817,9 @@ def test_uninstall_takes_a_setup_sh_install_away_too(host: FakeLinux, capsys) ->
     assert host.gateway_token is None
 
 
-def test_uninstall_goes_on_when_leaving_the_gateway_fails(host: FakeLinux, capsys) -> None:
+def test_uninstall_goes_on_when_leaving_the_gateway_fails(
+    host: FakeLinux, capsys
+) -> None:
     setup(host, capsys, *every_flag(host))
     host.unenroll_code = 1
 
@@ -709,7 +829,9 @@ def test_uninstall_goes_on_when_leaving_the_gateway_fails(host: FakeLinux, capsy
     assert not (host.units / UNIT).exists()
 
 
-def test_uninstall_without_a_user_manager_changes_nothing(host: FakeLinux, capsys) -> None:
+def test_uninstall_without_a_user_manager_changes_nothing(
+    host: FakeLinux, capsys
+) -> None:
     setup(host, capsys, *every_flag(host))
     host.user_manager = False
     host.calls.clear()
@@ -720,8 +842,9 @@ def test_uninstall_without_a_user_manager_changes_nothing(host: FakeLinux, capsy
     assert host.env_file.exists()
 
 
-def test_a_unit_that_cant_be_removed_stops_the_uninstall(host: FakeLinux, capsys,
-                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_unit_that_cant_be_removed_stops_the_uninstall(
+    host: FakeLinux, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
     setup(host, capsys, *every_flag(host))
     unlink = Path.unlink
 
@@ -734,7 +857,10 @@ def test_a_unit_that_cant_be_removed_stops_the_uninstall(host: FakeLinux, capsys
 
     assert linux.uninstall(host) == 1
 
-    assert f"can't remove {host.units / UNIT} (Permission denied)" in capsys.readouterr().err
+    assert (
+        f"can't remove {host.units / UNIT} (Permission denied)"
+        in capsys.readouterr().err
+    )
     # The settings stay, so a re-run can still leave the gateway.
     assert host.env_file.exists()
 
@@ -751,7 +877,9 @@ def printed(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, ...], str]:
     return outputs
 
 
-def test_without_ss_the_port_check_refuses(printed: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_without_ss_the_port_check_refuses(
+    printed: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(linux.shutil, "which", lambda name: None)
 
     with pytest.raises(linux.Refused, match="install iproute2"):
@@ -760,7 +888,8 @@ def test_without_ss_the_port_check_refuses(printed: dict, monkeypatch: pytest.Mo
 
 def test_finds_the_source_address_of_the_default_route(printed: dict) -> None:
     printed["ip", "-4", "route", "get", "1.1.1.1"] = (
-        "1.1.1.1 via 192.168.1.1 dev enp3s0 src 192.168.1.26 uid 1000 \n    cache \n")
+        "1.1.1.1 via 192.168.1.1 dev enp3s0 src 192.168.1.26 uid 1000 \n    cache \n"
+    )
 
     assert linux.LinuxSystem().lan_address() == "192.168.1.26"
 
@@ -769,23 +898,34 @@ def test_no_default_route_has_no_address(printed: dict) -> None:
     assert linux.LinuxSystem().lan_address() is None
 
 
-@pytest.mark.parametrize(("address", "has"), [("192.168.1.26", True), ("fe80::1", True), ("127.0.0.1", True),
-                                              ("192.168.1.2", False)])
+@pytest.mark.parametrize(
+    ("address", "has"),
+    [
+        ("192.168.1.26", True),
+        ("fe80::1", True),
+        ("127.0.0.1", True),
+        ("192.168.1.2", False),
+    ],
+)
 def test_knows_the_interfaces_addresses(printed: dict, address: str, has: bool) -> None:
     printed["ip", "-o", "addr", "show"] = (
         "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n"
         "2: enp3s0    inet 192.168.1.26/24 brd 192.168.1.255 scope global dynamic enp3s0\\ valid_lft 1d\n"
-        "2: enp3s0    inet6 fe80::0001/64 scope link \\       valid_lft forever preferred_lft forever\n")
+        "2: enp3s0    inet6 fe80::0001/64 scope link \\       valid_lft forever preferred_lft forever\n"
+    )
 
     assert linux.LinuxSystem().has_address(address) is has
 
 
 def test_names_your_own_program_on_the_port(printed: dict) -> None:
     printed["ss", "-Hltnp", "sport = :8765"] = (
-        'LISTEN 0 2048 192.168.1.26:8765 0.0.0.0:* users:(("python3",pid=123,fd=6))\n')
+        'LISTEN 0 2048 192.168.1.26:8765 0.0.0.0:* users:(("python3",pid=123,fd=6))\n'
+    )
     printed["ps", "-o", "args=", "-p", "123"] = "python3 -m http.server 8765\n"
 
-    assert linux.LinuxSystem().port_holder(8765) == "PID 123: python3 -m http.server 8765"
+    assert (
+        linux.LinuxSystem().port_holder(8765) == "PID 123: python3 -m http.server 8765"
+    )
 
 
 def test_sees_another_users_program_on_the_port(printed: dict) -> None:
@@ -798,16 +938,25 @@ def test_a_free_port_has_no_holder(printed: dict) -> None:
     assert linux.LinuxSystem().port_holder(8765) is None
 
 
-@pytest.mark.parametrize(("main_pid", "serves"), [("123", True), ("456", False), ("0", False)])
-def test_the_service_holds_the_port_when_its_main_process_listens(printed: dict, main_pid: str, serves: bool) -> None:
+@pytest.mark.parametrize(
+    ("main_pid", "serves"), [("123", True), ("456", False), ("0", False)]
+)
+def test_the_service_holds_the_port_when_its_main_process_listens(
+    printed: dict, main_pid: str, serves: bool
+) -> None:
     printed["ss", "-Hltnp", "sport = :8765"] = (
-        'LISTEN 0 2048 192.168.1.26:8765 0.0.0.0:* users:(("agent-bridge",pid=123,fd=6))\n')
-    printed["systemctl", "--user", "show", "-p", "MainPID", "--value", UNIT] = f"{main_pid}\n"
+        'LISTEN 0 2048 192.168.1.26:8765 0.0.0.0:* users:(("agent-bridge",pid=123,fd=6))\n'
+    )
+    printed["systemctl", "--user", "show", "-p", "MainPID", "--value", UNIT] = (
+        f"{main_pid}\n"
+    )
 
     assert linux.LinuxSystem().serves(8765) is serves
 
 
-def test_lingering_is_read_from_loginctl(printed: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_lingering_is_read_from_loginctl(
+    printed: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(linux.LinuxSystem, "user", lambda self: "me")
     printed["loginctl", "show-user", "me", "-p", "Linger", "--value"] = "yes\n"
 
@@ -821,8 +970,9 @@ def test_herdr_running_is_read_from_its_status(printed: dict) -> None:
     assert not linux.LinuxSystem().herdr_running("/other/herdr")
 
 
-def test_finds_herdr_in_the_usual_places(monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
-                                         set_home: Callable[[Path], None]) -> None:
+def test_finds_herdr_in_the_usual_places(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, set_home: Callable[[Path], None]
+) -> None:
     set_home(tmp_path)
     monkeypatch.setattr(flow.shutil, "which", lambda name: None)
     local = tmp_path / ".local" / "bin" / "herdr"
@@ -833,10 +983,14 @@ def test_finds_herdr_in_the_usual_places(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert linux.LinuxSystem().find_herdr() == str(local)
 
 
-def test_the_cli_runs_the_linux_setup_on_linux(monkeypatch: pytest.MonkeyPatch, host: FakeLinux, capsys) -> None:
+def test_the_cli_runs_the_linux_setup_on_linux(
+    monkeypatch: pytest.MonkeyPatch, host: FakeLinux, capsys
+) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(linux, "system", lambda: host)
-    monkeypatch.setattr(sys, "stdin", type("Stdin", (), {"readline": lambda self: ""})())
+    monkeypatch.setattr(
+        sys, "stdin", type("Stdin", (), {"readline": lambda self: ""})()
+    )
 
     assert cli.main(["setup", *every_flag(host)]) == 0
 
