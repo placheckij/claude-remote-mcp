@@ -60,7 +60,8 @@ Cloudflare Tunnel. See [mcp-gateway/README.md](mcp-gateway/README.md).
   These routes share the gateway's listener but serve only LAN callers the tunnel
   didn't forward, and call only LAN addresses.
 - **Agent operations.** `list_agents`, `agent_details`, `read_output`, `send_prompt`,
-  `wait_for_agent`, `answer_agent`, `start_agent`, `rename_agent` and `stop_agent`.
+  `emergency_broadcast`, `wait_for_agent`, `answer_agent`, `start_agent`, `rename_agent`
+  and `stop_agent`.
   agent-bridge's JSON comes back as one short line per agent plus the last output lines.
 
 It runs as a single process: sign-ins in progress and the wrong-passphrase counts live in

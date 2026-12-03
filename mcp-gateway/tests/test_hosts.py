@@ -13,7 +13,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from mcp_gateway import tools
-from mcp_gateway.bridge import AgentBridge, BridgeError
+from mcp_gateway.bridge import WAIT_MARGIN_S, AgentBridge, BridgeError
 from mcp_gateway.config import Settings
 from mcp_gateway.hosts import Hosts
 from mcp_gateway.registry import Registry
@@ -1116,8 +1116,8 @@ def test_emergency_broadcast_reaches_every_agent(make) -> None:
     for body in bodies:
         assert body["text"] == "stop" and body["message_type"] == "emergency_broadcast"
         assert "sender" not in body
-        # Within the call's time, which also covers listing the agents.
-        assert 1 <= body["timeout_s"] <= tools.MAX_WAIT_SECONDS
+        # Each request may take WAIT_MARGIN_S beyond it, all within the call's time.
+        assert 1 <= body["timeout_s"] and body["timeout_s"] + WAIT_MARGIN_S <= tools.MAX_WAIT_SECONDS
 
 
 def test_emergency_broadcast_names_the_agents_that_missed_it(make) -> None:
@@ -1173,6 +1173,16 @@ def test_emergency_broadcast_with_no_agents(make) -> None:
     text = gateway.call("emergency_broadcast", text="stop", sender="owner", project="nothing-here")[1]
     assert text == "No agents in nothing-here."
     assert broadcast_bodies(gateway, "mac") == {}
+
+
+@pytest.mark.parametrize("project, expected", [(None, "No other agents are running."), ("webapp", "No other agents in webapp.")])
+def test_emergency_broadcast_with_only_the_sender(make, project: str | None, expected: str) -> None:
+    # The sender itself runs: "No agents" would be false.
+    gateway = make(["mac", "linux"])
+    gateway.route("mac", "GET", "/agents", agents("w1:p1"))
+    gateway.route("linux", "GET", "/agents", agents())
+    text = gateway.call("emergency_broadcast", text="stop", sender="mac/w1:p1", project=project)[1]
+    assert text == expected
 
 
 def test_emergency_broadcast_says_it_is_not_for_one_agent(make) -> None:

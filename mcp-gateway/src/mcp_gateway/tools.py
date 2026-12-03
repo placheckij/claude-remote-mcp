@@ -372,14 +372,17 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
 
         answers = await gather_hosts(asked, recipients_on, LIST_TIMEOUT_S)
         unreached = [one.name for one, answer in zip(asked, answers) if isinstance(answer, BaseException)]
-        targets = [
+        matched = [
             (one, bare)
             for one, answer in zip(asked, answers) if not isinstance(answer, BaseException)
-            for bare in answer if hosts.show(one, bare) != shown_sender
+            for bare in answer
         ]
+        targets = [(one, bare) for one, bare in matched if hosts.show(one, bare) != shown_sender]
         if not targets and not unreached:
             where = f"{wanted} on {host}" if host is not None else str(wanted)
-            return f"No agents{where}." if where else "No agents are running."
+            # The sender runs, so "no agents" alone would be false.
+            agents = "other agents" if matched else "agents"
+            return f"No {agents}{where}." if where else f"No {agents} are running."
         # The whole call within MAX_WAIT_SECONDS: listing took some of it, and each request
         # may take WAIT_MARGIN_S beyond the bridge's own timeout.
         timeout_s = max(int(MAX_WAIT_SECONDS - WAIT_MARGIN_S - (monotonic() - began)), 1)
