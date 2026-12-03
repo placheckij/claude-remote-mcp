@@ -29,6 +29,8 @@ __all__ = ["PACKAGE", "UVX", "Install", "RealSystem", "System", "find_install", 
 
 PACKAGE = "claude-remote-mcp-agent-bridge"
 UVX = f"uvx --from {PACKAGE}@latest agent-bridge upgrade"
+# By full name: brew trusts a formula named so, and refuses an untrusted tap's by its short name.
+FORMULA = "placheckij/tap/agent-bridge"
 # Where a uv tool requirement comes from when not from the package index, as uv-receipt.toml has it.
 SOURCES = ("editable", "path", "directory", "git", "url")
 
@@ -120,7 +122,7 @@ def find_install(system: System) -> Install:
         if installs == ["Homebrew"] and (command := system.homebrew_command()):
             # <prefix>/opt/agent-bridge/bin/agent-bridge, and brew is <prefix>/bin/brew.
             brew = str(Path(command).parents[3] / "bin" / "brew")
-            return Install("Homebrew", command, (brew, "upgrade", "agent-bridge"))
+            return Install("Homebrew", command, (brew, "upgrade", FORMULA))
     uv = system.uv()
     if uv is None:
         raise Refused("can't find uv, which agent-bridge is installed with: put it on the PATH, then run the upgrade "
@@ -229,7 +231,7 @@ def _failed(system: System, install: Install, windows: bool, after: str | None) 
 
 def _how_to_start(install: Install, gone: bool, stopped: bool = True) -> None:
     """What to do when agent-bridge is gone or stopped, and the upgrade didn't start it again."""
-    reinstall = "brew reinstall agent-bridge" if install.kind == "Homebrew" else f"uv tool install --reinstall {PACKAGE}"
+    reinstall = f"brew reinstall {FORMULA}" if install.kind == "Homebrew" else f"uv tool install --reinstall {PACKAGE}"
     if gone:
         state = "agent-bridge is gone, and stays stopped" if stopped else "agent-bridge is gone"
         print(f"{state}. Install it again, then set it up:\n  {reinstall}\n  agent-bridge setup", file=sys.stderr)

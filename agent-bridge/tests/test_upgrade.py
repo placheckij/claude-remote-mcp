@@ -66,7 +66,7 @@ class FakeHost:
         self.calls.append(("run", *argv))
         if self.run_error:
             raise self.run_error
-        if argv[1:] in (("tool", "upgrade", PACKAGE), ("upgrade", "agent-bridge")):
+        if argv[1:] in (("tool", "upgrade", PACKAGE), ("upgrade", "placheckij/tap/agent-bridge")):
             code = self.upgrade_code
         else:
             code = self.reinstall_code
@@ -196,7 +196,8 @@ def test_homebrew_on_macos_is_upgraded_with_brew() -> None:
 
     assert install.kind == "Homebrew"
     assert install.command == "/opt/homebrew/opt/agent-bridge/bin/agent-bridge"
-    assert install.upgrade == (str(Path("/opt/homebrew/bin/brew")), "upgrade", "agent-bridge")
+    # The full name: brew trusts a formula it is given by full name, and refuses an untrusted tap's otherwise.
+    assert install.upgrade == (str(Path("/opt/homebrew/bin/brew")), "upgrade", "placheckij/tap/agent-bridge")
 
 
 def test_two_installs_on_macos_are_refused() -> None:
@@ -350,8 +351,17 @@ def test_homebrew_is_upgraded_with_brew_then_set_up(capsys) -> None:
 
     assert upgrade.run(host) == 0
 
-    assert host.ran("run") == [(str(Path("/opt/homebrew/bin/brew")), "upgrade", "agent-bridge")]
+    assert host.ran("run") == [(str(Path("/opt/homebrew/bin/brew")), "upgrade", "placheckij/tap/agent-bridge")]
     assert host.ran("installed") == [("/opt/homebrew/opt/agent-bridge/bin/agent-bridge", "setup", "0.3.1")]
+
+
+def test_a_homebrew_package_the_failed_upgrade_removed_says_how_to_get_it_back(capsys) -> None:
+    host = FakeHost(tools=None, platform="darwin", installs=["Homebrew"], uv_cache=False, installed=None,
+                    homebrew="/opt/homebrew/opt/agent-bridge/bin/agent-bridge", upgrade_code=1)
+
+    assert upgrade.run(host) == 1
+
+    assert "brew reinstall placheckij/tap/agent-bridge" in capsys.readouterr().err
 
 
 def test_other_platforms_are_refused(host: FakeHost, capsys) -> None:
