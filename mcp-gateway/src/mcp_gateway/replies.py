@@ -3,6 +3,9 @@
 They are read aloud in the car, so every reply is a few lines, with detail only on request.
 """
 
+from collections.abc import Mapping, Sequence
+from typing import Any
+
 
 def describe(agent: dict, projects_root: str | None) -> str:
     label = agent.get("name") or agent.get("title") or "unnamed"
@@ -123,12 +126,12 @@ def with_truncation_note(output: dict) -> str:
     return f"(earlier output cut)\n{text}" if output["truncated"] else text
 
 
-def invalid(errors: list[dict]) -> str:
+def invalid(errors: Sequence[Mapping[str, Any]]) -> str:
     """Pydantic's (or FastAPI's) validation errors as one sentence, without the input."""
     return "; ".join(_problem(error) for error in errors) + "."
 
 
-def _problem(error: dict) -> str:
+def _problem(error: Mapping[str, Any]) -> str:
     loc = [str(part) for part in error.get("loc", ())]
     if loc[:1] in (["body"], ["query"], ["path"]):  # FastAPI says where the field was
         loc = loc[1:]

@@ -192,7 +192,7 @@ class AgentBridge:
         before /info. Without a name the agent is named after its folder. An agent-bridge
         before Remote Control ignores `remote_control` and leaves it out of its answer."""
         fields = {"project": project, "cwd": cwd, "name": name, "account": account}
-        body = {key: value for key, value in fields.items() if value}
+        body: dict[str, object] = {key: value for key, value in fields.items() if value}
         if remote_control:
             body["remote_control"] = True
         # Starting waits for Claude to boot and for the trust check.
