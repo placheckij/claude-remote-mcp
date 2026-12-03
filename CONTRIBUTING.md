@@ -25,8 +25,10 @@ invitation**: only the people listed below can open them.
   it runs only for those paths, so check its result yourself.
 - Add or update tests with the change: a bug fix comes with a test that fails without it.
   A new dependency goes in the right `pyproject.toml`, with the updated `uv.lock`
-  committed (`uv lock`): CI installs with `--frozen`. A test dependency goes in the
-  package's dev group and in the root dev group too: CI runs the root tests with
+  committed (`uv lock`): CI installs with `--frozen`. A pull request that changes `uv.lock`
+  also runs `pip-audit` on it (`.github/workflows/audit.yml`), which fails on a known
+  vulnerability. A test dependency goes in the package's dev group and in the root dev
+  group too: CI runs the root tests with
   `uv run --frozen --exact pytest`, which installs the root group alone; run that locally
   to check.
 - Set up and run the tests as in the README's [Development](README.md#development)
