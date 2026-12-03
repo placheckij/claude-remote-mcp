@@ -92,6 +92,18 @@ def test_odd_numbers_never_make_a_percentage() -> None:
     assert context_use(status(used_percentage=250)) == (100, 340_012, 1_000_000)
 
 
+def test_counts_written_as_decimals_come_out_whole() -> None:
+    saved = status(
+        context_window_size=1_000_000.0,
+        current_usage=None,
+        total_input_tokens=50_000.0,
+        used_percentage=None,
+    )
+    used = context_use(saved)
+    assert used == (5, 50_000, 1_000_000)
+    assert [type(number) for number in used] == [int, int, int]
+
+
 # --- Saving and reading ---------------------------------------------------------------
 
 

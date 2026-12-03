@@ -519,10 +519,10 @@ re-runs keep what is installed.
 The last lines name the host as the gateway knows it. Nothing needs copying to the
 gateway host. The plist runs agent-bridge at a path upgrades keep:
 `/opt/homebrew/opt/agent-bridge/bin/agent-bridge` for Homebrew (`/usr/local/opt/...` on
-Intel; `brew upgrade agent-bridge`), `~/.local/bin/agent-bridge` for uv (`uv tool upgrade
-claude-remote-mcp-agent-bridge`). `agent-bridge upgrade` upgrades whichever install there
-is (Homebrew's with `brew upgrade agent-bridge`, uv's with `uv tool upgrade`) and runs setup
-again, which restarts the service (or run it as `uvx --from
+Intel; `brew upgrade placheckij/tap/agent-bridge`), `~/.local/bin/agent-bridge` for uv
+(`uv tool upgrade claude-remote-mcp-agent-bridge`). `agent-bridge upgrade` upgrades
+whichever install there is (Homebrew's with `brew upgrade placheckij/tap/agent-bridge`,
+uv's with `uv tool upgrade`) and runs setup again, which restarts the service (or run it as `uvx --from
 claude-remote-mcp-agent-bridge@latest agent-bridge upgrade`, which also works from a
 version without `upgrade`). By hand, re-run `agent-bridge setup` after upgrading.
 Re-running asks nothing on an installed Mac, and keeps the token and the enrollment. If
@@ -856,6 +856,20 @@ another program still runs from the install (an `agent-bridge check` in another 
 If the upgrade fails and the old version is still there, it sets that one up again. Keep
 `@latest`: without it uvx runs the installed copy, which can't replace itself. To let an
 agent upgrade the host, allow it exactly that command.
+
+**Open Claude Code sessions block an upgrade run by 1.1.0 or earlier.** Those versions'
+`agent-bridge upgrade` doesn't take the relay out itself. Each status line update runs
+`agent-bridge-statusline.exe` from the install, so with sessions open their upgrade almost
+always refuses, naming those processes. To upgrade anyway:
+
+1. In each `settings.json` whose `statusLine.command` is
+   `…\.local\bin\agent-bridge-statusline.exe --then <value>`, note that command, then
+   replace it with the one it wraps: `<value>` decoded from URL-safe base64.
+2. Wait until `Get-Process agent-bridge-statusline -ErrorAction SilentlyContinue` shows
+   nothing; Claude Code picks up the change within seconds.
+3. Run the upgrade above.
+4. Put each noted `statusLine.command` back where setup hasn't already: setup restores
+   the relay only in the agents' configs it manages, not in `~\.claude`.
 
 By hand, stop agent-bridge first, or `uv tool upgrade` fails while it runs and leaves the
 package half removed:

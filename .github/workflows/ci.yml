@@ -86,6 +86,29 @@ jobs:
       # The root dev group alone: ruff needs neither package installed.
       - name: Lint
         run: uv run --frozen --only-group dev ruff check
+      # Runs even when lint fails, so one push reports both.
+      - name: Format
+        if: ${{ !cancelled() }}
+        run: uv run --frozen --only-group dev ruff format --check
+
+  mypy:
+    name: mypy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        run: pipx install uv==0.13.9
+      # Both packages: mypy reads their dependencies' types.
+      - name: Install dependencies
+        run: uv sync --all-packages --frozen
+      - name: Type-check for Linux
+        run: uv run --frozen mypy --platform linux
+      # The agent-bridge only: the gateway runs on Linux. Runs even when the first fails.
+      - name: Type-check the agent-bridge for Windows
+        if: ${{ !cancelled() }}
+        run: uv run --frozen mypy --platform win32 agent-bridge/src
 
   shellcheck:
     name: shellcheck

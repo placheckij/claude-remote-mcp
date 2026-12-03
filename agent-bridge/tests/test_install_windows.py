@@ -1518,7 +1518,6 @@ def test_windows_own_programs_run_by_their_full_path(
         return type("Result", (), {"returncode": 0, "stdout": b""})()
 
     monkeypatch.setattr(windows.subprocess, "run", run)
-    monkeypatch.setattr(windows.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
     monkeypatch.setattr(windows, "_oem", lambda: "ascii")
     system = windows.WindowsSystem()
 
@@ -1604,7 +1603,6 @@ def test_herdr_running_is_read_from_its_status(
         return type("Result", (), {"returncode": 0, "stdout": outcome})()
 
     monkeypatch.setattr(windows.subprocess, "run", run)
-    monkeypatch.setattr(windows.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
 
     assert windows.WindowsSystem().herdr_running(r"C:\Herdr\herdr.exe") is running
     assert ran == [[r"C:\Herdr\herdr.exe", "status", "server", "--json"]]

@@ -18,6 +18,7 @@ import re
 import stat
 import sys
 import tomllib
+from collections.abc import Mapping
 from pathlib import Path
 
 from agent_bridge.install.common import PREFIX
@@ -50,9 +51,9 @@ def herdr_config_paths() -> list[Path]:
     if (xdg := os.environ.get("XDG_CONFIG_HOME")) and Path(xdg).is_absolute():
         candidates.insert(0, Path(xdg) / "herdr" / "config.toml")
     paths: list[Path] = []
-    for path in candidates:
-        if not any(path.resolve() == other.resolve() for other in paths):
-            paths.append(path)
+    for candidate in candidates:
+        if not any(candidate.resolve() == other.resolve() for other in paths):
+            paths.append(candidate)
     return paths
 
 
@@ -149,7 +150,7 @@ def has_claude_hook(config_dir: Path) -> bool:
     return False
 
 
-def hook_config_dirs(values: dict[str, str]) -> list[Path]:
+def hook_config_dirs(values: Mapping[str, str | None]) -> list[Path]:
     """The Claude configs agents start in that setup gives herdr's hook: the agents' own and
     each account's, once each, never the default one, which is yours to change. Accounts that
     can't be read are warned about and skipped: agents still start without the hook."""

@@ -58,6 +58,11 @@ RULE = "agent-bridge"
 HERDR_LOOKS = 40
 # The task's command and its arguments: Task Scheduler expands %...% in both, quoted or not.
 NO_EXPANSION = "%"
+# Windows' own commands run without a console window. 0 elsewhere, where the tests run them.
+if sys.platform == "win32":
+    NO_WINDOW = subprocess.CREATE_NO_WINDOW
+else:
+    NO_WINDOW = 0
 
 
 @dataclass(frozen=True)
@@ -264,7 +269,10 @@ def enabled(xml: str) -> str:
         return xml
     ElementTree.register_namespace("", _NS["t"])
     root = ElementTree.fromstring(xml)
-    root.find("t:Settings/t:Enabled", _NS).text = "true"
+    setting = root.find("t:Settings/t:Enabled", _NS)
+    if setting is None:  # Left out, it is enabled: returned above.
+        return xml
+    setting.text = "true"
     return '<?xml version="1.0" encoding="UTF-16"?>\n' + ElementTree.tostring(
         root, encoding="unicode"
     )
@@ -476,16 +484,16 @@ def _setup_ps1_answers(options: Options, paths: Paths) -> Options:
         keys = {key.upper() for key in dotenv_values(paths.env_file)}
     except OSError:
         return options
-    answers = {}
-    if options.claude_config_dir is None and f"{PREFIX}CLAUDE_CONFIG_DIR" not in keys:
-        answers["claude_config_dir"] = ""
+    claude_config_dir, trust_root = options.claude_config_dir, options.trust_root
+    if claude_config_dir is None and f"{PREFIX}CLAUDE_CONFIG_DIR" not in keys:
+        claude_config_dir = ""
     if (
-        options.trust_root is None
+        trust_root is None
         and options.claude_config_dir is None
         and f"{PREFIX}TRUST_ROOT" not in keys
     ):
-        answers["trust_root"] = ""
-    return replace(options, **answers)
+        trust_root = ""
+    return replace(options, claude_config_dir=claude_config_dir, trust_root=trust_root)
 
 
 def _from_setup_ps1(paths: Paths) -> bool:
@@ -1047,6 +1055,9 @@ class WindowsSystem:
     def lasting_settings(self) -> dict[str, list[str]]:
         """AGENT_BRIDGE_* in your lasting environment and the machine's, by scope: the task
         gets them, and they win over the env file."""
+        found: dict[str, list[str]] = {}
+        if sys.platform != "win32":
+            return found
         import winreg
 
         keys = {
@@ -1056,7 +1067,6 @@ class WindowsSystem:
                 r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
             ),
         }
-        found: dict[str, list[str]] = {}
         for scope, (root, path) in keys.items():
             names = []
             with contextlib.suppress(OSError), winreg.OpenKey(root, path) as key:
@@ -1236,7 +1246,7 @@ class WindowsSystem:
                     b64encode(wrapped.encode("utf-16-le")).decode(),
                 ],
                 capture_output=True,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=NO_WINDOW,
             )
         except OSError:
             return -1, ""
@@ -1267,7 +1277,7 @@ class WindowsSystem:
             return subprocess.run(
                 [_system32("schtasks.exe"), *args],
                 capture_output=True,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=NO_WINDOW,
             ).returncode
         except OSError:
             return -1
@@ -1278,7 +1288,7 @@ class WindowsSystem:
             result = subprocess.run(
                 [_system32("schtasks.exe"), "/Query", "/TN", f"\\{name}", "/XML"],
                 capture_output=True,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=NO_WINDOW,
             )
         except OSError:
             return None
@@ -1306,7 +1316,7 @@ class WindowsSystem:
                 [herdr, "status", "server", "--json"],
                 capture_output=True,
                 timeout=30,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=NO_WINDOW,
             )
             return bool(json.loads(result.stdout).get("running"))
         except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
@@ -1365,18 +1375,14 @@ class WindowsSystem:
         sys.stdout.flush()
         sys.stderr.flush()
         try:
-            captured = (
-                {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
-                if capture
-                else {}
-            )
             result = subprocess.run(
                 [self.command(), *args],
                 env=environment,
                 cwd=tempfile.gettempdir(),
                 encoding="utf-8",
                 errors="replace",
-                **captured,
+                stdout=subprocess.PIPE if capture else None,
+                stderr=subprocess.STDOUT if capture else None,
             )
         except OSError as error:
             raise Refused(f"can't run {self.command()} ({error.strerror})") from None
@@ -1393,7 +1399,7 @@ class WindowsSystem:
                 encoding="utf-8",
                 errors="replace",
                 timeout=60,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=NO_WINDOW,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             return flow.FAILED, str(error)
@@ -1406,7 +1412,7 @@ class WindowsSystem:
 def _output(*argv: str) -> str:
     try:
         return subprocess.run(
-            argv, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW
+            argv, capture_output=True, creationflags=NO_WINDOW
         ).stdout.decode(_oem(), "replace")
     except OSError:
         return ""
@@ -1414,10 +1420,9 @@ def _output(*argv: str) -> str:
 
 def _oem() -> str:
     """The console's code page, which Windows' own commands write in when piped."""
-    try:
+    if sys.platform == "win32":
         return f"cp{ctypes.windll.kernel32.GetOEMCP()}"
-    except AttributeError:
-        return locale.getpreferredencoding(False)
+    return locale.getpreferredencoding(False)
 
 
 def _system32(*parts: str) -> str:
@@ -1431,6 +1436,8 @@ def _powershell() -> str:
 
 
 def _session(pid: int) -> int | None:
+    if sys.platform != "win32":
+        return None
     session = ctypes.c_ulong()
     if ctypes.windll.kernel32.ProcessIdToSessionId(pid, ctypes.byref(session)):
         return session.value
@@ -1442,6 +1449,8 @@ WTS_USER_NAME, WTS_DOMAIN_NAME = 5, 7
 
 
 def _session_info(session: int, info: int) -> str:
+    if sys.platform != "win32":
+        return ""
     from ctypes import wintypes
 
     buffer, size = wintypes.LPWSTR(), wintypes.DWORD()

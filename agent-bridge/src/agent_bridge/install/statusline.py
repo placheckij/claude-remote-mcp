@@ -48,6 +48,8 @@ def relay_word(relay: PurePath) -> str:
 
 
 def _short_path(path: str) -> str:
+    if sys.platform != "win32":
+        return path
     import ctypes
 
     size = ctypes.windll.kernel32.GetShortPathNameW(path, None, 0)
@@ -98,7 +100,9 @@ def remove(config_dir: Path) -> bool:
     wrote. Raises OSError, or ValueError for a settings.json that isn't JSON."""
     path, settings = _load(config_dir)
     status = settings.get("statusLine")
-    command = status.get("command") if isinstance(status, dict) else None
+    if not isinstance(status, dict):
+        return False
+    command = status.get("command")
     ours, inner = unwrapped(command) if isinstance(command, str) else (False, None)
     if not ours:
         return False

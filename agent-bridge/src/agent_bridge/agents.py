@@ -376,14 +376,15 @@ class AgentService:
         cwd: str | None = None,
         remote_control: bool = False,
     ) -> StartedAgent:
-        folder = (
-            self._allowed_folder(cwd)
-            if cwd is not None
-            else self._project_folder(project)
-        )
+        if cwd is not None:
+            asked, folder = cwd, self._allowed_folder(cwd)
+        elif project is not None:
+            asked, folder = project, self._project_folder(project)
+        else:  # StartRequest refuses this.
+            raise TypeError("start_agent needs a project or a cwd")
         account, config_dir = self._account(folder, account)
         # Named after the folder as given, not where a link to it leads.
-        given = PurePath(cwd if cwd is not None else project).name
+        given = PurePath(asked).name
         default_name = given if is_project_name(given) else folder.name
         async with self._start_lock:
             running = await self._check_agent_limit()
@@ -482,9 +483,9 @@ class AgentService:
                     f"There is no account named {asked!r}. {known}",
                 )
             return name, accounts[name].config_dir
-        name = self.settings.account_for(folder)
-        if name is not None:
-            return name, accounts[name].config_dir
+        owner = self.settings.account_for(folder)
+        if owner is not None:
+            return owner, accounts[owner].config_dir
         config_dir = self.settings.claude_config_dir
         return self.settings.account_using(config_dir), config_dir
 
@@ -543,8 +544,11 @@ class AgentService:
             terminal_id = found.get("terminal_id")
             session = found.get("agent_session")
             session_id = session.get("value") if isinstance(session, dict) else None
+            # The session this stop adds to stopped_sessions, if any.
             stopping_session = (
-                bool(session_id) and session_id not in self.stopped_sessions
+                session_id
+                if session_id and session_id not in self.stopped_sessions
+                else None
             )
             if terminal_id:
                 # Before the pane closes and before forget: the watcher may be midway through a
@@ -553,14 +557,14 @@ class AgentService:
                 self.stopped.add(terminal_id)
             if stopping_session:
                 # As early: a restore may be deciding to keep an entry for it right now.
-                self.stopped_sessions.add(session_id)
+                self.stopped_sessions.add(stopping_session)
             try:
                 await self.herdr.close_pane(agent_id)
             except BaseException:
                 # Still running, so it must stay saved.
                 self.stopped.discard(terminal_id)
                 if stopping_session:
-                    self.stopped_sessions.discard(session_id)
+                    self.stopped_sessions.discard(stopping_session)
                 raise
         if self.saved_path is None or not terminal_id:
             return
@@ -687,15 +691,15 @@ class AgentService:
     def _untrusted_message(self, folder: Path, config_dir: Path | None) -> str:
         """Why Claude Code doesn't trust `folder`, and what would fix it."""
         head = f"Claude Code does not trust {folder}, so the agent was not started."
-        if config_dir is None and self.settings.trust_root is not None:
-            return (
-                f"{head} Its account uses Claude Code's default config, which agent-bridge "
-                "never edits: trust the folder once by opening Claude Code there."
-            )
         if self.settings.trust_root is None:
             return (
                 f"{head} Automatic trust is off: trust the folder once by opening Claude Code "
                 "there, or set AGENT_BRIDGE_TRUST_ROOT and AGENT_BRIDGE_CLAUDE_CONFIG_DIR."
+            )
+        if config_dir is None:
+            return (
+                f"{head} Its account uses Claude Code's default config, which agent-bridge "
+                "never edits: trust the folder once by opening Claude Code there."
             )
         if not self._in_trust_root(folder):
             return (
@@ -731,7 +735,10 @@ def project_of(cwd: str | None, roots: Sequence[PurePath]) -> str | None:
     inside = [
         path.relative_to(root).parts for root in roots if path.is_relative_to(root)
     ]
-    return "/".join(min(inside, key=len)) if inside else None
+    if not inside:
+        return None
+    closest = min(inside, key=len)
+    return "/".join(closest)
 
 
 def has_remote_control(args: Sequence[str]) -> bool:

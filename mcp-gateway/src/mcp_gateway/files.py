@@ -4,13 +4,12 @@ a lock file, and every file is written whole beside the old one and renamed over
 import contextlib
 import json
 import os
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-try:
+if sys.platform != "win32":  # Windows: no lock, as for oauth.lock.
     import fcntl
-except ImportError:  # Windows: no lock, as for oauth.lock.
-    fcntl = None
 
 # Nothing here follows a link put in place of the lock or the file.
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
@@ -21,7 +20,7 @@ def locked(lock_path: Path) -> Iterator[None]:
     lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock = os.open(lock_path, os.O_RDWR | os.O_CREAT | NOFOLLOW, 0o600)
     try:
-        if fcntl is not None:
+        if sys.platform != "win32":
             fcntl.flock(lock, fcntl.LOCK_EX)
         yield
     finally:

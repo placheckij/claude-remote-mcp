@@ -424,10 +424,10 @@ def _forwarded_from_outside(scope: Scope) -> bool:
     """A tunnel request whose caller isn't on the LAN: only uvicorn's proxy headers make
     one, by taking the caller from X-Forwarded-For."""
     client = scope.get("client")
-    return (
-        bool(client)
-        and not is_lan(client[0])
-        and any(name in TUNNEL_HEADERS for name, _ in scope["headers"])
+    if not client:
+        return False
+    return not is_lan(client[0]) and any(
+        name in TUNNEL_HEADERS for name, _ in scope["headers"]
     )
 
 
