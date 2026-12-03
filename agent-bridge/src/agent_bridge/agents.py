@@ -6,19 +6,18 @@ Agents are addressed by their herdr pane id (e.g. `w1:p1`).
 
 import asyncio
 import logging
-import re
-import unicodedata
 import uuid
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable
 from pathlib import Path, PurePath
 
-from agent_bridge.claude_args import picks_session
+from agent_bridge.claude_args import has_remote_control, picks_session
 from agent_bridge.claude_process import claude_environ, claude_process  # noqa: F401 - still importable from here
 from agent_bridge.config import Settings, claude_env
 from agent_bridge.context import read_context
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import REMOTE_CONTROL_BLOCKED_TEXT, Herdr, HerdrError
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION, host_name, platform_name
+from agent_bridge.names import herdr_name, is_project_name, project_of
 from agent_bridge.saved_agents import SavedAgent, forget
 from agent_bridge.schemas import (
     AgentSummary,
@@ -711,64 +710,3 @@ class AgentService:
             "the trust dialog: check the folder's entry there, or trust it once by opening "
             "Claude Code there."
         )
-
-
-def is_project_name(name: str) -> bool:
-    """True for one folder name: ".." would climb out of a root, "." would be the root
-    itself (an agent over every project), "~" is never expanded, and separators or a
-    drive ("C:") of either platform would reach another folder; no path holds a NUL."""
-    if name.strip() in ("", "."):
-        return False
-    return not any(part in name for part in ("..", "/", "\\", "~", ":", "\0"))
-
-
-def project_of(cwd: str | None, roots: Sequence[PurePath]) -> str | None:
-    """`cwd` under the closest root, joined with "/" on every platform since it is read
-    out rather than used as a path, e.g. "webapp/api" for <root>/webapp/api; None at a
-    root itself or outside every root. `cwd` is read as the roots' kind of path, so
-    Windows paths compare as Windows does (ignoring case)."""
-    if not cwd:
-        return None
-    path = type(roots[0])(cwd)
-    if path in roots:  # also a root inside another: it is the closest
-        return None
-    inside = [
-        path.relative_to(root).parts for root in roots if path.is_relative_to(root)
-    ]
-    if not inside:
-        return None
-    closest = min(inside, key=len)
-    return "/".join(closest)
-
-
-def has_remote_control(args: Sequence[str]) -> bool:
-    """Whether these claude arguments turn on Remote Control, named or not."""
-    return any(
-        arg == "--remote-control" or arg.startswith("--remote-control=") for arg in args
-    )
-
-
-# herdr's rule for agent names: lower-case ASCII, starting with a letter, at most 32 long.
-HERDR_NAME_MAX = 32
-
-
-def herdr_name(spoken: str, taken: set[str | None]) -> str:
-    """A name herdr accepts for `spoken` (e.g. "Webapp fix!" → "webapp-fix"), made unique
-    among the `taken` names of live agents by a "-2", "-3", … suffix."""
-    # NFKD splits accents off most letters; ł has no decomposition, so map it by hand.
-    ascii_name = (
-        unicodedata.normalize("NFKD", spoken.replace("ł", "l").replace("Ł", "L"))
-        .encode("ascii", "ignore")
-        .decode()
-        .lower()
-    )
-    base = re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9_-]+", "-", ascii_name)).strip("-_")
-    if not base[:1].isalpha():
-        base = f"agent-{base}".rstrip("-")
-    base = base[:HERDR_NAME_MAX].rstrip("-_")
-    name, number = base, 1
-    while name in taken:
-        number += 1
-        suffix = f"-{number}"
-        name = base[: HERDR_NAME_MAX - len(suffix)].rstrip("-_") + suffix
-    return name

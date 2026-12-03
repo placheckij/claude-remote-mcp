@@ -39,7 +39,7 @@ class AgentSummary(BaseModel):
     # The question an idle or done agent ended its turn with, if any: it is waiting for
     # the user's answer, though herdr can't tell that from any other finished turn.
     question: str | None = None
-    # `cwd` under the closest allowed root, e.g. "webapp/api" (agents.project_of); None at
+    # `cwd` under the closest allowed root, e.g. "webapp/api" (names.project_of); None at
     # a root itself or outside every root.
     project: str | None = None
     # The account (AGENT_BRIDGE_ACCOUNTS) whose config its Claude Code runs on: the one it
@@ -134,7 +134,7 @@ class StartRequest(BaseModel):
     project: ArgvText | None = Field(default=None, min_length=1)
     # An absolute path, as gateways before `project` send it. Kept for one release.
     cwd: ArgvText | None = None
-    # Any spoken name; it's turned into one herdr accepts (agents.herdr_name). By default
+    # Any spoken name; it's turned into one herdr accepts (names.herdr_name). By default
     # the folder's name.
     name: str | None = Field(default=None, min_length=1, max_length=200)
     # One of AGENT_BRIDGE_ACCOUNTS, any case; by default the one for the folder.

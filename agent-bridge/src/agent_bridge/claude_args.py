@@ -163,3 +163,10 @@ def session_id_in(args: Sequence[str]) -> str | None:
             except ValueError:
                 return None
     return None
+
+
+def has_remote_control(args: Sequence[str]) -> bool:
+    """Whether these claude arguments turn on Remote Control, named or not."""
+    return any(
+        arg == "--remote-control" or arg.startswith("--remote-control=") for arg in args
+    )
