@@ -846,15 +846,21 @@ uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade
 
 It stops the task, upgrades the package (`uv tool upgrade`, else a reinstall) and runs the
 new `agent-bridge setup`, which starts it again; the agents keep running in herdr, but the
-gateway can't reach them until then. It refuses, with agent-bridge started again, while
+gateway can't reach them until then. Claude Code sessions run the status line relay
+(`agent-bridge-statusline`) from the install on every render, so first it takes the relay
+out of each Claude config whose status line runs it (the agents' configs, and the default
+one if you put it there by hand), waits up to 5 minutes for the status lines being shown to
+finish, and puts back exactly what each config had before setup runs, or when anything
+stops the upgrade. It refuses, with agent-bridge started again, while
 another program still runs from the install (an `agent-bridge check` in another terminal).
 If the upgrade fails and the old version is still there, it sets that one up again. Keep
 `@latest`: without it uvx runs the installed copy, which can't replace itself. To let an
 agent upgrade the host, allow it exactly that command.
 
-**Open Claude Code sessions block the upgrade (0.4.0 to 1.1.0).** Each status line update
-runs `agent-bridge-statusline.exe` from the install, so with sessions open the upgrade
-almost always refuses, naming those processes. To upgrade anyway:
+**Open Claude Code sessions block an upgrade run by 1.1.0 or earlier.** Those versions'
+`agent-bridge upgrade` doesn't take the relay out itself. Each status line update runs
+`agent-bridge-statusline.exe` from the install, so with sessions open their upgrade almost
+always refuses, naming those processes. To upgrade anyway:
 
 1. In each `settings.json` whose `statusLine.command` is
    `…\.local\bin\agent-bridge-statusline.exe --then <value>`, note that command, then

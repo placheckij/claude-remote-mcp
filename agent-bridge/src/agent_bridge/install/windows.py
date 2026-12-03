@@ -23,13 +23,14 @@ import time
 from base64 import b64encode
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Protocol
 from xml.etree import ElementTree  # the user's own task, as schtasks exports it
 from xml.sax.saxutils import escape
 
 from dotenv import dotenv_values
 
+from agent_bridge.context import RELAY
 from agent_bridge.install import flow
 from agent_bridge.install.common import PREFIX, Read, Refused, ask
 from agent_bridge.install.flow import Installed, Options, Plan
@@ -438,6 +439,26 @@ def stop_for_upgrade(
                 else "agent-bridge is stopped meanwhile: start it again with agent-bridge setup"
             )
         )
+
+
+def relays(
+    system: System, environment: Path | None, programs: Iterable[str]
+) -> list[str]:
+    """The status line relays running from the install, "name (PID n)" each: the relay's own
+    program, and the Python it runs in."""
+    resolved = (
+        None if environment is None else os.path.normcase(os.path.realpath(environment))
+    )
+    programs = [os.path.normcase(os.path.realpath(program)) for program in programs]
+    return [
+        f"{process.name} (PID {process.pid})"
+        for process in system.processes()
+        if _runs_from(process, resolved, programs)
+        and (
+            PureWindowsPath(process.path).stem.lower() == RELAY
+            or RELAY in process.command_line.lower()
+        )
+    ]
 
 
 def _runs_from(
