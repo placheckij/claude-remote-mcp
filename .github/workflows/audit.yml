@@ -18,8 +18,9 @@ jobs:
   pip-audit:
     name: pip-audit
     runs-on: ubuntu-latest
-    # Seconds normally: a hung audit fails within this instead of running for 6 hours.
-    timeout-minutes: 5
+    # Seconds normally; the 3 minutes leave room for the installs from PyPI, and a hung audit
+    # fails within them instead of running for GitHub's 6 hours.
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
