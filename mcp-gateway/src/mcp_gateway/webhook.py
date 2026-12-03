@@ -165,7 +165,8 @@ class Deliverer:
         self._timeout_s = timeout_s
         self._max_in_flight = max_in_flight
         self._seq = first_seq
-        self._client = httpx.AsyncClient(transport=transport, timeout=timeout_s)
+        # trust_env=False: proxy variables must not send LAN events elsewhere.
+        self._client = httpx.AsyncClient(transport=transport, timeout=timeout_s, trust_env=False)
         self._tasks: set[asyncio.Task[None]] = set()
         # Problems since the last warning, and when that was.
         self._failed = 0
@@ -196,7 +197,7 @@ class Deliverer:
     async def test(self, registration: Registration) -> str | None:
         """Posts a test event to `registration` and waits: None on a 2xx, else why not."""
         try:
-            status = await self._post(registration, self._envelope("test", {}))
+            status = await self._post(registration, "test", json.dumps(self._envelope("test", {})).encode())
         except httpx.TimeoutException:
             return f"didn't answer within {self._timeout_s:g} s"
         except Exception as error:
@@ -209,6 +210,13 @@ class Deliverer:
             await asyncio.gather(*self._tasks)
 
     async def aclose(self) -> None:
+        """Gives the POSTs in flight up to the timeout to finish, cancels the rest, and
+        closes the client."""
+        if self._tasks:
+            _, pending = await asyncio.wait(set(self._tasks), timeout=self._timeout_s)
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
         await self._client.aclose()
 
     def _envelope(self, type_: str, fields: dict) -> dict:
@@ -223,11 +231,12 @@ class Deliverer:
 
     def _send(self, registration: Registration, type_: str, fields: dict) -> None:
         try:
-            envelope = self._envelope(type_, fields)
+            # Encoded now, so the event has the arguments as they were at the call.
+            body = json.dumps(self._envelope(type_, fields)).encode()
             if len(self._tasks) >= self._max_in_flight:
                 self._problem(dropped=True)
                 return
-            task = asyncio.create_task(self._deliver(registration, envelope))
+            task = asyncio.create_task(self._deliver(registration, type_, body))
         except Exception:
             log.exception("Webhook event could not be scheduled.")
             self._problem()
@@ -235,18 +244,17 @@ class Deliverer:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _deliver(self, registration: Registration, envelope: dict) -> None:
+    async def _deliver(self, registration: Registration, type_: str, body: bytes) -> None:
         try:
-            await self._post(registration, envelope)
+            await self._post(registration, type_, body)
         except Exception:
             self._problem()
 
-    async def _post(self, registration: Registration, envelope: dict) -> int:
-        body = json.dumps(envelope).encode()
+    async def _post(self, registration: Registration, type_: str, body: bytes) -> int:
         headers = {
             "Content-Type": "application/json",
             "X-Gateway-Signature": signature(registration.secret, body, int(self._clock())),
-            "X-Gateway-Event": envelope["type"],
+            "X-Gateway-Event": type_,
         }
         return (await self._client.post(registration.url, content=body, headers=headers)).status_code
 

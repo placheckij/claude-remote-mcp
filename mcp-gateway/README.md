@@ -219,6 +219,49 @@ curl -X POST http://192.168.1.10:8766/webhook \
   for 15 minutes (`429`). Callers and paths are limited as for enrollment: `404` for
   anything the tunnel forwarded or from outside the LAN, before the key is checked.
 
+**Events.** For each call of a registered tool the gateway posts a `request` event when
+the call starts, with its arguments as received, and a `response` event when it ends, with
+the reply the caller got or its error (also for arguments the tool refused). `"request"`
+or `"response"` in `tools` sends only that one; a call that is cancelled sends no
+`response`. Each event goes to the registration current when it is sent.
+
+```json
+{"type": "request", "call_id": "6f1c…", "seq": 41, "gateway_run": "b2e0…", "at": "2026-12-03T08:15:02.123Z",
+ "tool": "send_prompt", "arguments": {"agent_id": "mac/w1:p1", "prompt": "run the webapp tests", "sender": "owner"}}
+{"type": "response", "call_id": "6f1c…", "seq": 42, "gateway_run": "b2e0…", "at": "2026-12-03T08:15:09.480Z",
+ "tool": "send_prompt", "ok": true, "reply": "…"}
+```
+
+- **`call_id`** (uuid4) is the same in a call's two events. A failed call's `response`
+  has `"ok": false` and `error` instead of `reply`. The `test` event has only `type`,
+  `seq`, `gateway_run` and `at` (UTC, milliseconds).
+- **`seq`** counts every event from 0 to 2³²−1 and then starts again at 0; it also starts
+  at 0 when the gateway starts, with a new `gateway_run` (uuid4). Within one
+  `gateway_run` a missing `seq` is an event that was lost. Events are posted at the same
+  time, so they can arrive out of order: sort by `seq`.
+- **Signature.** Each POST has `X-Gateway-Event: <type>` and
+  `X-Gateway-Signature: t=<unix seconds>,v1=<hex>`, where `<hex>` is the HMAC-SHA256,
+  under the registration's secret, of `<t>.` followed by the raw request body. Check it on
+  the body's bytes as received, before parsing them, and refuse an old `t`:
+
+  ```python
+  import hashlib, hmac, time
+
+  def verify(secret: str, header: str, body: bytes, max_age_s: int = 300) -> bool:
+      fields = dict(part.split("=", 1) for part in header.split(","))
+      expected = hmac.new(secret.encode(), fields["t"].encode() + b"." + body, hashlib.sha256).hexdigest()
+      return hmac.compare_digest(expected, fields.get("v1", "")) and abs(time.time() - int(fields["t"])) <= max_age_s
+  ```
+- **At most once.** No tool call waits for its events, and none is changed by them.
+  Each is posted once, with a 2-second timeout, and never retried; the answer's status
+  isn't looked at. Past 32 POSTs in flight an event is dropped. Failed and dropped events
+  are logged as a warning at most once a minute. On shutdown the POSTs in flight get up to
+  2 seconds, then are cancelled. So events can be missing: a consumer that must not miss a
+  call checks the gaps in `seq`.
+- **Unfiltered.** Arguments and replies are sent as they are, prompts included, with no
+  size limit. `sender` is in the arguments when the caller gave one; on the tools other
+  than `send_prompt` and `emergency_broadcast` it is recorded as given, never checked.
+
 ## Security
 
 What stands between the internet and an agent:

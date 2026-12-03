@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 from pydantic import AfterValidator, Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
@@ -31,6 +31,7 @@ from mcp_gateway.replies import (
     report,
     with_truncation_note,
 )
+from mcp_gateway.webhook import Deliverer
 
 INSTRUCTIONS = """\
 Controls the user's Claude Code agents running on their agent hosts (via herdr). The user is
@@ -143,7 +144,9 @@ Lines = Annotated[int, Field(ge=1, le=MAX_LINES, description="Output lines to re
 LIST_TIMEOUT_S = 8
 
 
-def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPServer:
+def build_server(
+    settings: Settings, hosts: Hosts, oauth: GatewayOAuth, deliverer: Deliverer | None = None
+) -> MCPServer:
     # With these the SDK serves the OAuth metadata, /register, /authorize, /token and
     # /revoke, and checks the token on /mcp.
     mcp = _Server(
@@ -151,6 +154,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
         instructions=INSTRUCTIONS,
         auth=oauth.auth_settings(),
         auth_server_provider=oauth,
+        deliverer=deliverer,
     )
     mcp.custom_route(LOGIN_PATH, methods=["GET", "POST"])(oauth.login)
     root = settings.projects_root
@@ -795,9 +799,29 @@ def _no_nul(value: str) -> str:
 
 class _Server(MCPServer):
     """Reports invalid tool arguments in one plain sentence; pydantic's own report is
-    several lines with the pattern, the input and a URL, and it would be read aloud."""
+    several lines with the pattern, the input and a URL, and it would be read aloud.
+
+    Tells the webhook, if one is registered for the tool, about each call's start and end,
+    with the reply or error exactly as the caller gets it."""
+
+    def __init__(self, *args, deliverer: Deliverer | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.deliverer = deliverer
 
     async def call_tool(self, name, arguments, context=None):
+        call_id = self.deliverer.request(name, arguments) if self.deliverer else None
+        try:
+            result = await self._call_tool(name, arguments, context)
+        except Exception as error:
+            # The SDK answers with str(error) (a CancelledError is not an Exception: no event).
+            if call_id:
+                self.deliverer.response(call_id, name, False, str(error))
+            raise
+        if call_id:
+            self.deliverer.response(call_id, name, not getattr(result, "is_error", False), _text(result))
+        return result
+
+    async def _call_tool(self, name, arguments, context):
         try:
             return await super().call_tool(name, arguments, context)
         except ToolError as error:
@@ -806,3 +830,11 @@ class _Server(MCPServer):
                 raise
             # Chained to the ValidationError so the SDK still logs the rejected fields.
             raise ToolError(f"Error executing tool {name}: {invalid(cause.errors())}") from cause
+
+
+def _text(result) -> str:
+    """The text of a tool result's first TextContent, else ""."""
+    for content in getattr(result, "content", None) or []:
+        if isinstance(content, TextContent):
+            return content.text
+    return ""

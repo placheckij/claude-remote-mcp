@@ -54,7 +54,8 @@ def create_app(
         raise StartupError(str(error)) from None
     legacy = (settings.bridge_url, settings.bridge_token) if settings.bridge_url else None
     hosts = Hosts(registry, connect, legacy)
-    mcp = build_server(settings, hosts, oauth)
+    deliverer = deliverer or Deliverer(WebhookState(settings.state_dir / "webhook.json"))
+    mcp = build_server(settings, hosts, oauth, deliverer)
     # The instructions name the hosts, so they follow the registry.
     hosts.on_change = lambda names: setattr(mcp._lowlevel_server, "instructions", instructions(names))
     hosts.on_change(registry.names())
@@ -67,11 +68,12 @@ def create_app(
         ),
     )
     app = BearerAuth(
-        StatelessEdges(app, hosts, oauth, check_hosts), oauth.load_access_token, oauth.resource_metadata_url
+        StatelessEdges(app, hosts, oauth, deliverer, check_hosts),
+        oauth.load_access_token,
+        oauth.resource_metadata_url,
     )
     # In front of the token check: bridges have no OAuth token, and the routes check their own.
     enrollment = enrollment or Enrollment(settings.state_dir / "enrollment.json")
-    deliverer = deliverer or Deliverer(WebhookState(settings.state_dir / "webhook.json"))
 
     async def tool_names() -> set[str]:
         return {tool.name for tool in await mcp.list_tools()}
@@ -90,13 +92,17 @@ class StatelessEdges:
       bridges.json, which `mcp-gateway bridges` may have changed;
     - at startup every host is asked about itself in the background, so an upgrade on
       either side shows in bridges.json without waiting for a tool call;
-    - on shutdown the agent-bridge clients are closed and the state folder unlocked.
+    - on shutdown the agent-bridge and webhook clients are closed and the state folder
+      unlocked.
     """
 
-    def __init__(self, app: ASGIApp, hosts: Hosts, oauth: GatewayOAuth, check_hosts: bool = True):
+    def __init__(
+        self, app: ASGIApp, hosts: Hosts, oauth: GatewayOAuth, deliverer: Deliverer, check_hosts: bool = True
+    ):
         self.app = app
         self.hosts = hosts
         self.oauth = oauth
+        self.deliverer = deliverer
         self.check_hosts = check_hosts
         self._checking: asyncio.Task | None = None
 
@@ -149,6 +155,7 @@ class StatelessEdges:
                     self._checking.cancel()
                     await asyncio.gather(self._checking, return_exceptions=True)
                 await self.hosts.aclose()
+                await self.deliverer.aclose()
                 self.oauth.close()
             await send(message)
 
