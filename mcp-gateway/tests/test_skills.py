@@ -6,7 +6,9 @@ import pytest
 from mcp_gateway.skills import SKILLS_DIR, load_skills
 
 
-def skill_folder(root: Path, folder: str, frontmatter: str, extra: dict[str, str] | None = None) -> None:
+def skill_folder(
+    root: Path, folder: str, frontmatter: str, extra: dict[str, str] | None = None
+) -> None:
     (root / folder).mkdir(parents=True)
     (root / folder / "SKILL.md").write_text(f"---\n{frontmatter}---\n\nBody.\n")
     for path, text in (extra or {}).items():
@@ -15,7 +17,9 @@ def skill_folder(root: Path, folder: str, frontmatter: str, extra: dict[str, str
 
 
 def test_loads_a_skill_with_its_manifest(tmp_path: Path) -> None:
-    skill_folder(tmp_path, "demo", "name: demo\ndescription: d\n", {"references/x.md": "x\n"})
+    skill_folder(
+        tmp_path, "demo", "name: demo\ndescription: d\n", {"references/x.md": "x\n"}
+    )
     (loaded,) = load_skills(tmp_path)
     assert loaded.skill.uri == "skill://demo/SKILL.md"
     assert loaded.skill.frontmatter == {"name": "demo", "description": "d"}
@@ -58,7 +62,9 @@ def test_shipped_skill_is_within_limits() -> None:
 
 def teams_skill() -> tuple[str, str]:
     (loaded,) = load_skills(SKILLS_DIR)
-    return loaded.skill.frontmatter["description"], loaded.files["skill://agent-teams/SKILL.md"].decode()
+    return loaded.skill.frontmatter["description"], loaded.files[
+        "skill://agent-teams/SKILL.md"
+    ].decode()
 
 
 def test_skill_description_says_when_to_load_it() -> None:

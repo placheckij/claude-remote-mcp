@@ -61,7 +61,11 @@ QUESTION_LINES = 60
 
 class AgentService:
     def __init__(
-        self, settings: Settings, herdr: Herdr, bridge_id: str | None = None, saved_path: Path | None = None
+        self,
+        settings: Settings,
+        herdr: Herdr,
+        bridge_id: str | None = None,
+        saved_path: Path | None = None,
     ):
         self.settings = settings
         self.herdr = herdr
@@ -135,20 +139,35 @@ class AgentService:
         found = await self.herdr.get_agent(agent_id)
         agent = await self._detailed(self._summarize(found))
         session = found.get("agent_session")
-        session_id = session.get("value") if isinstance(session, dict) and session.get("kind") == "id" else None
-        use = await asyncio.to_thread(read_context, session_id if isinstance(session_id, str) else None,
-                                      self._claude_configs())
-        context = ContextUse(percent=use[0], tokens=use[1], window=use[2]) if use else None
+        session_id = (
+            session.get("value")
+            if isinstance(session, dict) and session.get("kind") == "id"
+            else None
+        )
+        use = await asyncio.to_thread(
+            read_context,
+            session_id if isinstance(session_id, str) else None,
+            self._claude_configs(),
+        )
+        context = (
+            ContextUse(percent=use[0], tokens=use[1], window=use[2]) if use else None
+        )
         return agent.model_copy(update={"context": context})
 
     def _claude_configs(self) -> list[Path]:
         """Every Claude config an agent here may run on: the agents', each account's, the default."""
         default = Path.home() / ".claude"
-        configs = [self.settings.claude_config_dir, *(a.config_dir for a in self.settings.accounts.values()), None]
+        configs = [
+            self.settings.claude_config_dir,
+            *(a.config_dir for a in self.settings.accounts.values()),
+            None,
+        ]
         return list(dict.fromkeys(config or default for config in configs))
 
     async def _detailed(self, agent: AgentSummary) -> AgentSummary:
-        question, account = await asyncio.gather(self._question(agent), self._account_of(agent))
+        question, account = await asyncio.gather(
+            self._question(agent), self._account_of(agent)
+        )
         return agent.model_copy(update={"question": question, "account": account})
 
     async def _question(self, agent: AgentSummary) -> str | None:
@@ -156,7 +175,9 @@ class AgentService:
             return None
         try:
             # Unwrapped, so a long question comes back whole.
-            snapshot = await self.herdr.read(agent.id, QUESTION_LINES, "recent-unwrapped")
+            snapshot = await self.herdr.read(
+                agent.id, QUESTION_LINES, "recent-unwrapped"
+            )
         except HerdrError:
             # The status is still right; only the question is missing.
             return None
@@ -180,10 +201,16 @@ class AgentService:
         if not config_dir:
             return self.settings.account_using(None)
         # A relative one is relative to wherever that claude was started, unknown here.
-        return self.settings.account_using(Path(config_dir)) if Path(config_dir).is_absolute() else None
+        return (
+            self.settings.account_using(Path(config_dir))
+            if Path(config_dir).is_absolute()
+            else None
+        )
 
     async def read_output(self, agent_id: str, lines: int, source: str) -> Output:
-        return cap(await self._tail(agent_id, lines, source), self.settings.max_output_chars)
+        return cap(
+            await self._tail(agent_id, lines, source), self.settings.max_output_chars
+        )
 
     async def _tail(self, agent_id: str, lines: int, source: str = "recent") -> str:
         """The last `lines` meaningful lines. herdr reads the visible screen at once, but
@@ -191,11 +218,15 @@ class AgentService:
         doesn't wait for: so the screen comes first, and history only for what's missing."""
         screen = await self.herdr.read(agent_id, SNAPSHOT_LINES, "visible")
         tail = last_lines(screen, lines)
-        if source == "visible" or (source == "recent" and len(tail.splitlines()) >= lines):
+        if source == "visible" or (
+            source == "recent" and len(tail.splitlines()) >= lines
+        ):
             return tail
         # The screen's rows plus the lines still wanted (some are padding and chrome).
         rows = len(screen.splitlines()) + lines
-        return last_lines(await self.herdr.read(agent_id, min(rows, SNAPSHOT_LINES), source), lines)
+        return last_lines(
+            await self.herdr.read(agent_id, min(rows, SNAPSHOT_LINES), source), lines
+        )
 
     async def prompt(
         self,
@@ -207,7 +238,9 @@ class AgentService:
         message_type: MessageType = MessageType.MESSAGE,
     ) -> PromptResult:
         if message_type == MessageType.EMERGENCY_BROADCAST:
-            return await self._send(agent_id, text, f"[broadcast from {sender or OWNER}]")
+            return await self._send(
+                agent_id, text, f"[broadcast from {sender or OWNER}]"
+            )
         if sender is not None:
             return await self._send(agent_id, text, f"[from {sender}]")
         lock = self._prompt_locks.setdefault(agent_id, asyncio.Lock())
@@ -268,10 +301,17 @@ class AgentService:
                 started = await self._until_started(agent_id)
             except HerdrError:
                 # Typed all the same: reported as failed, it would be sent again.
-                log.warning("Sent a prompt to %s but couldn't see it start", agent_id, exc_info=True)
+                log.warning(
+                    "Sent a prompt to %s but couldn't see it start",
+                    agent_id,
+                    exc_info=True,
+                )
                 started = None
         # Shown as every reply shows an agent; looked up after typing, so the send isn't held up.
-        update = {"project": project_of(agent.cwd, self.settings.allowed_roots), "account": await self._account_of(agent)}
+        update = {
+            "project": project_of(agent.cwd, self.settings.allowed_roots),
+            "account": await self._account_of(agent),
+        }
         approval = None
         if started == "blocked":
             update["status"] = "blocked"
@@ -289,9 +329,13 @@ class AgentService:
         """The refusal for a blocked agent, with what it asks when its screen can be read."""
         try:
             # Only the visible screen can be read while blocked; it holds the prompt.
-            approval = read_approval(await self.herdr.read(agent_id, QUESTION_LINES, "visible"))
+            approval = read_approval(
+                await self.herdr.read(agent_id, QUESTION_LINES, "visible")
+            )
         except HerdrError:
-            log.warning("Couldn't read what blocked agent %s asks", agent_id, exc_info=True)
+            log.warning(
+                "Couldn't read what blocked agent %s asks", agent_id, exc_info=True
+            )
             approval = None
         return BridgeError(409, "agent_blocked", BLOCKED_MESSAGE, approval)
 
@@ -299,7 +343,9 @@ class AgentService:
         """Wait up to herdr's own 5 s window for the agent to start on a prompt: "working",
         "blocked" (on an approval right away), or None if it didn't."""
         try:
-            agent = await self.herdr.wait(agent_id, STATE_CHANGE_WINDOW_MS, until=("working", "blocked"))
+            agent = await self.herdr.wait(
+                agent_id, STATE_CHANGE_WINDOW_MS, until=("working", "blocked")
+            )
         except HerdrError as error:
             if error.code != "timeout":
                 raise
@@ -330,14 +376,20 @@ class AgentService:
         cwd: str | None = None,
         remote_control: bool = False,
     ) -> StartedAgent:
-        folder = self._allowed_folder(cwd) if cwd is not None else self._project_folder(project)
+        folder = (
+            self._allowed_folder(cwd)
+            if cwd is not None
+            else self._project_folder(project)
+        )
         account, config_dir = self._account(folder, account)
         # Named after the folder as given, not where a link to it leads.
         given = PurePath(cwd if cwd is not None else project).name
         default_name = given if is_project_name(given) else folder.name
         async with self._start_lock:
             running = await self._check_agent_limit()
-            name = herdr_name(name or default_name, {agent.get("name") for agent in running})
+            name = herdr_name(
+                name or default_name, {agent.get("name") for agent in running}
+            )
             await self._trust(folder, config_dir)
             args = list(self.settings.claude_args)
             # AGENT_BRIDGE_CLAUDE_ARGS may turn it on for every agent already.
@@ -352,7 +404,9 @@ class AgentService:
             if not picks_session(args):
                 args += ["--session-id", str(uuid.uuid4())]
             notice = REMOTE_CONTROL_BLOCKED_TEXT if on else None
-            agent, blocked = await self._start_with_one_retry(name, folder, config_dir, args, notice)
+            agent, blocked = await self._start_with_one_retry(
+                name, folder, config_dir, args, notice
+            )
         state = "blocked" if blocked else "on" if on else "off"
         summary = self._summarize(agent).model_dump()
         return StartedAgent(**{**summary, "account": account, "remote_control": state})
@@ -366,7 +420,9 @@ class AgentService:
         notice = REMOTE_CONTROL_BLOCKED_TEXT if has_remote_control(saved.args) else None
         async with self._start_lock:
             running = await self.herdr.list_agents()
-            name = herdr_name(saved.name or folder.name, {agent.get("name") for agent in running})
+            name = herdr_name(
+                saved.name or folder.name, {agent.get("name") for agent in running}
+            )
             agent, _ = await self._start_with_one_retry(
                 name, folder, self.config_dir_of(saved), resume + saved.args, notice
             )
@@ -377,7 +433,11 @@ class AgentService:
         if saved.config_dir_unknown:
             # Its environment couldn't be read: the account it would get if started now.
             account = self.settings.account_for(Path(saved.cwd))
-            return self.settings.accounts[account].config_dir if account is not None else self.settings.claude_config_dir
+            return (
+                self.settings.accounts[account].config_dir
+                if account is not None
+                else self.settings.claude_config_dir
+            )
         return Path(saved.config_dir) if saved.config_dir is not None else None
 
     def _project_folder(self, project: str) -> Path:
@@ -395,11 +455,15 @@ class AgentService:
         if folder is None:
             roots = " or ".join(str(root) for root in self.settings.allowed_roots)
             raise BridgeError(
-                404, "project_not_found", f"There is no project named {project!r} in {roots}."
+                404,
+                "project_not_found",
+                f"There is no project named {project!r} in {roots}.",
             )
         return folder
 
-    def _account(self, folder: Path, asked: str | None) -> tuple[str | None, Path | None]:
+    def _account(
+        self, folder: Path, asked: str | None
+    ) -> tuple[str | None, Path | None]:
         """The account to start in `folder` with and its config dir: the one asked for,
         else the one whose folders hold it, else AGENT_BRIDGE_CLAUDE_CONFIG_DIR (named after
         the account with that config dir, if one has it)."""
@@ -412,7 +476,11 @@ class AgentService:
                     if accounts
                     else "No accounts are set up (AGENT_BRIDGE_ACCOUNTS)."
                 )
-                raise BridgeError(422, "unknown_account", f"There is no account named {asked!r}. {known}")
+                raise BridgeError(
+                    422,
+                    "unknown_account",
+                    f"There is no account named {asked!r}. {known}",
+                )
             return name, accounts[name].config_dir
         name = self.settings.account_for(folder)
         if name is not None:
@@ -421,7 +489,12 @@ class AgentService:
         return self.settings.account_using(config_dir), config_dir
 
     async def _start_with_one_retry(
-        self, name: str, folder: Path, config_dir: Path | None, args: list[str], notice: str | None
+        self,
+        name: str,
+        folder: Path,
+        config_dir: Path | None,
+        args: list[str],
+        notice: str | None,
     ) -> tuple[dict, bool]:
         # herdr 0.8.0 once failed a start with "expected claude, detected " (no agent seen
         # in the pane yet); 20 later tries all worked. The failed attempt's workspace is
@@ -452,7 +525,9 @@ class AgentService:
         agent = await self._controllable(agent_id)
         async with self._start_lock:
             running = await self.herdr.list_agents()
-            name = herdr_name(name, {a.get("name") for a in running if a["pane_id"] != agent_id})
+            name = herdr_name(
+                name, {a.get("name") for a in running if a["pane_id"] != agent_id}
+            )
             renamed = await self.herdr.rename_agent(agent_id, name)
             await self.herdr.rename_workspace(agent.workspace_id, name)
         return await self._detailed(self._summarize(renamed))
@@ -468,7 +543,9 @@ class AgentService:
             terminal_id = found.get("terminal_id")
             session = found.get("agent_session")
             session_id = session.get("value") if isinstance(session, dict) else None
-            stopping_session = bool(session_id) and session_id not in self.stopped_sessions
+            stopping_session = (
+                bool(session_id) and session_id not in self.stopped_sessions
+            )
             if terminal_id:
                 # Before the pane closes and before forget: the watcher may be midway through a
                 # snapshot that still lists this agent, and it checks this set under the file's
@@ -489,13 +566,20 @@ class AgentService:
             return
         try:
             # In a thread: the file's lock may be waited for.
-            await asyncio.to_thread(forget, self.saved_path, terminal_id, session_id, stopped=True)
+            await asyncio.to_thread(
+                forget, self.saved_path, terminal_id, session_id, stopped=True
+            )
         except (OSError, StateError) as error:
             # The agent is stopped all the same; the restore and the watcher's writes drop its
             # entries instead.
             if session_id:
                 self.unforgotten_sessions.add(session_id)
-            log.warning("Stopped %s but couldn't take it out of %s: %s", agent_id, self.saved_path, error)
+            log.warning(
+                "Stopped %s but couldn't take it out of %s: %s",
+                agent_id,
+                self.saved_path,
+                error,
+            )
 
     async def _controllable(self, agent_id: str) -> AgentSummary:
         # Not get_agent: the question isn't needed here, and reading it costs a herdr call.
@@ -536,7 +620,9 @@ class AgentService:
                 return await self.herdr.get_agent(agent_id)
         return await self.herdr.wait(agent_id, max(remaining, 1000))
 
-    async def _settle(self, agent_id: str, waiting: Awaitable[dict], lines: int) -> PromptResult:
+    async def _settle(
+        self, agent_id: str, waiting: Awaitable[dict], lines: int
+    ) -> PromptResult:
         """Await `waiting` (a herdr wait), then report status and the latest output."""
         timed_out = unconfirmed = False
         try:
@@ -558,7 +644,9 @@ class AgentService:
     def _allowed_folder(self, cwd: str) -> Path:
         folder = Path(cwd).expanduser().resolve()
         if not self.settings.is_allowed(folder):
-            raise BridgeError(403, "path_not_allowed", f"{folder} is outside the allowed roots")
+            raise BridgeError(
+                403, "path_not_allowed", f"{folder} is outside the allowed roots"
+            )
         if not folder.is_dir():
             raise BridgeError(404, "not_a_directory", f"{folder} is not a directory")
         return folder
@@ -578,7 +666,9 @@ class AgentService:
 
     def _in_trust_root(self, folder: Path) -> bool:
         trust_root = self.settings.trust_root
-        return trust_root is not None and folder.is_relative_to(trust_root.expanduser().resolve())
+        return trust_root is not None and folder.is_relative_to(
+            trust_root.expanduser().resolve()
+        )
 
     async def _trust(self, folder: Path, config_dir: Path | None) -> None:
         trust_root = self.settings.trust_root
@@ -638,13 +728,17 @@ def project_of(cwd: str | None, roots: Sequence[PurePath]) -> str | None:
     path = type(roots[0])(cwd)
     if path in roots:  # also a root inside another: it is the closest
         return None
-    inside = [path.relative_to(root).parts for root in roots if path.is_relative_to(root)]
+    inside = [
+        path.relative_to(root).parts for root in roots if path.is_relative_to(root)
+    ]
     return "/".join(min(inside, key=len)) if inside else None
 
 
 def has_remote_control(args: Sequence[str]) -> bool:
     """Whether these claude arguments turn on Remote Control, named or not."""
-    return any(arg == "--remote-control" or arg.startswith("--remote-control=") for arg in args)
+    return any(
+        arg == "--remote-control" or arg.startswith("--remote-control=") for arg in args
+    )
 
 
 # herdr's rule for agent names: lower-case ASCII, starting with a letter, at most 32 long.
@@ -671,4 +765,3 @@ def herdr_name(spoken: str, taken: set[str | None]) -> str:
         suffix = f"-{number}"
         name = base[: HERDR_NAME_MAX - len(suffix)].rstrip("-_") + suffix
     return name
-

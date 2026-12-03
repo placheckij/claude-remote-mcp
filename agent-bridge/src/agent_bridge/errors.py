@@ -18,7 +18,9 @@ HERDR_STATUS = {
 
 
 class BridgeError(Exception):
-    def __init__(self, status: int, code: str, message: str, approval: Approval | None = None):
+    def __init__(
+        self, status: int, code: str, message: str, approval: Approval | None = None
+    ):
         super().__init__(f"{code}: {message}")
         self.status = status
         self.code = code
@@ -39,4 +41,7 @@ def install_error_handlers(app: FastAPI) -> None:
 
 
 def _response(status: int, code: str, message: str, **extra) -> JSONResponse:
-    return JSONResponse(status_code=status, content={"error": {"code": code, "message": message, **extra}})
+    return JSONResponse(
+        status_code=status,
+        content={"error": {"code": code, "message": message, **extra}},
+    )

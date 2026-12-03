@@ -53,7 +53,17 @@ class FakeGateway:
         return json.loads(self.requests[-1].content)
 
 
-HOOK = {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "bash herdr-agent-state.sh session"}]}]}}
+HOOK = {
+    "hooks": {
+        "SessionStart": [
+            {
+                "hooks": [
+                    {"type": "command", "command": "bash herdr-agent-state.sh session"}
+                ]
+            }
+        ]
+    }
+}
 
 
 @pytest.fixture(autouse=True)
@@ -71,7 +81,11 @@ def home(tmp_path_factory: pytest.TempPathFactory, set_home) -> Path:
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeGateway:
     fake = FakeGateway()
     real = httpx.AsyncClient
-    monkeypatch.setattr(gateway.httpx, "AsyncClient", lambda **kwargs: real(transport=httpx.MockTransport(fake), **kwargs))
+    monkeypatch.setattr(
+        gateway.httpx,
+        "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(fake), **kwargs),
+    )
     return fake
 
 
@@ -98,7 +112,10 @@ def run(capsys: pytest.CaptureFixture, *args: str, **kwargs) -> tuple[int, str, 
 
 
 def enrolled() -> State:
-    state = State(bridge_id="1" * 32, gateway=Gateway(url=GATEWAY, gateway_id="g" * 32, name="mac"))
+    state = State(
+        bridge_id="1" * 32,
+        gateway=Gateway(url=GATEWAY, gateway_id="g" * 32, name="mac"),
+    )
     save(state_path(), state)
     return state
 
@@ -121,15 +138,22 @@ def test_check_formats(capsys, flag: str, value: str, code: int, reason: str) ->
     assert reason in err
 
 
-@pytest.mark.parametrize(("piped", "line"), [
-    # Windows PowerShell 5.1 starts what it pipes with a byte order mark.
-    ("\ufeffC:\\Projekty\n".encode(), "C:\\Projekty\n"),
-    ("C:\\Użytkownicy\n".encode(), "C:\\Użytkownicy\n"),
-    # Not UTF-8: the locale's encoding, here Windows' Central European one.
-    ("C:\\Użytkownicy\n".encode("cp1250"), "C:\\Użytkownicy\n"),
-])
-def test_setup_reads_piped_answers(monkeypatch: pytest.MonkeyPatch, piped: bytes, line: str) -> None:
-    monkeypatch.setattr(cli.locale, "getpreferredencoding", lambda do_setlocale=True: "cp1250")
+@pytest.mark.parametrize(
+    ("piped", "line"),
+    [
+        # Windows PowerShell 5.1 starts what it pipes with a byte order mark.
+        ("\ufeffC:\\Projekty\n".encode(), "C:\\Projekty\n"),
+        ("C:\\Użytkownicy\n".encode(), "C:\\Użytkownicy\n"),
+        # Not UTF-8: the locale's encoding, here Windows' Central European one.
+        ("C:\\Użytkownicy\n".encode("cp1250"), "C:\\Użytkownicy\n"),
+    ],
+)
+def test_setup_reads_piped_answers(
+    monkeypatch: pytest.MonkeyPatch, piped: bytes, line: str
+) -> None:
+    monkeypatch.setattr(
+        cli.locale, "getpreferredencoding", lambda do_setlocale=True: "cp1250"
+    )
 
     assert cli.read_line(io.BytesIO(piped)) == line
 
@@ -139,16 +163,22 @@ def test_setup_reads_no_answer_at_the_end_of_its_input() -> None:
 
 
 def test_version_is_the_packages(capsys) -> None:
-    pyproject = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())
+    pyproject = tomllib.loads(
+        (Path(__file__).parent.parent / "pyproject.toml").read_text()
+    )
 
     with pytest.raises(SystemExit) as exit_:
         cli.main(["--version"])
 
     assert exit_.value.code == 0
-    assert capsys.readouterr().out == f"agent-bridge {pyproject['project']['version']}\n"
+    assert (
+        capsys.readouterr().out == f"agent-bridge {pyproject['project']['version']}\n"
+    )
 
 
-def test_serve_runs_from_the_env_file_and_makes_the_state(capsys, settings: Path) -> None:
+def test_serve_runs_from_the_env_file_and_makes_the_state(
+    capsys, settings: Path
+) -> None:
     served = {}
 
     def serve(app, **options) -> None:
@@ -161,27 +191,39 @@ def test_serve_runs_from_the_env_file_and_makes_the_state(capsys, settings: Path
 
 
 def test_serve_refuses_without_what_the_service_needs(capsys, settings: Path) -> None:
-    settings.write_text(f"AGENT_BRIDGE_TOKEN={TOKEN}\nAGENT_BRIDGE_ALLOWED_ROOTS={settings.parent}\n")
+    settings.write_text(
+        f"AGENT_BRIDGE_TOKEN={TOKEN}\nAGENT_BRIDGE_ALLOWED_ROOTS={settings.parent}\n"
+    )
 
-    code, _, err = run(capsys, "serve", run=lambda app, **options: pytest.fail("served"))
+    code, _, err = run(
+        capsys, "serve", run=lambda app, **options: pytest.fail("served")
+    )
 
     assert code == 1
     assert "AGENT_BRIDGE_HOST, AGENT_BRIDGE_NAME, AGENT_BRIDGE_HERDR_BIN" in err
     assert str(settings) in err
 
 
-def test_serve_reads_the_env_file_as_utf8(capsys, settings: Path, tmp_path: Path) -> None:
+def test_serve_reads_the_env_file_as_utf8(
+    capsys, settings: Path, tmp_path: Path
+) -> None:
     # As the Windows setup writes it, whatever the locale's code page is.
     root = tmp_path / "Projekty-żółw"
     root.mkdir()
-    settings.write_text(settings.read_text().replace(f"={tmp_path}\n", f"={root}\n"), encoding="utf-8")
+    settings.write_text(
+        settings.read_text().replace(f"={tmp_path}\n", f"={root}\n"), encoding="utf-8"
+    )
     served = {}
 
-    assert run(capsys, "serve", run=lambda app, **options: served.update(app=app))[0] == 0
+    assert (
+        run(capsys, "serve", run=lambda app, **options: served.update(app=app))[0] == 0
+    )
     assert served["app"].state.agents.settings.allowed_roots == (root.resolve(),)
 
 
-def test_serve_logs_to_the_log_file_only_what_it_logs(capsys, settings: Path, tmp_path: Path) -> None:
+def test_serve_logs_to_the_log_file_only_what_it_logs(
+    capsys, settings: Path, tmp_path: Path
+) -> None:
     log_file = tmp_path / "logs" / "agent-bridge.log"
     log_file.parent.mkdir()
     log_file.write_text("an earlier start\n", encoding="utf-8")
@@ -189,7 +231,9 @@ def test_serve_logs_to_the_log_file_only_what_it_logs(capsys, settings: Path, tm
 
     def serve(app, **options) -> None:
         served.update(options)
-        logging.getLogger("uvicorn.error").info("Uvicorn running on http://192.168.1.20:8765")
+        logging.getLogger("uvicorn.error").info(
+            "Uvicorn running on http://192.168.1.20:8765"
+        )
         print("printed: may hold a setting", file=sys.stderr)
 
     code, _, err = run(capsys, "serve", "--log-file", str(log_file), run=serve)
@@ -199,25 +243,45 @@ def test_serve_logs_to_the_log_file_only_what_it_logs(capsys, settings: Path, tm
     assert served["log_config"] is None
     lines = log_file.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "an earlier start"
-    assert re.fullmatch(r"==== \d{4}-\d\d-\d\d \d\d:\d\d:\d\d starting agent-bridge", lines[1])
-    assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d INFO      Uvicorn running on http://192.168.1.20:8765", lines[2])
+    assert re.fullmatch(
+        r"==== \d{4}-\d\d-\d\d \d\d:\d\d:\d\d starting agent-bridge", lines[1]
+    )
+    assert re.fullmatch(
+        r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d INFO      Uvicorn running on http://192.168.1.20:8765",
+        lines[2],
+    )
     assert "printed" not in log_file.read_text(encoding="utf-8")
     assert "Uvicorn running" not in err
     # Let go of once serving ends.
-    assert str(log_file) not in [getattr(handler, "baseFilename", "") for handler in logging.getLogger().handlers]
+    assert str(log_file) not in [
+        getattr(handler, "baseFilename", "") for handler in logging.getLogger().handlers
+    ]
 
 
-def test_serve_sets_a_large_log_aside_first(capsys, settings: Path, tmp_path: Path) -> None:
+def test_serve_sets_a_large_log_aside_first(
+    capsys, settings: Path, tmp_path: Path
+) -> None:
     log_file = tmp_path / "agent-bridge.log"
     log_file.write_bytes(b"x" * (cli.LOG_LIMIT + 1))
     (tmp_path / "agent-bridge.log.1").write_text("the one before", encoding="utf-8")
 
-    assert run(capsys, "serve", "--log-file", str(log_file), run=lambda app, **options: None)[0] == 0
+    assert (
+        run(
+            capsys,
+            "serve",
+            "--log-file",
+            str(log_file),
+            run=lambda app, **options: None,
+        )[0]
+        == 0
+    )
     assert (tmp_path / "agent-bridge.log.1").stat().st_size == cli.LOG_LIMIT + 1
     assert log_file.read_text(encoding="utf-8").startswith("==== ")
 
 
-def test_serve_sets_the_log_aside_while_it_runs(capsys, settings: Path, tmp_path: Path, monkeypatch) -> None:
+def test_serve_sets_the_log_aside_while_it_runs(
+    capsys, settings: Path, tmp_path: Path, monkeypatch
+) -> None:
     # A host that isn't restarted for weeks.
     monkeypatch.setattr(cli, "LOG_LIMIT", 2000)
     log_file = tmp_path / "agent-bridge.log"
@@ -234,7 +298,9 @@ def test_serve_sets_the_log_aside_while_it_runs(capsys, settings: Path, tmp_path
     assert "request" in (tmp_path / "agent-bridge.log.1").read_text(encoding="utf-8")
 
 
-def test_serve_keeps_logging_while_the_log_cant_be_moved(capsys, settings: Path, tmp_path: Path, monkeypatch) -> None:
+def test_serve_keeps_logging_while_the_log_cant_be_moved(
+    capsys, settings: Path, tmp_path: Path, monkeypatch
+) -> None:
     # On Windows, while another process has it open, e.g. Get-Content -Wait.
     monkeypatch.setattr(cli, "LOG_LIMIT", 500)
     log_file = tmp_path / "agent-bridge.log"
@@ -260,12 +326,16 @@ def test_serve_keeps_logging_while_the_log_cant_be_moved(capsys, settings: Path,
         logging.getLogger("uvicorn.access").info("after it was let go")
 
     assert run(capsys, "serve", "--log-file", str(log_file), run=serve)[0] == 0
-    lines = (tmp_path / "agent-bridge.log.1").read_text(encoding="utf-8") + log_file.read_text(encoding="utf-8")
+    lines = (tmp_path / "agent-bridge.log.1").read_text(
+        encoding="utf-8"
+    ) + log_file.read_text(encoding="utf-8")
     assert all(f"request {number}\n" in lines for number in range(30))
     assert "after it was let go" in log_file.read_text(encoding="utf-8")
 
 
-def test_serve_logs_a_logged_exception_by_its_type_alone(capsys, settings: Path, tmp_path: Path) -> None:
+def test_serve_logs_a_logged_exception_by_its_type_alone(
+    capsys, settings: Path, tmp_path: Path
+) -> None:
     log_file = tmp_path / "agent-bridge.log"
 
     def serve(app, **options) -> None:
@@ -273,28 +343,46 @@ def test_serve_logs_a_logged_exception_by_its_type_alone(capsys, settings: Path,
             raise ValueError(f"a message with {TOKEN} in it")
         except ValueError as error:
             # As uvicorn logs an error in a request.
-            logging.getLogger("uvicorn.error").error("Exception in ASGI application\n", exc_info=error)
+            logging.getLogger("uvicorn.error").error(
+                "Exception in ASGI application\n", exc_info=error
+            )
 
     assert run(capsys, "serve", "--log-file", str(log_file), run=serve)[0] == 0
     text = log_file.read_text(encoding="utf-8")
-    assert "ERROR     Exception in ASGI application\nValueError (traceback left out)\n" in text
+    assert (
+        "ERROR     Exception in ASGI application\nValueError (traceback left out)\n"
+        in text
+    )
     assert TOKEN not in text
     assert "Traceback" not in text
 
 
 def test_serve_logs_why_it_wont_start(capsys, settings: Path, tmp_path: Path) -> None:
-    settings.write_text(f"AGENT_BRIDGE_TOKEN={TOKEN}\nAGENT_BRIDGE_ALLOWED_ROOTS={settings.parent}\n")
+    settings.write_text(
+        f"AGENT_BRIDGE_TOKEN={TOKEN}\nAGENT_BRIDGE_ALLOWED_ROOTS={settings.parent}\n"
+    )
     log_file = tmp_path / "agent-bridge.log"
 
-    code, _, err = run(capsys, "serve", "--log-file", str(log_file), run=lambda app, **options: pytest.fail("served"))
+    code, _, err = run(
+        capsys,
+        "serve",
+        "--log-file",
+        str(log_file),
+        run=lambda app, **options: pytest.fail("served"),
+    )
 
     assert code == 1
     text = log_file.read_text(encoding="utf-8")
-    assert "ERROR     Not starting: Set AGENT_BRIDGE_HOST, AGENT_BRIDGE_NAME, AGENT_BRIDGE_HERDR_BIN" in text
+    assert (
+        "ERROR     Not starting: Set AGENT_BRIDGE_HOST, AGENT_BRIDGE_NAME, AGENT_BRIDGE_HERDR_BIN"
+        in text
+    )
     assert "AGENT_BRIDGE_HOST" in err
 
 
-def test_serve_logs_only_the_type_of_an_error_it_stops_on(capsys, settings: Path, tmp_path: Path) -> None:
+def test_serve_logs_only_the_type_of_an_error_it_stops_on(
+    capsys, settings: Path, tmp_path: Path
+) -> None:
     log_file = tmp_path / "agent-bridge.log"
 
     def serve(app, **options) -> None:
@@ -308,43 +396,72 @@ def test_serve_logs_only_the_type_of_an_error_it_stops_on(capsys, settings: Path
     assert TOKEN not in text
 
 
-def test_serve_refuses_a_log_file_it_cant_write(capsys, settings: Path, tmp_path: Path) -> None:
+def test_serve_refuses_a_log_file_it_cant_write(
+    capsys, settings: Path, tmp_path: Path
+) -> None:
     # A folder where the file should be.
     log_file = tmp_path / "agent-bridge.log"
     log_file.mkdir()
 
-    code, _, err = run(capsys, "serve", "--log-file", str(log_file), run=lambda app, **options: pytest.fail("served"))
+    code, _, err = run(
+        capsys,
+        "serve",
+        "--log-file",
+        str(log_file),
+        run=lambda app, **options: pytest.fail("served"),
+    )
 
     assert code == 1
     assert f"Can't write {log_file}" in err
 
 
-def test_enroll_sends_this_bridge_and_keeps_the_gateway(capsys, settings: Path, fake: FakeGateway) -> None:
-    fake.answers[("POST", "enroll")] = httpx.Response(200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 2})
+def test_enroll_sends_this_bridge_and_keeps_the_gateway(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
+    fake.answers[("POST", "enroll")] = httpx.Response(
+        200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 2}
+    )
 
     code, out, _ = run(capsys, "enroll", STRING)
 
     assert code == 0
     assert "Enrolled as mac" in out
     state = load(state_path())
-    assert fake.body() == {"secret": "a" * 24, "bridge_id": state.bridge_id, "url": "http://192.168.1.20:8765",
-                           "token": TOKEN, "name": "mac"}
+    assert fake.body() == {
+        "secret": "a" * 24,
+        "bridge_id": state.bridge_id,
+        "url": "http://192.168.1.20:8765",
+        "token": TOKEN,
+        "name": "mac",
+    }
     assert str(fake.requests[-1].url) == f"{GATEWAY}/enroll"
     assert state.gateway == Gateway(url=GATEWAY, gateway_id="g" * 32, name="mac")
 
 
-def test_enroll_keeps_the_bridge_id_it_serves_with(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_enroll_keeps_the_bridge_id_it_serves_with(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     save(state_path(), State(bridge_id="1" * 32))
-    fake.answers[("POST", "enroll")] = httpx.Response(200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 2})
+    fake.answers[("POST", "enroll")] = httpx.Response(
+        200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 2}
+    )
 
     run(capsys, "enroll", STRING)
 
     assert fake.body()["bridge_id"] == "1" * 32
 
 
-def test_enroll_exits_3_when_the_name_is_taken(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_enroll_exits_3_when_the_name_is_taken(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     fake.answers[("POST", "enroll")] = httpx.Response(
-        409, json={"error": {"code": "name_taken", "message": "There is already a host named mac."}}
+        409,
+        json={
+            "error": {
+                "code": "name_taken",
+                "message": "There is already a host named mac.",
+            }
+        },
     )
 
     code, _, err = run(capsys, "enroll", STRING)
@@ -354,7 +471,9 @@ def test_enroll_exits_3_when_the_name_is_taken(capsys, settings: Path, fake: Fak
     assert load(state_path()).gateway is None
 
 
-def test_enroll_exits_4_with_the_retry_command_when_unreachable(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_enroll_exits_4_with_the_retry_command_when_unreachable(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     code, _, err = run(capsys, "enroll", STRING)
 
     assert code == 4
@@ -364,11 +483,21 @@ def test_enroll_exits_4_with_the_retry_command_when_unreachable(capsys, settings
 @pytest.mark.parametrize(
     "answer",
     [
-        httpx.Response(401, json={"error": {"code": "wrong_secret", "message": "That isn't the current string."}}),
+        httpx.Response(
+            401,
+            json={
+                "error": {
+                    "code": "wrong_secret",
+                    "message": "That isn't the current string.",
+                }
+            },
+        ),
         httpx.Response(500, text="oops"),
     ],
 )
-def test_enroll_exits_1_on_other_refusals(capsys, settings: Path, fake: FakeGateway, answer) -> None:
+def test_enroll_exits_1_on_other_refusals(
+    capsys, settings: Path, fake: FakeGateway, answer
+) -> None:
     fake.answers[("POST", "enroll")] = answer
 
     code, _, err = run(capsys, "enroll", STRING)
@@ -377,8 +506,13 @@ def test_enroll_exits_1_on_other_refusals(capsys, settings: Path, fake: FakeGate
     assert "Couldn't enroll" in err
 
 
-@pytest.mark.parametrize("answer", [httpx.Response(200, json={"ok": True}), httpx.Response(200, text="<html>")])
-def test_enroll_exits_1_when_another_server_answers(capsys, settings: Path, fake: FakeGateway, answer) -> None:
+@pytest.mark.parametrize(
+    "answer",
+    [httpx.Response(200, json={"ok": True}), httpx.Response(200, text="<html>")],
+)
+def test_enroll_exits_1_when_another_server_answers(
+    capsys, settings: Path, fake: FakeGateway, answer
+) -> None:
     fake.answers[("POST", "enroll")] = answer
 
     code, _, err = run(capsys, "enroll", STRING)
@@ -388,8 +522,12 @@ def test_enroll_exits_1_when_another_server_answers(capsys, settings: Path, fake
     assert load(state_path()).gateway is None
 
 
-def test_enroll_warns_when_the_gateway_is_older(capsys, settings: Path, fake: FakeGateway) -> None:
-    fake.answers[("POST", "enroll")] = httpx.Response(200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 1})
+def test_enroll_warns_when_the_gateway_is_older(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
+    fake.answers[("POST", "enroll")] = httpx.Response(
+        200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 1}
+    )
 
     code, _, err = run(capsys, "enroll", STRING)
 
@@ -400,7 +538,9 @@ def test_enroll_warns_when_the_gateway_is_older(capsys, settings: Path, fake: Fa
 def test_enroll_exits_5_with_how_to_retry_when_the_state_cant_be_saved(
     capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake.answers[("POST", "enroll")] = httpx.Response(200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 2})
+    fake.answers[("POST", "enroll")] = httpx.Response(
+        200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 2}
+    )
 
     def full(path: Path, state: State) -> None:
         if state.gateway is not None:
@@ -416,7 +556,10 @@ def test_enroll_exits_5_with_how_to_retry_when_the_state_cant_be_saved(
     assert f"agent-bridge enroll '{STRING}'" in err
 
 
-@pytest.mark.parametrize("string", ["crm1@192.168.1.10:8766", "http://192.168.1.10:8766", "crm1@host:8766#xyz"])
+@pytest.mark.parametrize(
+    "string",
+    ["crm1@192.168.1.10:8766", "http://192.168.1.10:8766", "crm1@host:8766#xyz"],
+)
 def test_enroll_refuses_a_bad_string(capsys, settings: Path, string: str) -> None:
     code, _, err = run(capsys, "enroll", string)
 
@@ -425,16 +568,23 @@ def test_enroll_refuses_a_bad_string(capsys, settings: Path, string: str) -> Non
 
 
 def test_enroll_refuses_incomplete_settings(capsys, settings: Path) -> None:
-    settings.write_text(f"AGENT_BRIDGE_TOKEN={TOKEN}\nAGENT_BRIDGE_ALLOWED_ROOTS={settings.parent}\n")
+    settings.write_text(
+        f"AGENT_BRIDGE_TOKEN={TOKEN}\nAGENT_BRIDGE_ALLOWED_ROOTS={settings.parent}\n"
+    )
 
     assert run(capsys, "enroll", STRING)[0] == 1
 
 
 def test_parses_an_ipv6_enrollment_string() -> None:
-    assert gateway.parse_enrollment("crm1@[fd00::5]:8766#" + "b" * 24) == ("http://[fd00::5]:8766", "b" * 24)
+    assert gateway.parse_enrollment("crm1@[fd00::5]:8766#" + "b" * 24) == (
+        "http://[fd00::5]:8766",
+        "b" * 24,
+    )
 
 
-def test_unenroll_removes_this_host_from_the_gateway(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_unenroll_removes_this_host_from_the_gateway(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     state = enrolled()
     fake.answers[("DELETE", "bridges")] = httpx.Response(204)
 
@@ -447,7 +597,9 @@ def test_unenroll_removes_this_host_from_the_gateway(capsys, settings: Path, fak
     assert "Left the gateway" in out
 
 
-def test_unenroll_prints_the_gateway_command_when_unreachable(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_unenroll_prints_the_gateway_command_when_unreachable(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     state = enrolled()
 
     code, _, err = run(capsys, "unenroll")
@@ -458,18 +610,26 @@ def test_unenroll_prints_the_gateway_command_when_unreachable(capsys, settings: 
     assert load(state_path()) == state
 
 
-def test_unenroll_forgets_a_gateway_that_forgot_this_host(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_unenroll_forgets_a_gateway_that_forgot_this_host(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     enrolled()
-    fake.answers[("DELETE", "bridges")] = httpx.Response(404, json={"error": {"code": "not_enrolled", "message": "x"}})
+    fake.answers[("DELETE", "bridges")] = httpx.Response(
+        404, json={"error": {"code": "not_enrolled", "message": "x"}}
+    )
 
     assert run(capsys, "unenroll")[0] == 0
     assert load(state_path()).gateway is None
 
 
-def test_unenroll_keeps_the_gateway_on_any_other_404(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_unenroll_keeps_the_gateway_on_any_other_404(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     # The gateway refusing a caller off the LAN, or another server now at its address.
     state = enrolled()
-    fake.answers[("DELETE", "bridges")] = httpx.Response(404, json={"error": "not found"})
+    fake.answers[("DELETE", "bridges")] = httpx.Response(
+        404, json={"error": "not found"}
+    )
 
     code, _, err = run(capsys, "unenroll")
 
@@ -483,9 +643,13 @@ JOINED = {"gateway_id": "g", "api_version": 2}
 NO_ROUTE = httpx.Response(404, text="Not Found")
 
 
-def test_rename_renames_this_host_on_the_gateway(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_rename_renames_this_host_on_the_gateway(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     state = enrolled()
-    fake.answers[("PUT", "bridges")] = httpx.Response(200, json={"name": "studio", **JOINED})
+    fake.answers[("PUT", "bridges")] = httpx.Response(
+        200, json={"name": "studio", **JOINED}
+    )
 
     code, out, _ = run(capsys, "rename", "studio")
 
@@ -497,10 +661,18 @@ def test_rename_renames_this_host_on_the_gateway(capsys, settings: Path, fake: F
     assert "as studio" in out
 
 
-def test_rename_exits_3_when_the_name_is_taken(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_rename_exits_3_when_the_name_is_taken(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     state = enrolled()
     fake.answers[("PUT", "bridges")] = httpx.Response(
-        409, json={"error": {"code": "name_taken", "message": "There is already a host named studio."}}
+        409,
+        json={
+            "error": {
+                "code": "name_taken",
+                "message": "There is already a host named studio.",
+            }
+        },
     )
 
     code, _, err = run(capsys, "rename", "studio")
@@ -510,7 +682,9 @@ def test_rename_exits_3_when_the_name_is_taken(capsys, settings: Path, fake: Fak
     assert load(state_path()) == state
 
 
-def test_rename_exits_4_with_the_gateway_command_when_unreachable(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_rename_exits_4_with_the_gateway_command_when_unreachable(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     state = enrolled()
 
     code, _, err = run(capsys, "rename", "studio")
@@ -525,7 +699,10 @@ def test_rename_exits_6_with_the_gateway_command_when_the_gateway_is_too_old(
 ) -> None:
     state = enrolled()
     # No such route, but the address report every gateway has answers.
-    fake.answers[("PUT", "bridges")] = [NO_ROUTE, httpx.Response(200, json={"name": "mac", **JOINED})]
+    fake.answers[("PUT", "bridges")] = [
+        NO_ROUTE,
+        httpx.Response(200, json={"name": "mac", **JOINED}),
+    ]
 
     code, _, err = run(capsys, "rename", "studio")
 
@@ -536,10 +713,15 @@ def test_rename_exits_6_with_the_gateway_command_when_the_gateway_is_too_old(
     assert load(state_path()) == state
 
 
-def test_rename_names_the_gateways_current_name_in_its_command(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_rename_names_the_gateways_current_name_in_its_command(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     # Renamed there with `bridges rename mac studio` since the bridge last asked.
     enrolled()
-    fake.answers[("PUT", "bridges")] = [NO_ROUTE, httpx.Response(200, json={"name": "studio", **JOINED})]
+    fake.answers[("PUT", "bridges")] = [
+        NO_ROUTE,
+        httpx.Response(200, json={"name": "studio", **JOINED}),
+    ]
 
     code, _, err = run(capsys, "rename", "office")
 
@@ -547,11 +729,15 @@ def test_rename_names_the_gateways_current_name_in_its_command(capsys, settings:
     assert "sudo mcp-gateway bridges rename studio office" in err
 
 
-def test_rename_exits_6_too_when_the_gateway_cant_reach_a_new_address(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_rename_exits_6_too_when_the_gateway_cant_reach_a_new_address(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     # E.g. Windows setup renaming while agent-bridge is stopped, with a new address in the env
     # file: the gateway knows this host's token, but can't ask the new address about itself.
     enrolled()
-    unreachable = httpx.Response(502, json={"error": {"code": "bridge_unreachable", "message": "x"}})
+    unreachable = httpx.Response(
+        502, json={"error": {"code": "bridge_unreachable", "message": "x"}}
+    )
     fake.answers[("PUT", "bridges")] = [NO_ROUTE, unreachable]
 
     code, _, err = run(capsys, "rename", "studio")
@@ -560,12 +746,16 @@ def test_rename_exits_6_too_when_the_gateway_cant_reach_a_new_address(capsys, se
     assert "sudo mcp-gateway bridges rename mac studio" in err
 
 
-@pytest.mark.parametrize(("status", "code"), [(404, "not_enrolled"), (401, "unauthorized")])
+@pytest.mark.parametrize(
+    ("status", "code"), [(404, "not_enrolled"), (401, "unauthorized")]
+)
 def test_rename_says_to_enroll_again_when_the_gateway_doesnt_have_this_host(
     capsys, settings: Path, fake: FakeGateway, status: int, code: str
 ) -> None:
     state = enrolled()
-    fake.answers[("PUT", "bridges")] = httpx.Response(status, json={"error": {"code": code, "message": "x"}})
+    fake.answers[("PUT", "bridges")] = httpx.Response(
+        status, json={"error": {"code": code, "message": "x"}}
+    )
 
     result, _, err = run(capsys, "rename", "studio")
 
@@ -595,7 +785,9 @@ def test_rename_exits_5_when_the_gateway_renamed_it_but_the_state_cant_be_saved(
     capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = enrolled()
-    fake.answers[("PUT", "bridges")] = httpx.Response(200, json={"name": "studio", **JOINED})
+    fake.answers[("PUT", "bridges")] = httpx.Response(
+        200, json={"name": "studio", **JOINED}
+    )
 
     def full(path: Path, gateway: Gateway, name: str) -> None:
         raise cli.StateError(f"Can't write {path} (No space left on device).")
@@ -612,7 +804,9 @@ def test_rename_exits_5_when_the_gateway_renamed_it_but_the_state_cant_be_saved(
     assert load(state_path()) == state
 
 
-def test_rename_exits_1_on_any_other_404(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_rename_exits_1_on_any_other_404(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     # E.g. the gateway refusing a caller off the LAN: the address report is refused too.
     state = enrolled()
     off_lan = httpx.Response(404, json={"error": "not found"})
@@ -625,7 +819,9 @@ def test_rename_exits_1_on_any_other_404(capsys, settings: Path, fake: FakeGatew
     assert load(state_path()) == state
 
 
-def test_rename_exits_1_when_not_enrolled(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_rename_exits_1_when_not_enrolled(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     code, _, err = run(capsys, "rename", "studio")
 
     assert code == 1
@@ -633,7 +829,9 @@ def test_rename_exits_1_when_not_enrolled(capsys, settings: Path, fake: FakeGate
     assert fake.requests == []
 
 
-def test_rename_exits_2_for_a_name_that_wont_do(capsys, settings: Path, fake: FakeGateway) -> None:
+def test_rename_exits_2_for_a_name_that_wont_do(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
     enrolled()
 
     code, _, err = run(capsys, "rename", "Studio Mac")
@@ -664,7 +862,10 @@ class FakeHerdr:
 
 def herdr_with_server(server: object):
     """A Herdr whose CLI is 0.9.5 and whose `status server --json` prints `server`."""
-    answers = {"--version": (0, "herdr 0.9.5\n", ""), "status": (0, json.dumps(server), "")}
+    answers = {
+        "--version": (0, "herdr 0.9.5\n", ""),
+        "status": (0, json.dumps(server), ""),
+    }
 
     async def runner(argv) -> tuple[int, str, str]:
         return answers[argv[1]]
@@ -672,11 +873,18 @@ def herdr_with_server(server: object):
     return lambda binary: Herdr(binary=binary, runner=runner)
 
 
-def check_with_server(capsys, monkeypatch: pytest.MonkeyPatch, server: object) -> tuple[int, str]:
+def check_with_server(
+    capsys, monkeypatch: pytest.MonkeyPatch, server: object
+) -> tuple[int, str]:
     state = enrolled()
     monkeypatch.setattr(cli, "Herdr", herdr_with_server(server))
-    monkeypatch.setattr(cli.httpx, "get", lambda url, **kwargs: httpx.Response(
-        200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)))
+    monkeypatch.setattr(
+        cli.httpx,
+        "get",
+        lambda url, **kwargs: httpx.Response(
+            200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)
+        ),
+    )
     code, out, _ = run(capsys, "check")
     return code, out
 
@@ -686,9 +894,16 @@ def test_check_passes_with_the_service_up_and_enrolled(
 ) -> None:
     state = enrolled()
     monkeypatch.setattr(cli, "Herdr", FakeHerdr)
-    monkeypatch.setattr(cli.httpx, "get", lambda url, **kwargs: httpx.Response(
-        200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)))
-    fake.answers[("PUT", "bridges")] = httpx.Response(200, json={"name": "mac", "gateway_id": "g", "api_version": 2})
+    monkeypatch.setattr(
+        cli.httpx,
+        "get",
+        lambda url, **kwargs: httpx.Response(
+            200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)
+        ),
+    )
+    fake.answers[("PUT", "bridges")] = httpx.Response(
+        200, json={"name": "mac", "gateway_id": "g", "api_version": 2}
+    )
 
     code, out, _ = run(capsys, "check")
 
@@ -698,31 +913,59 @@ def test_check_passes_with_the_service_up_and_enrolled(
 
 @pytest.mark.parametrize(("restore", "said"), [("true", True), ("false", False)])
 def test_check_notes_herdrs_hook_missing_from_the_default_config(
-    capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch, home: Path, restore: str, said: bool
+    capsys,
+    settings: Path,
+    fake: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    home: Path,
+    restore: str,
+    said: bool,
 ) -> None:
     (home / ".claude" / "settings.json").unlink()
     with settings.open("a") as file:
         file.write(f"AGENT_BRIDGE_RESTORE_AGENTS={restore}\n")
     state = enrolled()
     monkeypatch.setattr(cli, "Herdr", FakeHerdr)
-    monkeypatch.setattr(cli.httpx, "get", lambda url, **kwargs: httpx.Response(
-        200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)))
-    fake.answers[("PUT", "bridges")] = httpx.Response(200, json={"name": "mac", "gateway_id": "g", "api_version": 2})
+    monkeypatch.setattr(
+        cli.httpx,
+        "get",
+        lambda url, **kwargs: httpx.Response(
+            200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)
+        ),
+    )
+    fake.answers[("PUT", "bridges")] = httpx.Response(
+        200, json={"name": "mac", "gateway_id": "g", "api_version": 2}
+    )
 
     code, out, _ = run(capsys, "check")
 
     assert code == 0, out
-    assert ("--    herdr's Claude hook isn't in the default Claude config" in out.splitlines()) == said
+    assert (
+        "--    herdr's Claude hook isn't in the default Claude config"
+        in out.splitlines()
+    ) == said
     assert fake.body() == {"url": "http://192.168.1.20:8765"}
 
 
-def test_check_reads_herdrs_server_status(capsys, settings: Path, fake: FakeGateway,
-                                          monkeypatch: pytest.MonkeyPatch) -> None:
-    fake.answers[("PUT", "bridges")] = httpx.Response(200, json={"name": "mac", "gateway_id": "g", "api_version": 2})
+def test_check_reads_herdrs_server_status(
+    capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake.answers[("PUT", "bridges")] = httpx.Response(
+        200, json={"name": "mac", "gateway_id": "g", "api_version": 2}
+    )
     # As herdr 0.9.5 prints it.
-    server = {"status": "running", "running": True, "version": "0.9.5", "protocol": 22, "compatible": True,
-              "endpoint_compatible": True, "socket": "/s", "session": None, "restart_needed": False,
-              "server_binary_stale": False}
+    server = {
+        "status": "running",
+        "running": True,
+        "version": "0.9.5",
+        "protocol": 22,
+        "compatible": True,
+        "endpoint_compatible": True,
+        "socket": "/s",
+        "session": None,
+        "restart_needed": False,
+        "server_binary_stale": False,
+    }
 
     code, out = check_with_server(capsys, monkeypatch, server)
 
@@ -730,10 +973,18 @@ def test_check_reads_herdrs_server_status(capsys, settings: Path, fake: FakeGate
     assert "ok    herdr's server 0.9.5 runs" in out.splitlines()
 
 
-def test_check_fails_when_herdrs_server_isnt_running(capsys, settings: Path, fake: FakeGateway,
-                                                     monkeypatch: pytest.MonkeyPatch) -> None:
-    server = {"status": "not_running", "running": False, "version": None, "compatible": None,
-              "socket": "/s", "session": None, "restart_needed": False}
+def test_check_fails_when_herdrs_server_isnt_running(
+    capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = {
+        "status": "not_running",
+        "running": False,
+        "version": None,
+        "compatible": None,
+        "socket": "/s",
+        "session": None,
+        "restart_needed": False,
+    }
 
     code, out = check_with_server(capsys, monkeypatch, server)
 
@@ -741,48 +992,84 @@ def test_check_fails_when_herdrs_server_isnt_running(capsys, settings: Path, fak
     assert "FAIL  herdr's server runs (start herdr)" in out.splitlines()
 
 
-def test_check_fails_when_herdr_says_its_server_needs_a_restart(capsys, settings: Path, fake: FakeGateway,
-                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+def test_check_fails_when_herdr_says_its_server_needs_a_restart(
+    capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # herdr was updated while its server kept running, as herdr 0.8.0 prints it: there
     # restart_needed means another version; from 0.9 on, one this herdr can't work with.
-    server = {"status": "running", "running": True, "version": "0.9.4", "protocol": 22, "capabilities": None,
-              "compatible": True, "socket": "/s", "session": None, "restart_needed": True}
+    server = {
+        "status": "running",
+        "running": True,
+        "version": "0.9.4",
+        "protocol": 22,
+        "capabilities": None,
+        "compatible": True,
+        "socket": "/s",
+        "session": None,
+        "restart_needed": True,
+    }
 
     code, out = check_with_server(capsys, monkeypatch, server)
 
     assert code == 1
-    assert ("FAIL  herdr's server works with herdr 0.9.5 (it's 0.9.4; herdr says to restart it, which stops its "
-            "agents)" in out.splitlines())
+    assert (
+        "FAIL  herdr's server works with herdr 0.9.5 (it's 0.9.4; herdr says to restart it, which stops its "
+        "agents)" in out.splitlines()
+    )
 
 
-def test_check_notes_a_server_on_another_version_that_still_works(capsys, settings: Path, fake: FakeGateway,
-                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+def test_check_notes_a_server_on_another_version_that_still_works(
+    capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # A 0.9.4 server under herdr 0.9.5, as 0.9.5 prints it: herdr leaves a compatible server running.
-    fake.answers[("PUT", "bridges")] = httpx.Response(200, json={"name": "mac", "gateway_id": "g", "api_version": 2})
-    server = {"status": "running", "running": True, "version": "0.9.4", "protocol": 22,
-              "capabilities": {"endpoint_protocol_generation": 1}, "compatible": True, "endpoint_compatible": True,
-              "socket": "/s", "session": None, "restart_needed": False, "server_binary_stale": True}
+    fake.answers[("PUT", "bridges")] = httpx.Response(
+        200, json={"name": "mac", "gateway_id": "g", "api_version": 2}
+    )
+    server = {
+        "status": "running",
+        "running": True,
+        "version": "0.9.4",
+        "protocol": 22,
+        "capabilities": {"endpoint_protocol_generation": 1},
+        "compatible": True,
+        "endpoint_compatible": True,
+        "socket": "/s",
+        "session": None,
+        "restart_needed": False,
+        "server_binary_stale": True,
+    }
 
     code, out = check_with_server(capsys, monkeypatch, server)
 
     assert code == 0, out
-    assert ("ok    herdr's server 0.9.4 runs (herdr is 0.9.5; restart the server when its agents can stop, to "
-            "update it)" in out.splitlines())
+    assert (
+        "ok    herdr's server 0.9.4 runs (herdr is 0.9.5; restart the server when its agents can stop, to "
+        "update it)" in out.splitlines()
+    )
 
 
-def test_check_fails_when_herdr_cant_say_how_its_server_is(capsys, settings: Path, fake: FakeGateway,
-                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+def test_check_fails_when_herdr_cant_say_how_its_server_is(
+    capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
     code, out = check_with_server(capsys, monkeypatch, [])
 
     assert code == 1
-    assert any(line.startswith("FAIL  herdr's server runs (bad_output") for line in out.splitlines())
+    assert any(
+        line.startswith("FAIL  herdr's server runs (bad_output")
+        for line in out.splitlines()
+    )
 
 
 class FakeServer:
     """herdr's server as `herdr status server` tells it: `running`, or up from the `starts`th
     look after spawn_server started it (never when None)."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, running: bool = False, starts: int | None = 1) -> None:
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        running: bool = False,
+        starts: int | None = 1,
+    ) -> None:
         self.running, self.starts, self.looks = running, starts, 0
         self.spawned: list[tuple[str, str]] = []
         monkeypatch.setattr(cli, "Herdr", lambda binary: self)
@@ -800,7 +1087,8 @@ class FakeServer:
 
 
 def test_start_herdr_starts_the_server_in_the_home_folder_and_waits_for_it(
-        capsys, settings: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    capsys, settings: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     server = FakeServer(monkeypatch, starts=3)
     log_file = tmp_path / "agent-bridge.log"
 
@@ -814,8 +1102,9 @@ def test_start_herdr_starts_the_server_in_the_home_folder_and_waits_for_it(
     assert "started herdr's server (/opt/herdr server)" in log
 
 
-def test_start_herdr_leaves_a_running_server_alone(capsys, monkeypatch: pytest.MonkeyPatch,
-                                                   caplog: pytest.LogCaptureFixture) -> None:
+def test_start_herdr_leaves_a_running_server_alone(
+    capsys, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     server = FakeServer(monkeypatch, running=True)
 
     with caplog.at_level(logging.INFO):
@@ -826,20 +1115,29 @@ def test_start_herdr_leaves_a_running_server_alone(capsys, monkeypatch: pytest.M
     assert "herdr's server already runs" in caplog.messages
 
 
-def test_start_herdr_fails_when_the_server_doesnt_answer(capsys, monkeypatch: pytest.MonkeyPatch,
-                                                         tmp_path: Path) -> None:
+def test_start_herdr_fails_when_the_server_doesnt_answer(
+    capsys, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     FakeServer(monkeypatch, starts=None)
     log_file = tmp_path / "agent-bridge.log"
 
-    code, _, err = run(capsys, "start-herdr", "--herdr-bin", "/usr/bin/herdr", "--log-file", str(log_file))
+    code, _, err = run(
+        capsys,
+        "start-herdr",
+        "--herdr-bin",
+        "/usr/bin/herdr",
+        "--log-file",
+        str(log_file),
+    )
 
     assert code == 1
     assert "herdr's server (/usr/bin/herdr server) didn't answer within 15 s" in err
     assert "didn't answer within 15 s" in log_file.read_text(encoding="utf-8")
 
 
-def test_start_herdr_fails_when_the_server_cant_be_started(capsys, monkeypatch: pytest.MonkeyPatch,
-                                                           tmp_path: Path) -> None:
+def test_start_herdr_fails_when_the_server_cant_be_started(
+    capsys, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     server = FakeServer(monkeypatch)
 
     def denied(binary: str, cwd: str) -> None:
@@ -848,37 +1146,63 @@ def test_start_herdr_fails_when_the_server_cant_be_started(capsys, monkeypatch: 
     monkeypatch.setattr(cli, "spawn_server", denied)
     log_file = tmp_path / "agent-bridge.log"
 
-    code, _, err = run(capsys, "start-herdr", "--herdr-bin", "/usr/bin/herdr", "--log-file", str(log_file))
+    code, _, err = run(
+        capsys,
+        "start-herdr",
+        "--herdr-bin",
+        "/usr/bin/herdr",
+        "--log-file",
+        str(log_file),
+    )
 
     assert code == 1
-    assert "Couldn't start herdr's server (/usr/bin/herdr server): Access is denied" in err
+    assert (
+        "Couldn't start herdr's server (/usr/bin/herdr server): Access is denied" in err
+    )
     assert "Couldn't start herdr's server" in log_file.read_text(encoding="utf-8")
     assert not server.running
 
 
-def test_start_herdr_fails_when_herdr_cant_run(capsys, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_start_herdr_fails_when_herdr_cant_run(
+    capsys, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     log_file = tmp_path / "agent-bridge.log"
 
-    code, _, err = run(capsys, "start-herdr", "--herdr-bin", str(tmp_path / "missing" / "herdr"),
-                       "--log-file", str(log_file))
+    code, _, err = run(
+        capsys,
+        "start-herdr",
+        "--herdr-bin",
+        str(tmp_path / "missing" / "herdr"),
+        "--log-file",
+        str(log_file),
+    )
 
     assert code == 1
     assert "herdr_not_found" in err
     assert "herdr_not_found" in log_file.read_text(encoding="utf-8")
 
 
-def test_spawn_server_runs_herdr_server_detached(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_spawn_server_runs_herdr_server_detached(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     from agent_bridge import herdr
 
     started: list[tuple[list[str], dict]] = []
-    monkeypatch.setattr(herdr.subprocess, "Popen", lambda argv, **kwargs: started.append((argv, kwargs)))
+    monkeypatch.setattr(
+        herdr.subprocess, "Popen", lambda argv, **kwargs: started.append((argv, kwargs))
+    )
 
     herdr.spawn_server("herdr", str(tmp_path))
 
-    (argv, options), = started
+    ((argv, options),) = started
     assert argv == ["herdr", "server"]
     assert options["cwd"] == str(tmp_path)
-    assert options["stdin"] == options["stdout"] == options["stderr"] == herdr.subprocess.DEVNULL
+    assert (
+        options["stdin"]
+        == options["stdout"]
+        == options["stderr"]
+        == herdr.subprocess.DEVNULL
+    )
     if sys.platform == "win32":
         flags = options["creationflags"]
         for flag in ("CREATE_NO_WINDOW", "CREATE_BREAKAWAY_FROM_JOB"):
@@ -890,8 +1214,9 @@ def test_spawn_server_runs_herdr_server_detached(monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows jobs")
-def test_spawn_server_starts_in_the_job_when_it_cant_break_away(monkeypatch: pytest.MonkeyPatch,
-                                                                 tmp_path: Path) -> None:
+def test_spawn_server_starts_in_the_job_when_it_cant_break_away(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     from agent_bridge import herdr
 
     flags: list[int] = []
@@ -916,9 +1241,16 @@ def test_check_keeps_the_name_the_gateway_has_now(
     # Renamed there with `sudo mcp-gateway bridges rename mac studio`.
     state = enrolled()
     monkeypatch.setattr(cli, "Herdr", FakeHerdr)
-    monkeypatch.setattr(cli.httpx, "get", lambda url, **kwargs: httpx.Response(
-        200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)))
-    fake.answers[("PUT", "bridges")] = httpx.Response(200, json={"name": "studio", "gateway_id": "g", "api_version": 2})
+    monkeypatch.setattr(
+        cli.httpx,
+        "get",
+        lambda url, **kwargs: httpx.Response(
+            200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)
+        ),
+    )
+    fake.answers[("PUT", "bridges")] = httpx.Response(
+        200, json={"name": "studio", "gateway_id": "g", "api_version": 2}
+    )
 
     code, out, _ = run(capsys, "check")
 
@@ -927,21 +1259,38 @@ def test_check_keeps_the_name_the_gateway_has_now(
     assert load(state_path()).gateway.name == "studio"
 
 
-@pytest.mark.parametrize(("status", "code"), [(404, "not_enrolled"), (401, "unauthorized")])
+@pytest.mark.parametrize(
+    ("status", "code"), [(404, "not_enrolled"), (401, "unauthorized")]
+)
 def test_check_says_to_enroll_again_when_the_gateway_doesnt_have_this_host(
-    capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch, status: int, code: str
+    capsys,
+    settings: Path,
+    fake: FakeGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    code: str,
 ) -> None:
     # E.g. after the gateway was reinstalled.
     state = enrolled()
     monkeypatch.setattr(cli, "Herdr", FakeHerdr)
-    monkeypatch.setattr(cli.httpx, "get", lambda url, **kwargs: httpx.Response(
-        200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)))
-    fake.answers[("PUT", "bridges")] = httpx.Response(status, json={"error": {"code": code, "message": "Gone."}})
+    monkeypatch.setattr(
+        cli.httpx,
+        "get",
+        lambda url, **kwargs: httpx.Response(
+            200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)
+        ),
+    )
+    fake.answers[("PUT", "bridges")] = httpx.Response(
+        status, json={"error": {"code": code, "message": "Gone."}}
+    )
 
     result, out, _ = run(capsys, "check")
 
     assert result == 1
-    assert out.splitlines()[-1] == f"FAIL  the gateway at {state.gateway.url} has this host (Gone. {cli.ENROLL_AGAIN})"
+    assert (
+        out.splitlines()[-1]
+        == f"FAIL  the gateway at {state.gateway.url} has this host (Gone. {cli.ENROLL_AGAIN})"
+    )
 
 
 def test_check_fails_with_one_line_per_check(
@@ -976,14 +1325,25 @@ def test_check_without_settings_fails_in_one_line(capsys) -> None:
     assert out.startswith("FAIL  settings") and len(out.splitlines()) == 1
 
 
-def test_the_address_is_reported_on_start(fake: FakeGateway, monkeypatch: pytest.MonkeyPatch, caplog) -> None:
+def test_the_address_is_reported_on_start(
+    fake: FakeGateway, monkeypatch: pytest.MonkeyPatch, caplog
+) -> None:
     monkeypatch.setattr(gateway, "REPORT_DELAYS", (0, 0, 0))
-    state = State(bridge_id="1" * 32, gateway=Gateway(url=GATEWAY, gateway_id="g", name="mac"))
-    settings = Settings(token=TOKEN, allowed_roots=(Path.cwd().resolve(),), host="192.168.1.20", port=9000)
+    state = State(
+        bridge_id="1" * 32, gateway=Gateway(url=GATEWAY, gateway_id="g", name="mac")
+    )
+    settings = Settings(
+        token=TOKEN,
+        allowed_roots=(Path.cwd().resolve(),),
+        host="192.168.1.20",
+        port=9000,
+    )
     caplog.set_level(logging.INFO)
     # Not listening yet when the gateway checks, then up.
     fake.answers[("PUT", "bridges")] = [
-        httpx.Response(502, json={"error": {"code": "bridge_unreachable", "message": "x"}}),
+        httpx.Response(
+            502, json={"error": {"code": "bridge_unreachable", "message": "x"}}
+        ),
         httpx.Response(200, json={"name": "mac", "gateway_id": "g", "api_version": 2}),
     ]
 
@@ -994,11 +1354,17 @@ def test_the_address_is_reported_on_start(fake: FakeGateway, monkeypatch: pytest
     assert "has this host as mac" in caplog.text
 
 
-def test_the_address_report_keeps_the_name_the_gateway_has_now(fake: FakeGateway, monkeypatch) -> None:
+def test_the_address_report_keeps_the_name_the_gateway_has_now(
+    fake: FakeGateway, monkeypatch
+) -> None:
     monkeypatch.setattr(gateway, "REPORT_DELAYS", (0,))
     state = enrolled()
-    settings = Settings(token=TOKEN, allowed_roots=(Path.cwd().resolve(),), host="192.168.1.20")
-    fake.answers[("PUT", "bridges")] = httpx.Response(200, json={"name": "studio", "gateway_id": "g", "api_version": 2})
+    settings = Settings(
+        token=TOKEN, allowed_roots=(Path.cwd().resolve(),), host="192.168.1.20"
+    )
+    fake.answers[("PUT", "bridges")] = httpx.Response(
+        200, json={"name": "studio", "gateway_id": "g", "api_version": 2}
+    )
 
     asyncio.run(gateway.keep_address(state, settings, state_path()))
 
@@ -1009,10 +1375,16 @@ def test_the_address_report_keeps_the_name_the_gateway_has_now(fake: FakeGateway
     assert load(state_path()).gateway is None
 
 
-def test_a_failed_address_report_says_how_to_enroll_again(fake: FakeGateway, monkeypatch, caplog) -> None:
+def test_a_failed_address_report_says_how_to_enroll_again(
+    fake: FakeGateway, monkeypatch, caplog
+) -> None:
     monkeypatch.setattr(gateway, "REPORT_DELAYS", (0, 0))
-    state = State(bridge_id="1" * 32, gateway=Gateway(url=GATEWAY, gateway_id="g", name="mac"))
-    settings = Settings(token=TOKEN, allowed_roots=(Path.cwd().resolve(),), host="192.168.1.20")
+    state = State(
+        bridge_id="1" * 32, gateway=Gateway(url=GATEWAY, gateway_id="g", name="mac")
+    )
+    settings = Settings(
+        token=TOKEN, allowed_roots=(Path.cwd().resolve(),), host="192.168.1.20"
+    )
 
     asyncio.run(gateway.keep_address(state, settings))
 
@@ -1020,14 +1392,22 @@ def test_a_failed_address_report_says_how_to_enroll_again(fake: FakeGateway, mon
     assert "agent-bridge enroll <string>" in caplog.text
 
 
-@pytest.mark.parametrize(("status", "code"), [(404, "not_enrolled"), (401, "unauthorized")])
+@pytest.mark.parametrize(
+    ("status", "code"), [(404, "not_enrolled"), (401, "unauthorized")]
+)
 def test_the_address_report_stops_when_retrying_cant_help(
     fake: FakeGateway, monkeypatch, caplog, status: int, code: str
 ) -> None:
     monkeypatch.setattr(gateway, "REPORT_DELAYS", (0, 0, 0))
-    state = State(bridge_id="1" * 32, gateway=Gateway(url=GATEWAY, gateway_id="g", name="mac"))
-    settings = Settings(token=TOKEN, allowed_roots=(Path.cwd().resolve(),), host="192.168.1.20")
-    fake.answers[("PUT", "bridges")] = httpx.Response(status, json={"error": {"code": code, "message": "x"}})
+    state = State(
+        bridge_id="1" * 32, gateway=Gateway(url=GATEWAY, gateway_id="g", name="mac")
+    )
+    settings = Settings(
+        token=TOKEN, allowed_roots=(Path.cwd().resolve(),), host="192.168.1.20"
+    )
+    fake.answers[("PUT", "bridges")] = httpx.Response(
+        status, json={"error": {"code": code, "message": "x"}}
+    )
 
     asyncio.run(gateway.keep_address(state, settings))
 
@@ -1038,8 +1418,12 @@ def test_the_address_report_stops_when_retrying_cant_help(
 class FakeSnapshot:
     """What `save-agents` sees of herdr: a snapshot, or an error."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, agents: list | Exception,
-                 live: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        agents: list | Exception,
+        live: list[str] | None = None,
+    ) -> None:
         self.agents = agents
         # The terminals herdr still has when the file is locked: by default every agent seen.
         self.live = live
@@ -1053,17 +1437,34 @@ class FakeSnapshot:
         monkeypatch.setattr(cli, "snapshot", snapshot)
 
     async def list_panes(self) -> list[dict]:
-        live = self.live if self.live is not None else [agent.terminal_id for agent in self.agents]
-        return [{"pane_id": f"w{n}:p1", "terminal_id": terminal} for n, terminal in enumerate(live)]
+        live = (
+            self.live
+            if self.live is not None
+            else [agent.terminal_id for agent in self.agents]
+        )
+        return [
+            {"pane_id": f"w{n}:p1", "terminal_id": terminal}
+            for n, terminal in enumerate(live)
+        ]
 
 
 def saved_agent(terminal_id: str, **fields) -> SavedAgent:
-    values = {"name": "webapp", "cwd": "/work/webapp", "config_dir": None, "args": [], "session_id": None,
-              "pane_id": "w1:p1", "terminal_id": terminal_id, **fields}
+    values = {
+        "name": "webapp",
+        "cwd": "/work/webapp",
+        "config_dir": None,
+        "args": [],
+        "session_id": None,
+        "pane_id": "w1:p1",
+        "terminal_id": terminal_id,
+        **fields,
+    }
     return SavedAgent(**values)
 
 
-def test_save_agents_command_writes_file(capsys, settings: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_save_agents_command_writes_file(
+    capsys, settings: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = agents_file()
     save_agents(path, SavedAgents(agents=[saved_agent("t-gone")]))
     FakeSnapshot(monkeypatch, [saved_agent("t1", session_id="s1")])
@@ -1074,7 +1475,10 @@ def test_save_agents_command_writes_file(capsys, settings: Path, monkeypatch: py
     # The agent the snapshot didn't see counts no miss: herdr may have just restarted, and
     # a miss would get it forgotten at the restore. The service's own saves age entries.
     saved = load_agents(path).agents
-    assert [(agent.terminal_id, agent.misses) for agent in saved] == [("t1", 0), ("t-gone", 0)]
+    assert [(agent.terminal_id, agent.misses) for agent in saved] == [
+        ("t1", 0),
+        ("t-gone", 0),
+    ]
     assert out == f"Saved 2 agents to {path}.\n"
 
 
@@ -1084,7 +1488,11 @@ def test_save_agents_leaves_out_an_agent_stopped_during_its_snapshot(
     path = agents_file()
     # The service's stop_agent closed t2's pane and forgot it while the snapshot still read it.
     save_agents(path, SavedAgents(agents=[saved_agent("t1")]))
-    FakeSnapshot(monkeypatch, [saved_agent("t1"), saved_agent("t2", pane_id="w2:p1")], live=["t1"])
+    FakeSnapshot(
+        monkeypatch,
+        [saved_agent("t1"), saved_agent("t2", pane_id="w2:p1")],
+        live=["t1"],
+    )
 
     code, out, err = run(capsys, "save-agents")
 
@@ -1092,7 +1500,9 @@ def test_save_agents_leaves_out_an_agent_stopped_during_its_snapshot(
     assert [agent.terminal_id for agent in load_agents(path).agents] == ["t1"]
 
 
-def test_save_agents_herdr_down_fails(capsys, settings: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_save_agents_herdr_down_fails(
+    capsys, settings: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     FakeSnapshot(monkeypatch, HerdrError("server_down", "herdr isn't running"))
 
     code, out, err = run(capsys, "save-agents")
@@ -1103,7 +1513,9 @@ def test_save_agents_herdr_down_fails(capsys, settings: Path, monkeypatch: pytes
     assert not agents_file().exists()
 
 
-def test_save_agents_with_restore_off_saves_nothing(capsys, settings: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_save_agents_with_restore_off_saves_nothing(
+    capsys, settings: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     settings.write_text(settings.read_text() + "AGENT_BRIDGE_RESTORE_AGENTS=false\n")
     FakeSnapshot(monkeypatch, [saved_agent("t1")])
 

@@ -252,11 +252,17 @@ or `"response"` in `tools` sends only that one; a call that is cancelled sends n
   ```python
   import hashlib, hmac, time
 
+
   def verify(secret: str, header: str, body: bytes, max_age_s: int = 300) -> bool:
       try:
           fields = dict(part.split("=", 1) for part in header.split(","))
-          expected = hmac.new(secret.encode(), fields["t"].encode() + b"." + body, hashlib.sha256).hexdigest()
-          return hmac.compare_digest(expected, fields.get("v1", "")) and abs(time.time() - int(fields["t"])) <= max_age_s
+          expected = hmac.new(
+              secret.encode(), fields["t"].encode() + b"." + body, hashlib.sha256
+          ).hexdigest()
+          return (
+              hmac.compare_digest(expected, fields.get("v1", ""))
+              and abs(time.time() - int(fields["t"])) <= max_age_s
+          )
       except (ValueError, KeyError):
           return False
   ```

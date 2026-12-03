@@ -70,13 +70,17 @@ class MessageType(StrEnum):
 
 class PromptRequest(BaseModel):
     # The length check comes first, so its error names characters, not "items".
-    text: Annotated[str, Field(min_length=1, max_length=MAX_PROMPT_CHARS), AfterValidator(_no_nul)]
+    text: Annotated[
+        str, Field(min_length=1, max_length=MAX_PROMPT_CHARS), AfterValidator(_no_nul)
+    ]
     timeout_s: int | None = Field(default=None, ge=1, le=3600)
     lines: int = Field(default=40, ge=1, le=500)
     # The id of the agent sending this, as the gateway shows it (e.g. "mac/w2:p1"); None for
     # the owner, and from gateways before it. An agent's prompt is handed over without
     # waiting, and queued if the agent is busy. Becomes required in the next release.
-    sender: str | None = Field(default=None, pattern=r"^(?:[a-z][a-z0-9-]{0,31}/)?w[0-9A-Za-z]+:p[0-9A-Za-z]+$")
+    sender: str | None = Field(
+        default=None, pattern=r"^(?:[a-z][a-z0-9-]{0,31}/)?w[0-9A-Za-z]+:p[0-9A-Za-z]+$"
+    )
     # An emergency broadcast is handed over as an agent's prompt is, the owner's too.
     message_type: MessageType = MessageType.MESSAGE
 

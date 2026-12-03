@@ -51,7 +51,9 @@ def check_url(value: str) -> str:
     except httpx.InvalidURL:
         url = None
     if url is None or url.scheme not in ("http", "https") or not url.host:
-        raise ValueError("must be the agent-bridge's address, like http://192.168.1.20:8765")
+        raise ValueError(
+            "must be the agent-bridge's address, like http://192.168.1.20:8765"
+        )
     return value
 
 
@@ -153,29 +155,43 @@ class Registry:
             _check_free(bridges, name)
             for other in bridges:
                 if other.url == bridge.url:
-                    raise RegistryError(f"{bridge.url} is already added as {other.name}.")
+                    raise RegistryError(
+                        f"{bridge.url} is already added as {other.name}."
+                    )
             return [*bridges, bridge]
 
         self._change(add)
         return bridge
 
-    def enroll(self, bridge_id: str, name: str, url: str, token: str, info: dict) -> Bridge:
+    def enroll(
+        self, bridge_id: str, name: str, url: str, token: str, info: dict
+    ) -> Bridge:
         """Adds a bridge that enrolled itself, or replaces its record if it enrolled before.
         Its /info has just answered at `url` as this bridge, so another record there is
         one left from before, e.g. a reinstall or a `bridges add`, and is dropped."""
         bridge = self._new(bridge_id, name, url, token, info)
 
         def enroll(bridges: list[Bridge]) -> list[Bridge]:
-            stale = [b for b in bridges if b.bridge_id != bridge_id and b.url == bridge.url]
+            stale = [
+                b for b in bridges if b.bridge_id != bridge_id and b.url == bridge.url
+            ]
             others = [b for b in bridges if b.bridge_id != bridge_id and b not in stale]
             if any(other.name == name for other in others):
                 raise NameTaken(f"There is already a host named {name}.")
             # Its /info has just answered, newer than one kept in memory.
             self._unsaved.pop(bridge_id, None)
             for record in stale:
-                log.warning("Dropping %s: %s now answers as the agent host enrolling.", record.name, record.url)
+                log.warning(
+                    "Dropping %s: %s now answers as the agent host enrolling.",
+                    record.name,
+                    record.url,
+                )
             # In its old place if it had one, so `bridges list` keeps its order.
-            kept = [bridge if b.bridge_id == bridge_id else b for b in bridges if b not in stale]
+            kept = [
+                bridge if b.bridge_id == bridge_id else b
+                for b in bridges
+                if b not in stale
+            ]
             return kept if bridge in kept else [*kept, bridge]
 
         self._change(enroll)
@@ -192,9 +208,18 @@ class Registry:
             current = _find_id(bridges, bridge_id)
             stale = [b for b in bridges if b.bridge_id != bridge_id and b.url == url]
             for record in stale:
-                log.warning("Dropping %s: %s now answers as %s.", record.name, record.url, current.name)
+                log.warning(
+                    "Dropping %s: %s now answers as %s.",
+                    record.name,
+                    record.url,
+                    current.name,
+                )
             moved = current.model_copy(update={"url": url})
-            return [moved if b.bridge_id == bridge_id else b for b in bridges if b not in stale]
+            return [
+                moved if b.bridge_id == bridge_id else b
+                for b in bridges
+                if b not in stale
+            ]
 
         self._change(move)
         return _find_id(self.bridges, bridge_id)
@@ -213,17 +238,26 @@ class Registry:
     def find_id(self, bridge_id: str) -> Bridge | None:
         return next((b for b in self.bridges if b.bridge_id == bridge_id), None)
 
-    def _new(self, bridge_id: str, name: str, url: str, token: str, info: dict | None) -> Bridge:
+    def _new(
+        self, bridge_id: str, name: str, url: str, token: str, info: dict | None
+    ) -> Bridge:
         _check_name(name)
         now = int(self.clock())
         try:
             return Bridge(
-                bridge_id=bridge_id, name=name, url=url.rstrip("/"), token=token, info=info,
+                bridge_id=bridge_id,
+                name=name,
+                url=url.rstrip("/"),
+                token=token,
+                info=info,
                 enrolled_at=now,
             )
         except ValidationError as error:
             # Without the input: it may be the token.
-            field, problem = error.errors()[0]["loc"][0], error.errors()[0]["msg"].removeprefix("Value error, ")
+            field, problem = (
+                error.errors()[0]["loc"][0],
+                error.errors()[0]["msg"].removeprefix("Value error, "),
+            )
             raise RegistryError(f"The {field} {problem}.") from None
 
     def rename(self, name: str, new_name: str) -> None:
@@ -233,7 +267,10 @@ class Registry:
             _find(bridges, name)
             if new_name != name:
                 _check_free(bridges, new_name)
-            return [b.model_copy(update={"name": new_name}) if b.name == name else b for b in bridges]
+            return [
+                b.model_copy(update={"name": new_name}) if b.name == name else b
+                for b in bridges
+            ]
 
         self._change(rename)
 
@@ -245,7 +282,12 @@ class Registry:
             _find_id(bridges, bridge_id)
             if any(b.name == new_name and b.bridge_id != bridge_id for b in bridges):
                 raise NameTaken(f"There is already a host named {new_name}.")
-            return [b.model_copy(update={"name": new_name}) if b.bridge_id == bridge_id else b for b in bridges]
+            return [
+                b.model_copy(update={"name": new_name})
+                if b.bridge_id == bridge_id
+                else b
+                for b in bridges
+            ]
 
         self._change(rename)
         return _find_id(self.bridges, bridge_id)
@@ -269,13 +311,26 @@ class Registry:
         self._unsaved.pop(bridge_id, None)
         try:
             self._change(
-                lambda bridges: [b.model_copy(update=update) if b.bridge_id == bridge_id else b for b in bridges]
+                lambda bridges: [
+                    b.model_copy(update=update) if b.bridge_id == bridge_id else b
+                    for b in bridges
+                ]
             )
         except (OSError, RegistryError) as error:
-            log.warning("Couldn't save what %s said about itself in %s (%s).", current.name, self.path, error)
-            on_disk = next((b.info for b in self._on_disk if b.bridge_id == bridge_id), None)
+            log.warning(
+                "Couldn't save what %s said about itself in %s (%s).",
+                current.name,
+                self.path,
+                error,
+            )
+            on_disk = next(
+                (b.info for b in self._on_disk if b.bridge_id == bridge_id), None
+            )
             self._unsaved[bridge_id] = (on_disk, info)
-            self.bridges = [b.model_copy(update=update) if b.bridge_id == bridge_id else b for b in self.bridges]
+            self.bridges = [
+                b.model_copy(update=update) if b.bridge_id == bridge_id else b
+                for b in self.bridges
+            ]
 
     # --- The file ----------------------------------------------------------------------
 
@@ -290,7 +345,9 @@ class Registry:
             try:
                 bridges = change(before)
                 if bridges != before:
-                    write_json(self.path, _File(bridges=bridges).model_dump(mode="json"))
+                    write_json(
+                        self.path, _File(bridges=bridges).model_dump(mode="json")
+                    )
             except BaseException:
                 self._unsaved = unsaved
                 self._take(before, stamp)
@@ -303,11 +360,14 @@ class Registry:
         top while the file still has the /info it stands in for."""
         on_disk = {b.bridge_id: b.info for b in bridges}
         self._unsaved = {
-            bridge_id: (base, info) for bridge_id, (base, info) in self._unsaved.items()
+            bridge_id: (base, info)
+            for bridge_id, (base, info) in self._unsaved.items()
             if bridge_id in on_disk and on_disk[bridge_id] == base
         }
         self.bridges = [
-            b.model_copy(update={"info": self._unsaved[b.bridge_id][1]}) if b.bridge_id in self._unsaved else b
+            b.model_copy(update={"info": self._unsaved[b.bridge_id][1]})
+            if b.bridge_id in self._unsaved
+            else b
             for b in bridges
         ]
         self._on_disk = bridges
@@ -330,7 +390,9 @@ class Registry:
                 f"{'.'.join(str(part) for part in item['loc']) or 'file'}: {item['msg']}"
                 for item in error.errors(include_input=False, include_url=False)
             )
-            raise RegistryError(f"Can't read the agent hosts in {self.path} ({problem}).") from None
+            raise RegistryError(
+                f"Can't read the agent hosts in {self.path} ({problem})."
+            ) from None
         return state.bridges, stamp
 
     def _file_stamp(self) -> tuple | None:

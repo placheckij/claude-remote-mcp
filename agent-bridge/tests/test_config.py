@@ -20,7 +20,9 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     return monkeypatch
 
 
-def test_defaults_use_claudes_own_config_and_trust_nothing(env: pytest.MonkeyPatch) -> None:
+def test_defaults_use_claudes_own_config_and_trust_nothing(
+    env: pytest.MonkeyPatch,
+) -> None:
     settings = Settings.from_env()
     assert settings.claude_config_dir is None
     assert settings.trust_root is None
@@ -28,11 +30,15 @@ def test_defaults_use_claudes_own_config_and_trust_nothing(env: pytest.MonkeyPat
     assert settings.claude_args == ("--permission-mode", "auto")
 
 
-def test_reads_a_separate_config_and_trust_root(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_reads_a_separate_config_and_trust_root(
+    env: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     env.setenv("AGENT_BRIDGE_CLAUDE_CONFIG_DIR", str(tmp_path / ".claude-agents"))
     env.setenv("AGENT_BRIDGE_TRUST_ROOT", str(tmp_path))
     settings = Settings.from_env()
-    assert claude_env(settings.claude_config_dir) == {"CLAUDE_CONFIG_DIR": str(tmp_path / ".claude-agents")}
+    assert claude_env(settings.claude_config_dir) == {
+        "CLAUDE_CONFIG_DIR": str(tmp_path / ".claude-agents")
+    }
     assert settings.trust_root == tmp_path
 
 
@@ -43,7 +49,9 @@ def test_empty_optional_paths_are_unset(env: pytest.MonkeyPatch) -> None:
     assert (settings.claude_config_dir, settings.trust_root) == (None, None)
 
 
-def test_refuses_a_trust_root_without_a_separate_config(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_refuses_a_trust_root_without_a_separate_config(
+    env: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     env.setenv("AGENT_BRIDGE_TRUST_ROOT", str(tmp_path))
     with pytest.raises(RuntimeError, match="AGENT_BRIDGE_CLAUDE_CONFIG_DIR"):
         Settings.from_env()
@@ -51,7 +59,10 @@ def test_refuses_a_trust_root_without_a_separate_config(env: pytest.MonkeyPatch,
 
 @pytest.mark.parametrize("config_dir", ["", ".claude", ".claude/nested"])
 def test_refuses_the_default_config_as_the_separate_one(
-    env: pytest.MonkeyPatch, tmp_path: Path, config_dir: str, set_home: Callable[[Path], None]
+    env: pytest.MonkeyPatch,
+    tmp_path: Path,
+    config_dir: str,
+    set_home: Callable[[Path], None],
 ) -> None:
     # The allowed root must not be the home folder itself, so keep them apart.
     home = tmp_path / "home"
@@ -59,16 +70,26 @@ def test_refuses_the_default_config_as_the_separate_one(
     env.setenv("AGENT_BRIDGE_ALLOWED_ROOTS", str(tmp_path / "projects"))
     (home / config_dir).mkdir(parents=True, exist_ok=True)
     env.setenv("AGENT_BRIDGE_CLAUDE_CONFIG_DIR", str(home / config_dir))
-    with pytest.raises(RuntimeError, match="AGENT_BRIDGE_CLAUDE_CONFIG_DIR.*default Claude config"):
+    with pytest.raises(
+        RuntimeError, match="AGENT_BRIDGE_CLAUDE_CONFIG_DIR.*default Claude config"
+    ):
         Settings.from_env()
 
 
-def test_splits_roots_and_shell_quoted_args(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_splits_roots_and_shell_quoted_args(
+    env: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     (tmp_path / "a").mkdir()
-    env.setenv("AGENT_BRIDGE_ALLOWED_ROOTS", os.pathsep.join([str(tmp_path / "a"), "", str(tmp_path / "b")]))
+    env.setenv(
+        "AGENT_BRIDGE_ALLOWED_ROOTS",
+        os.pathsep.join([str(tmp_path / "a"), "", str(tmp_path / "b")]),
+    )
     env.setenv("AGENT_BRIDGE_CLAUDE_ARGS", "--model 'opus 5' --verbose")
     settings = Settings.from_env()
-    assert settings.allowed_roots == ((tmp_path / "a").resolve(), (tmp_path / "b").resolve())
+    assert settings.allowed_roots == (
+        (tmp_path / "a").resolve(),
+        (tmp_path / "b").resolve(),
+    )
     assert settings.claude_args == ("--model", "opus 5", "--verbose")
 
 
@@ -82,7 +103,11 @@ def test_every_limit_is_settable(env: pytest.MonkeyPatch) -> None:
     env.setenv("AGENT_BRIDGE_MAX_OUTPUT_CHARS", "2000")
     env.setenv("AGENT_BRIDGE_PROMPT_TIMEOUT_MS", "60000")
     settings = Settings.from_env()
-    assert (settings.max_agents, settings.max_output_chars, settings.prompt_timeout_ms) == (
+    assert (
+        settings.max_agents,
+        settings.max_output_chars,
+        settings.prompt_timeout_ms,
+    ) == (
         3,
         2000,
         60000,
@@ -95,8 +120,12 @@ def test_restore_agents_is_on_unless_turned_off(env: pytest.MonkeyPatch) -> None
     assert Settings.from_env().restore_agents is False
 
 
-def test_reads_a_dotenv_file_under_the_environment(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    Path(".env").write_text("AGENT_BRIDGE_MAX_AGENTS=4\nAGENT_BRIDGE_HERDR_BIN=/opt/herdr\nOTHER=x\n")
+def test_reads_a_dotenv_file_under_the_environment(
+    env: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    Path(".env").write_text(
+        "AGENT_BRIDGE_MAX_AGENTS=4\nAGENT_BRIDGE_HERDR_BIN=/opt/herdr\nOTHER=x\n"
+    )
     env.setenv("AGENT_BRIDGE_HERDR_BIN", "/usr/bin/herdr")
     settings = Settings.from_env()
     assert (settings.max_agents, settings.herdr_bin) == (4, "/usr/bin/herdr")
@@ -106,8 +135,16 @@ def test_reads_a_dotenv_file_under_the_environment(env: pytest.MonkeyPatch, tmp_
     ("name", "value", "message"),
     [
         ("AGENT_BRIDGE_TOKEN", "short", "AGENT_BRIDGE_TOKEN: .*at least 32"),
-        ("AGENT_BRIDGE_ALLOWED_ROOTS", "", "AGENT_BRIDGE_ALLOWED_ROOTS: must list at least one"),
-        ("AGENT_BRIDGE_ALLOWED_ROOTS", os.pathsep, "AGENT_BRIDGE_ALLOWED_ROOTS: must list at least one"),
+        (
+            "AGENT_BRIDGE_ALLOWED_ROOTS",
+            "",
+            "AGENT_BRIDGE_ALLOWED_ROOTS: must list at least one",
+        ),
+        (
+            "AGENT_BRIDGE_ALLOWED_ROOTS",
+            os.pathsep,
+            "AGENT_BRIDGE_ALLOWED_ROOTS: must list at least one",
+        ),
         ("AGENT_BRIDGE_MAX_AGENTS", "ten", "AGENT_BRIDGE_MAX_AGENTS: .*integer"),
     ],
 )
@@ -126,7 +163,9 @@ def test_required_settings_must_be_set(env: pytest.MonkeyPatch, name: str) -> No
         Settings.from_env()
 
 
-@pytest.mark.parametrize("variable", ["AGENT_BRIDGE_ALLOWED_ROOTS", "AGENT_BRIDGE_TRUST_ROOT"])
+@pytest.mark.parametrize(
+    "variable", ["AGENT_BRIDGE_ALLOWED_ROOTS", "AGENT_BRIDGE_TRUST_ROOT"]
+)
 @pytest.mark.parametrize("root", ["/", "{home}", "{home}/..", "projects", "./projects"])
 def test_refuses_roots_that_are_too_broad_or_relative(
     env: pytest.MonkeyPatch,
@@ -163,7 +202,10 @@ def test_reads_accounts_as_json(env: pytest.MonkeyPatch, tmp_path: Path) -> None
     (tmp_path / "work" / "app").mkdir(parents=True)
     accounts = {
         "work": {"config_dir": None, "folders": [str(tmp_path / "work")]},
-        "personal": {"config_dir": str(tmp_path / ".claude-personal"), "folders": [str(tmp_path)]},
+        "personal": {
+            "config_dir": str(tmp_path / ".claude-personal"),
+            "folders": [str(tmp_path)],
+        },
     }
     env.setenv("AGENT_BRIDGE_ACCOUNTS", json.dumps(accounts))
     settings = Settings.from_env()
@@ -181,19 +223,32 @@ def test_reads_accounts_as_json(env: pytest.MonkeyPatch, tmp_path: Path) -> None
         ('{"Work": {}}', "lower-case"),
         ('{"work": {"config_dir": "relative/dir"}}', "absolute"),
         ('{"work": {"folders": ["{drive}"]}}', "too broad"),
-        ('{"work": {"folders": ["{root}"]}, "home": {"folders": ["{root}"]}}', "in both"),
-        ('{"work": {"config": "/x"}}', r"AGENT_BRIDGE_ACCOUNTS \(work.config\): Extra inputs"),
+        (
+            '{"work": {"folders": ["{root}"]}, "home": {"folders": ["{root}"]}}',
+            "in both",
+        ),
+        (
+            '{"work": {"config": "/x"}}',
+            r"AGENT_BRIDGE_ACCOUNTS \(work.config\): Extra inputs",
+        ),
     ],
 )
-def test_refuses_bad_accounts(env: pytest.MonkeyPatch, tmp_path: Path, accounts: str, problem: str) -> None:
+def test_refuses_bad_accounts(
+    env: pytest.MonkeyPatch, tmp_path: Path, accounts: str, problem: str
+) -> None:
     # "/" on macOS and Linux, "C:/" on Windows.
     drive = Path(tmp_path.anchor).as_posix()
-    env.setenv("AGENT_BRIDGE_ACCOUNTS", accounts.replace("{root}", tmp_path.as_posix()).replace("{drive}", drive))
+    env.setenv(
+        "AGENT_BRIDGE_ACCOUNTS",
+        accounts.replace("{root}", tmp_path.as_posix()).replace("{drive}", drive),
+    )
     with pytest.raises(RuntimeError, match=problem):
         Settings.from_env()
 
 
-def test_reads_the_env_file_over_a_legacy_dotenv(env: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+def test_reads_the_env_file_over_a_legacy_dotenv(
+    env: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     env.delenv("AGENT_BRIDGE_TOKEN")
     Path(os.environ["AGENT_BRIDGE_ENV_FILE"]).write_text(
         f"AGENT_BRIDGE_TOKEN={TOKEN}\nAGENT_BRIDGE_HOST=192.168.1.20\nAGENT_BRIDGE_NAME=studio\n"
@@ -202,7 +257,12 @@ def test_reads_the_env_file_over_a_legacy_dotenv(env: pytest.MonkeyPatch, caplog
 
     settings = Settings.from_env()
 
-    assert (settings.token, settings.host, settings.name, settings.port) == (TOKEN, "192.168.1.20", "studio", 9000)
+    assert (settings.token, settings.host, settings.name, settings.port) == (
+        TOKEN,
+        "192.168.1.20",
+        "studio",
+        9000,
+    )
     assert settings.url == "http://192.168.1.20:9000"
     assert "move them to" in caplog.text
 
@@ -222,7 +282,9 @@ def test_reads_a_legacy_dotenv_written_with_export_or_lowercase(
     env: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     env.delenv("AGENT_BRIDGE_TOKEN")
-    Path(".env").write_text(f"export AGENT_BRIDGE_TOKEN={TOKEN}\nagent_bridge_port=9000\n")
+    Path(".env").write_text(
+        f"export AGENT_BRIDGE_TOKEN={TOKEN}\nagent_bridge_port=9000\n"
+    )
 
     settings = Settings.from_env()
 
@@ -232,13 +294,18 @@ def test_reads_a_legacy_dotenv_written_with_export_or_lowercase(
 
 def test_names_the_env_file_in_errors(env: pytest.MonkeyPatch) -> None:
     env.delenv("AGENT_BRIDGE_TOKEN")
-    with pytest.raises(RuntimeError, match=f"env file: {re.escape(os.environ['AGENT_BRIDGE_ENV_FILE'])}"):
+    with pytest.raises(
+        RuntimeError,
+        match=f"env file: {re.escape(os.environ['AGENT_BRIDGE_ENV_FILE'])}",
+    ):
         Settings.from_env()
 
 
 def test_the_service_needs_host_name_and_herdr(env: pytest.MonkeyPatch) -> None:
     assert Settings.from_env().missing_for_service() == [
-        "AGENT_BRIDGE_HOST", "AGENT_BRIDGE_NAME", "AGENT_BRIDGE_HERDR_BIN",
+        "AGENT_BRIDGE_HOST",
+        "AGENT_BRIDGE_NAME",
+        "AGENT_BRIDGE_HERDR_BIN",
     ]
     env.setenv("AGENT_BRIDGE_HOST", "fd00::5")
     env.setenv("AGENT_BRIDGE_NAME", "mac")
@@ -259,7 +326,9 @@ def test_the_service_needs_host_name_and_herdr(env: pytest.MonkeyPatch) -> None:
         ("AGENT_BRIDGE_TOKEN", "t" * 31 + " ", "may only have"),
     ],
 )
-def test_refuses_a_bad_host_name_port_or_token(env: pytest.MonkeyPatch, name: str, value: str, message: str) -> None:
+def test_refuses_a_bad_host_name_port_or_token(
+    env: pytest.MonkeyPatch, name: str, value: str, message: str
+) -> None:
     env.setenv(name, value)
     with pytest.raises(RuntimeError, match=f"{name}: .*{message}"):
         Settings.from_env()
@@ -268,11 +337,17 @@ def test_refuses_a_bad_host_name_port_or_token(env: pytest.MonkeyPatch, name: st
 @pytest.mark.skipif(os.name != "nt", reason="only Windows has \\\\ paths")
 @pytest.mark.parametrize("prefix", ["\\\\?\\", "\\\\localhost\\C$\\"])
 def test_refuses_roots_spelled_as_unc_or_long_paths(
-    env: pytest.MonkeyPatch, tmp_path: Path, set_home: Callable[[Path], None], prefix: str
+    env: pytest.MonkeyPatch,
+    tmp_path: Path,
+    set_home: Callable[[Path], None],
+    prefix: str,
 ) -> None:
     # resolve() keeps these spellings, so they would get past the home check.
     set_home(tmp_path)
     home = str(tmp_path)
-    env.setenv("AGENT_BRIDGE_ALLOWED_ROOTS", prefix + (home if prefix == "\\\\?\\" else home[3:]))
+    env.setenv(
+        "AGENT_BRIDGE_ALLOWED_ROOTS",
+        prefix + (home if prefix == "\\\\?\\" else home[3:]),
+    )
     with pytest.raises(RuntimeError, match="must be on a drive"):
         Settings.from_env()

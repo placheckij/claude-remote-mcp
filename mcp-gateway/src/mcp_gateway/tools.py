@@ -157,7 +157,10 @@ LIST_TIMEOUT_S = 8
 
 
 def build_server(
-    settings: Settings, hosts: Hosts, oauth: GatewayOAuth, deliverer: Deliverer | None = None
+    settings: Settings,
+    hosts: Hosts,
+    oauth: GatewayOAuth,
+    deliverer: Deliverer | None = None,
 ) -> MCPServer:
     # With these the SDK serves the OAuth metadata, /register, /authorize, /token and
     # /revoke, and checks the token on /mcp.
@@ -198,19 +201,29 @@ def build_server(
                 raise _Outdated(problem)
             agents = await host.bridge.list_agents()
             if not isinstance(agents, list):
-                raise BridgeError("The agent host answered /agents with something other than a list of agents.")
+                raise BridgeError(
+                    "The agent host answered /agents with something other than a list of agents."
+                )
             note = None
             if wanted.account is not None:
                 # A bridge before accounts leaves the key out; None is an agent on no account.
                 if any("account" not in agent for agent in agents):
                     note = f"{host.name} can't tell agents' accounts: update its agent-bridge."
-                elif wanted.account not in [name.lower() for name in info.get("accounts", [])]:
+                elif wanted.account not in [
+                    name.lower() for name in info.get("accounts", [])
+                ]:
                     note = f"{host.name} has no {wanted.account} account."
                 # None is an unnamed config or one that couldn't be read: such an agent may be
                 # on this account, so it is counted rather than left out without a word.
-                elif unknown := sum(1 for a in agents if a.get("account") is None and wanted.in_project(a, root)):
+                elif unknown := sum(
+                    1
+                    for a in agents
+                    if a.get("account") is None and wanted.in_project(a, root)
+                ):
                     note = f"{host.name} has {count(unknown, 'agent')} not known to be on any account."
-            lines = [shown(host, agent) for agent in agents if wanted.matches(agent, root)]
+            lines = [
+                shown(host, agent) for agent in agents if wanted.matches(agent, root)
+            ]
             return _Listed(lines, note)
 
         return agents_on
@@ -219,7 +232,10 @@ def build_server(
     async def list_agents(
         host: Annotated[
             str | None,
-            Field(pattern=f"^{NAME_PATTERN}$", description="Only this agent host's agents, as list_agents names it."),
+            Field(
+                pattern=f"^{NAME_PATTERN}$",
+                description="Only this agent host's agents, as list_agents names it.",
+            ),
         ] = None,
         platform: Annotated[
             Literal["macos", "linux", "windows"] | None,
@@ -228,11 +244,21 @@ def build_server(
         project: Annotated[
             str | None,
             # Not blank: a filter that strips to nothing would quietly list everything.
-            Field(min_length=1, max_length=200, pattern=r"\S", description='Only agents in this project folder, e.g. "webapp".'),
+            Field(
+                min_length=1,
+                max_length=200,
+                pattern=r"\S",
+                description='Only agents in this project folder, e.g. "webapp".',
+            ),
         ] = None,
         account: Annotated[
             str | None,
-            Field(min_length=1, max_length=64, pattern=r"\S", description='Only agents on this Claude account, e.g. "work".'),
+            Field(
+                min_length=1,
+                max_length=64,
+                pattern=r"\S",
+                description='Only agents on this Claude account, e.g. "work".',
+            ),
         ] = None,
         sender: AnySender = None,
     ) -> str:
@@ -245,18 +271,23 @@ def build_server(
         asked = everywhere if host is None else [hosts.named(host)]
         if platform is not None:
             runs_none = (
-                f"No agent host runs {PLATFORM_NAMES[platform]}." if host is None
+                f"No agent host runs {PLATFORM_NAMES[platform]}."
+                if host is None
                 else f"{host} doesn't run {PLATFORM_NAMES[platform]}."
             )
             # Hosts that never said are asked; after answering, only those that run it count.
-            asked = [one for one in asked if _platform(one) in (None, PLATFORMS[platform])]
+            asked = [
+                one for one in asked if _platform(one) in (None, PLATFORMS[platform])
+            ]
             if not asked:
                 return runs_none
         wanted = _Wanted(project, account)
         # One host waits as long as before there were several: there is nothing else to list.
         # Named, or the only host set up; one a platform filter left among several is not.
         only_one = host is not None or len(everywhere) == 1
-        answers = await gather_hosts(asked, agents_on(wanted), None if only_one else LIST_TIMEOUT_S)
+        answers = await gather_hosts(
+            asked, agents_on(wanted), None if only_one else LIST_TIMEOUT_S
+        )
         unsure: list[str] = []
         if platform is not None:
             # Answered without saying (a bridge before /info): left out, and named.
@@ -266,7 +297,8 @@ def build_server(
                 if _platform(one) is None and not isinstance(answer, BaseException)
             ]
             kept = [
-                (one, answer) for one, answer in zip(asked, answers, strict=True)
+                (one, answer)
+                for one, answer in zip(asked, answers, strict=True)
                 if _platform(one) == PLATFORMS[platform]
                 or (_platform(one) is None and isinstance(answer, BaseException))
             ]
@@ -279,7 +311,11 @@ def build_server(
             if isinstance(listed, BaseException):
                 raise ToolError(str(listed)) from listed
             # Picked by host or platform: say which, as other hosts may have agents.
-            where = f"{wanted} on {asked[0].name}" if host is not None or platform is not None else str(wanted)
+            where = (
+                f"{wanted} on {asked[0].name}"
+                if host is not None or platform is not None
+                else str(wanted)
+            )
             if not listed.lines:
                 head = f"No agents{where}." if where else "No agents are running."
             else:
@@ -297,7 +333,9 @@ def build_server(
     @mcp.tool(annotations=READ_ONLY)
     async def read_output(
         agent_id: AgentId,
-        lines: Annotated[int, Field(ge=1, le=MAX_LINES, description="How many recent lines.")] = 20,
+        lines: Annotated[
+            int, Field(ge=1, le=MAX_LINES, description="How many recent lines.")
+        ] = 20,
         sender: AnySender = None,
     ) -> str:
         """Read the latest lines of an agent's terminal (its recent answer or question)."""
@@ -310,7 +348,11 @@ def build_server(
         agent_id: AgentId,
         text: Annotated[
             str,
-            Field(min_length=1, max_length=MAX_PROMPT_CHARS, description="The prompt, as the user said it."),
+            Field(
+                min_length=1,
+                max_length=MAX_PROMPT_CHARS,
+                description="The prompt, as the user said it.",
+            ),
             AfterValidator(_no_nul),
         ],
         sender: Sender,
@@ -334,7 +376,9 @@ def build_server(
         # types the text without the sender's id. It never says agent_busy to a sender.
         old_bridge = f"{host.name}'s agent-bridge is too old to queue prompts from agents or say who sent them"
         try:
-            result = await host.bridge.prompt(bare, text, timeout_s, lines, sender=shown_sender)
+            result = await host.bridge.prompt(
+                bare, text, timeout_s, lines, sender=shown_sender
+            )
         except BridgeTimeout as error:
             # Not a tool error: the prompt may well have been typed, and sending it again
             # would make the agent do the work twice.
@@ -345,10 +389,14 @@ def build_server(
         except BridgeError as error:
             # Facts only. The owner keeps an older agent-bridge's text; an agent doesn't get its
             # "answer it with answer_agent", which is not an agent's call.
-            if error.code == "agent_blocked" and (error.approval or shown_sender is not None):
+            if error.code == "agent_blocked" and (
+                error.approval or shown_sender is not None
+            ):
                 raise ToolError(not_sent_blocked(error.approval)) from error
             if shown_sender is not None and error.code == "agent_busy":
-                raise ToolError(f"{str(error).rstrip('.')}. {old_bridge}. Update its agent-bridge.") from error
+                raise ToolError(
+                    f"{str(error).rstrip('.')}. {old_bridge}. Update its agent-bridge."
+                ) from error
             raise ToolError(str(error)) from error
         if result.get("delivery") in ("queued", "sent"):
             agent = {**result["agent"], "id": hosts.show(host, result["agent"]["id"])}
@@ -364,17 +412,29 @@ def build_server(
     async def emergency_broadcast(
         text: Annotated[
             str,
-            Field(min_length=1, max_length=MAX_PROMPT_CHARS, description="The prompt, as the user said it."),
+            Field(
+                min_length=1,
+                max_length=MAX_PROMPT_CHARS,
+                description="The prompt, as the user said it.",
+            ),
             AfterValidator(_no_nul),
         ],
         sender: Sender,
         project: Annotated[
             str | None,
-            Field(min_length=1, max_length=200, pattern=r"\S", description='Only agents in this project folder, e.g. "webapp".'),
+            Field(
+                min_length=1,
+                max_length=200,
+                pattern=r"\S",
+                description='Only agents in this project folder, e.g. "webapp".',
+            ),
         ] = None,
         host: Annotated[
             str | None,
-            Field(pattern=f"^{NAME_PATTERN}$", description="Only this agent host's agents, as list_agents names it."),
+            Field(
+                pattern=f"^{NAME_PATTERN}$",
+                description="Only this agent host's agents, as list_agents names it.",
+            ),
         ] = None,
     ) -> str:
         """Queue one prompt into every agent at once, or every agent in a project or on a
@@ -400,17 +460,28 @@ def build_server(
                 raise _Outdated(problem)
             agents = await one.bridge.list_agents()
             if not isinstance(agents, list):
-                raise BridgeError("The agent host answered /agents with something other than a list of agents.")
+                raise BridgeError(
+                    "The agent host answered /agents with something other than a list of agents."
+                )
             return [agent["id"] for agent in agents if wanted.matches(agent, root)]
 
         answers = await gather_hosts(asked, recipients_on, LIST_TIMEOUT_S)
-        unreached = [one.name for one, answer in zip(asked, answers, strict=True) if isinstance(answer, BaseException)]
+        unreached = [
+            one.name
+            for one, answer in zip(asked, answers, strict=True)
+            if isinstance(answer, BaseException)
+        ]
         matched = [
             (one, bare)
-            for one, answer in zip(asked, answers, strict=True) if not isinstance(answer, BaseException)
+            for one, answer in zip(asked, answers, strict=True)
+            if not isinstance(answer, BaseException)
             for bare in answer
         ]
-        targets = [(one, bare) for one, bare in matched if hosts.show(one, bare) != shown_sender]
+        targets = [
+            (one, bare)
+            for one, bare in matched
+            if hosts.show(one, bare) != shown_sender
+        ]
         if not targets and not unreached:
             where = f"{wanted} on {host}" if host is not None else str(wanted)
             # The sender runs, so "no agents" alone would be false.
@@ -418,10 +489,19 @@ def build_server(
             return f"No {agents}{where}." if where else f"No {agents} are running."
         # The whole call within MAX_WAIT_SECONDS: listing took some of it, and each request
         # may take WAIT_MARGIN_S beyond the bridge's own timeout.
-        timeout_s = max(int(MAX_WAIT_SECONDS - WAIT_MARGIN_S - (monotonic() - began)), 1)
+        timeout_s = max(
+            int(MAX_WAIT_SECONDS - WAIT_MARGIN_S - (monotonic() - began)), 1
+        )
         results = await asyncio.gather(
             *(
-                one.bridge.prompt(bare, text, timeout_s, 1, sender=shown_sender, message_type=EMERGENCY_BROADCAST)
+                one.bridge.prompt(
+                    bare,
+                    text,
+                    timeout_s,
+                    1,
+                    sender=shown_sender,
+                    message_type=EMERGENCY_BROADCAST,
+                )
                 for one, bare in targets
             ),
             return_exceptions=True,
@@ -433,7 +513,11 @@ def build_server(
                 unconfirmed.append(hosts.show(one, bare))
             elif isinstance(result, BaseException):
                 if not isinstance(result, BridgeError):
-                    log.error("Broadcasting to %s failed unexpectedly", hosts.show(one, bare), exc_info=result)
+                    log.error(
+                        "Broadcasting to %s failed unexpectedly",
+                        hosts.show(one, bare),
+                        exc_info=result,
+                    )
                 missed.append(hosts.show(one, bare))
         sent = len(targets) - len(missed) - len(unconfirmed)
         return _broadcast_reply(sent, missed, unconfirmed, unreached)
@@ -448,7 +532,9 @@ def build_server(
         """Wait until an agent finishes its current work or needs an approval, then return
         its status and latest output. Returns at once if it is already idle or done."""
         host, bare = await hosts.route(agent_id)
-        return reported(host, await call(host.bridge.wait(bare, wait_seconds, lines)), wait_seconds)
+        return reported(
+            host, await call(host.bridge.wait(bare, wait_seconds, lines)), wait_seconds
+        )
 
     @mcp.tool(annotations=DESTRUCTIVE)
     async def answer_agent(
@@ -493,7 +579,9 @@ def build_server(
         if wait_seconds is None:
             return sent
         try:
-            result = await host.bridge.wait(bare, wait_seconds, lines, expect_change=True)
+            result = await host.bridge.wait(
+                bare, wait_seconds, lines, expect_change=True
+            )
         except BridgeError as error:
             # Not a tool error: the keys did go through, and answering again would answer
             # the agent's next question.
@@ -510,7 +598,7 @@ def build_server(
             Field(
                 min_length=1,
                 description="Project folder: one folder name in an agent host's project folders "
-                "(e.g. \"webapp\") or an absolute path on the agent host.",
+                '(e.g. "webapp") or an absolute path on the agent host.',
             ),
         ],
         host: Annotated[
@@ -523,7 +611,9 @@ def build_server(
         ] = None,
         name: Annotated[
             str | None,
-            Field(description="Short agent name, any words; turned into a slug like \"my-agent\". Defaults to the folder name."),
+            Field(
+                description='Short agent name, any words; turned into a slug like "my-agent". Defaults to the folder name.'
+            ),
         ] = None,
         account: Annotated[
             str | None,
@@ -559,7 +649,9 @@ def build_server(
         elif not everywhere:
             raise ToolError(NO_HOSTS)
         elif _is_absolute(project):
-            raise ToolError(f"Say which host has {project}: hosts {_and(hosts.registry.names())}.")
+            raise ToolError(
+                f"Say which host has {project}: hosts {_and(hosts.registry.names())}."
+            )
         else:
             found = await host_with(everywhere, project)
             if isinstance(found, str):
@@ -579,7 +671,11 @@ def build_server(
         timeout = max(START_TIMEOUT_S - (monotonic() - asked), 1)
         try:
             agent = await target.bridge.start_agent(
-                **where, name=agent_name, account=account, remote_control=remote_control, timeout=timeout
+                **where,
+                name=agent_name,
+                account=account,
+                remote_control=remote_control,
+                timeout=timeout,
             )
         except BridgeTimeout as error:
             # Not a tool error: the agent may still come up, and starting it again would
@@ -590,14 +686,28 @@ def build_server(
             )
         except BridgeError as error:
             raise ToolError(str(error)) from error
-        started = f"Started on the {agent['account']} account:" if agent.get("account") else "Started"
+        started = (
+            f"Started on the {agent['account']} account:"
+            if agent.get("account")
+            else "Started"
+        )
         # Started on the one host found; one not asked may have the project too.
-        unchecked = f"\nCouldn't ask {_and(unasked)}, which may have {project} too." if unasked else ""
-        remote = _remote_control_note(target.name, remote_control, agent.get("remote_control"))
+        unchecked = (
+            f"\nCouldn't ask {_and(unasked)}, which may have {project} too."
+            if unasked
+            else ""
+        )
+        remote = _remote_control_note(
+            target.name, remote_control, agent.get("remote_control")
+        )
         # The account is said up front, not again in the agent's line.
-        return f"{started} {shown(target, {**agent, 'account': None})}{remote}{unchecked}"
+        return (
+            f"{started} {shown(target, {**agent, 'account': None})}{remote}{unchecked}"
+        )
 
-    async def host_with(everywhere: list[Host], project: str) -> tuple[Host, list[str]] | str:
+    async def host_with(
+        everywhere: list[Host], project: str
+    ) -> tuple[Host, list[str]] | str:
         """The one host that has the project, and the hosts that couldn't be asked;
         otherwise what to tell the user."""
 
@@ -611,8 +721,16 @@ def build_server(
             return await host.bridge.find_project(project) is not None
 
         answers = await gather_hosts(everywhere, has, INFO_TIMEOUT_S)
-        matches = [host for host, answer in zip(everywhere, answers, strict=True) if answer is True]
-        unasked = [host.name for host, answer in zip(everywhere, answers, strict=True) if isinstance(answer, BaseException)]
+        matches = [
+            host
+            for host, answer in zip(everywhere, answers, strict=True)
+            if answer is True
+        ]
+        unasked = [
+            host.name
+            for host, answer in zip(everywhere, answers, strict=True)
+            if isinstance(answer, BaseException)
+        ]
         if len(matches) == 1:
             return matches[0], unasked
         if matches:
@@ -630,7 +748,11 @@ def build_server(
         agent_id: AgentId,
         name: Annotated[
             str,
-            Field(min_length=1, max_length=200, description="New name, any words, as the user said it."),
+            Field(
+                min_length=1,
+                max_length=200,
+                description="New name, any words, as the user said it.",
+            ),
         ],
         sender: AnySender = None,
     ) -> str:
@@ -698,7 +820,9 @@ class _Wanted:
     def matches(self, agent: dict, projects_root: str | None) -> bool:
         if not self.in_project(agent, projects_root):
             return False
-        return self.account is None or (agent.get("account") or "").lower() == self.account
+        return (
+            self.account is None or (agent.get("account") or "").lower() == self.account
+        )
 
     def in_project(self, agent: dict, projects_root: str | None) -> bool:
         if self.project is None:
@@ -726,7 +850,9 @@ class _Listed:
 
 
 def _notes(answers: list) -> list[str]:
-    return [answer.note for answer in answers if isinstance(answer, _Listed) and answer.note]
+    return [
+        answer.note for answer in answers if isinstance(answer, _Listed) and answer.note
+    ]
 
 
 def _by_host(everywhere: list[Host], answers: list, wanted: _Wanted) -> str:
@@ -750,20 +876,26 @@ def _by_host(everywhere: list[Host], answers: list, wanted: _Wanted) -> str:
     return "\n".join(lines + failed + _notes(answers))
 
 
-def _broadcast_reply(sent: int, missed: list[str], unconfirmed: list[str], unreached: list[str]) -> str:
+def _broadcast_reply(
+    sent: int, missed: list[str], unconfirmed: list[str], unreached: list[str]
+) -> str:
     """emergency_broadcast's reply: facts only, read aloud."""
     lines = [f"Sent to {count(sent, 'agent')}."]
     if missed:
-        lines.append(f"Not received by {count(len(missed), 'agent')}: {', '.join(missed)}.")
+        lines.append(
+            f"Not received by {count(len(missed), 'agent')}: {', '.join(missed)}."
+        )
     if unconfirmed:
-        lines.append(f"Not confirmed by {count(len(unconfirmed), 'agent')}: {', '.join(unconfirmed)}.")
+        lines.append(
+            f"Not confirmed by {count(len(unconfirmed), 'agent')}: {', '.join(unconfirmed)}."
+        )
     if unreached:
         lines.append(f"Couldn't reach {_and(unreached)}.")
     return "\n".join(lines)
 
 
 def _and(names: list[str]) -> str:
-    """"mac", "mac and linux", "mac, linux and pc": read aloud."""
+    """ "mac", "mac and linux", "mac, linux and pc": read aloud."""
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
@@ -793,14 +925,20 @@ def _project_folder(projects_root: str | None, project: str) -> str:
     # ".." would climb out of the root, "." would be the root itself (an agent over every
     # project), and "~" is not expanded on the agent host.
     if any(part in project for part in ("..", "/", "~")) or project.strip() == ".":
-        raise ToolError('Give the project as one folder name, like "webapp", or as an absolute path.')
+        raise ToolError(
+            'Give the project as one folder name, like "webapp", or as an absolute path.'
+        )
     if projects_root is None:
-        raise ToolError("This agent host can't look up project names; give the project as an absolute path.")
+        raise ToolError(
+            "This agent host can't look up project names; give the project as an absolute path."
+        )
     return posixpath.join(projects_root, project)
 
 
 def _safe_name(value: str) -> str:
-    return re.sub(r"[^\w.-]+", "-", value.strip()).strip("-.")[:64].strip("-.") or "agent"
+    return (
+        re.sub(r"[^\w.-]+", "-", value.strip()).strip("-.")[:64].strip("-.") or "agent"
+    )
 
 
 # agent-bridge hands the prompt to herdr as one command-line argument, which the OS limits
@@ -835,7 +973,9 @@ class _Server(MCPServer):
                 self.deliverer.response(call_id, name, False, str(error))
             raise
         if call_id:
-            self.deliverer.response(call_id, name, not getattr(result, "is_error", False), _text(result))
+            self.deliverer.response(
+                call_id, name, not getattr(result, "is_error", False), _text(result)
+            )
         return result
 
     async def _call_tool(self, name, arguments, context):
@@ -843,10 +983,14 @@ class _Server(MCPServer):
             return await super().call_tool(name, arguments, context)
         except ToolError as error:
             cause = error.__cause__
-            if isinstance(error, UnexpectedToolError) or not isinstance(cause, ValidationError):
+            if isinstance(error, UnexpectedToolError) or not isinstance(
+                cause, ValidationError
+            ):
                 raise
             # Chained to the ValidationError so the SDK still logs the rejected fields.
-            raise ToolError(f"Error executing tool {name}: {invalid(cause.errors())}") from cause
+            raise ToolError(
+                f"Error executing tool {name}: {invalid(cause.errors())}"
+            ) from cause
 
 
 def _text(result) -> str:
