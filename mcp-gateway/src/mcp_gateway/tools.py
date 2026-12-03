@@ -6,7 +6,7 @@ import posixpath
 import re
 from pathlib import PureWindowsPath
 from time import monotonic
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
@@ -51,7 +51,8 @@ or "mac/w1:p1" with the host in front when several hosts are set up. send_prompt
 sender: "owner" for the user in the Claude app; a Claude Code agent gives its own agent id,
 and its prompt is not waited for but queued if the other agent is busy.
 emergency_broadcast only when one prompt must reach a whole group of agents at once (all,
-a project's or a host's); never to message one agent.
+a project's or a host's); never to message one agent. Pass sender on every other call too,
+in the same form: it only records who asked.
 """
 
 
@@ -121,6 +122,16 @@ Sender = Annotated[
             "Code agent, your own agent id instead: <host>/$HERDR_PANE_ID, the host as "
             "list_agents names yours (usually your short lowercase hostname); "
             "$HERDR_PANE_ID alone while list_agents shows ids without hosts."
+        ),
+    ),
+]
+# The same for every other tool: any value is taken and never checked or used.
+AnySender = Annotated[
+    Any,
+    Field(
+        description=(
+            f'"{OWNER}" when a person asked for this in the Claude app, or your own agent id if '
+            "you are a Claude Code agent, as for send_prompt. It only records who asked."
         ),
     ),
 ]
@@ -204,6 +215,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             str | None,
             Field(min_length=1, max_length=64, pattern=r"\S", description='Only agents on this Claude account, e.g. "work".'),
         ] = None,
+        sender: AnySender = None,
     ) -> str:
         """List the Claude Code agents on every agent host with id, name, status, folder and
         account. Give host, platform, project or account only when the user asks for those
@@ -257,7 +269,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
         return "\n".join([_by_host(asked, answers, wanted), *unsure])
 
     @mcp.tool(annotations=READ_ONLY)
-    async def agent_details(agent_id: AgentId) -> str:
+    async def agent_details(agent_id: AgentId, sender: AnySender = None) -> str:
         """Show one agent's name, status, folder and how full its context window is."""
         host, bare = await hosts.route(agent_id)
         agent = await call(host.bridge.get_agent(bare))
@@ -267,6 +279,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
     async def read_output(
         agent_id: AgentId,
         lines: Annotated[int, Field(ge=1, le=MAX_LINES, description="How many recent lines.")] = 20,
+        sender: AnySender = None,
     ) -> str:
         """Read the latest lines of an agent's terminal (its recent answer or question)."""
         host, bare = await hosts.route(agent_id)
@@ -408,7 +421,10 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
 
     @mcp.tool(annotations=READ_ONLY)
     async def wait_for_agent(
-        agent_id: AgentId, wait_seconds: WaitSeconds = MAX_WAIT_SECONDS, lines: Lines = 20
+        agent_id: AgentId,
+        wait_seconds: WaitSeconds = MAX_WAIT_SECONDS,
+        lines: Lines = 20,
+        sender: AnySender = None,
     ) -> str:
         """Wait until an agent finishes its current work or needs an approval, then return
         its status and latest output. Returns at once if it is already idle or done."""
@@ -435,6 +451,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             ),
         ] = None,
         lines: Lines = 20,
+        sender: AnySender = None,
     ) -> str:
         """Answer a blocked agent's question (e.g. a permission prompt) with key presses.
         Only use this after the user decided; read_output shows the options first. Never
@@ -506,6 +523,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
                 "for it off.",
             ),
         ] = True,
+        sender: AnySender = None,
     ) -> str:
         """Start a new Claude Code agent in a project folder on an agent host, with Remote
         Control on unless the user asks otherwise. Without host it starts on the one host that
@@ -595,6 +613,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             str,
             Field(min_length=1, max_length=200, description="New name, any words, as the user said it."),
         ],
+        sender: AnySender = None,
     ) -> str:
         """Rename an agent and its workspace. The name is turned into a slug like
         "my-agent" (with "-2" if another agent has it); the reply gives the name it got."""
@@ -604,7 +623,7 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
         return f"Renamed {agent_id} to {agent['name']}."
 
     @mcp.tool(annotations=STOP)
-    async def stop_agent(agent_id: AgentId) -> str:
+    async def stop_agent(agent_id: AgentId, sender: AnySender = None) -> str:
         """Stop an agent and close its terminal pane. Ask the user to confirm first."""
         host, bare = await hosts.route(agent_id)
         try:

@@ -75,6 +75,8 @@ or with a NUL character) come back the same way as one sentence.
 | `rename_agent` | new name for an agent and its herdr workspace, any words; agent-bridge turns it into a slug (`Webapp fix!` → `webapp-fix`, `-2` if another agent has it) and the reply says the name it got. agent-bridge renames it only after an agent start under way, so during a slow start or a restore it can answer that the host didn't answer in time though the rename still happens: check with `list_agents` before renaming again |
 | `stop_agent` | close an agent's pane; agent-bridge 0.3.0+ also won't restore it after a restart (marked destructive, so Claude asks first). agent-bridge 0.3.0+ stops it only after an agent start under way; if that outlasts the request, it says the agent may still stop instead of failing |
 
+The other eight tools also take an optional `sender`, in the same form as the required one on `send_prompt` and `emergency_broadcast` (`owner` or the calling agent's own id). Any value is accepted and never checked: it only records who asked.
+
 The server's instructions tell Claude the user is probably driving: short, speakable
 answers, no code read aloud, and no approvals without asking. They also name the agent
 hosts (or say none is set up yet), and change with them when `bridges.json` changes.
