@@ -52,8 +52,11 @@ def create_app(
     except RegistryError as error:
         oauth.close()
         raise StartupError(str(error)) from None
+    # Settings has both or neither.
     legacy = (
-        (settings.bridge_url, settings.bridge_token) if settings.bridge_url else None
+        (settings.bridge_url, settings.bridge_token)
+        if settings.bridge_url and settings.bridge_token is not None
+        else None
     )
     hosts = Hosts(registry, connect, legacy)
     deliverer = deliverer or Deliverer(
@@ -65,7 +68,7 @@ def create_app(
         mcp._lowlevel_server, "instructions", instructions(names)
     )
     hosts.on_change(registry.names())
-    app = mcp.streamable_http_app(
+    transport = mcp.streamable_http_app(
         stateless_http=True,
         json_response=True,
         transport_security=TransportSecuritySettings(
@@ -74,7 +77,7 @@ def create_app(
         ),
     )
     app = BearerAuth(
-        StatelessEdges(app, hosts, oauth, deliverer, check_hosts),
+        StatelessEdges(transport, hosts, oauth, deliverer, check_hosts),
         oauth.load_access_token,
         oauth.resource_metadata_url,
     )

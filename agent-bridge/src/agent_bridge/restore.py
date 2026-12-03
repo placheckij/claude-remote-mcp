@@ -5,7 +5,7 @@ can, its conversation. A restored agent is never sent a prompt.
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
@@ -200,9 +200,10 @@ async def _restore_one(
                 f"in its folder whose process couldn't be read, may run its conversation{note}"
             ), True
     if resumed is not None:
-        note = await _take_resumed(service, herdr, path, entry, resumed, shell, found)
-        if isinstance(note, tuple):
-            return note
+        taken = await _take_resumed(service, herdr, path, entry, resumed, shell, found)
+        if isinstance(taken, tuple):
+            return taken
+        note = taken
     elif stopped_claude is not None:
         # A second copy would answer as the first, once it's brought back with fg.
         await _keep_failed(path, entry, found)
@@ -775,7 +776,8 @@ async def _adopt(
     """Take `resumed`, which runs `entry`'s conversation, as the agent's own pane from now on."""
     # First: a write that fails mustn't let a later entry close the pane.
     found.claimed.add(resumed["terminal_id"])
-    found.sessions.add(entry.session_id)
+    if entry.session_id:  # Always: `resumed` was found by it.
+        found.sessions.add(entry.session_id)
     kept = entry.model_copy(
         update={
             "pane_id": resumed["pane_id"],
@@ -843,7 +845,7 @@ def _conversation_stopped(entry: SavedAgent, found: _Found) -> bool:
 def _session_in(pane: dict, found: _Found) -> str | None:
     """The conversation a Claude pane runs, as a save would record it: herdr's hook says,
     else its command line (a conversation resumed in a config without the hook)."""
-    running = found.live.get(pane.get("pane_id"))
+    running = found.live.get(pane.get("pane_id", ""))
     if running is not None:
         return running.session_id
     return _hook_session(pane)
@@ -865,7 +867,7 @@ def _replace(
     path: Path,
     terminal_id: str,
     restarted: SavedAgent,
-    stopped_sessions: set[str] = frozenset(),
+    stopped_sessions: Collection[str] = frozenset(),
 ) -> None:
     """Put `restarted` where the entry for `terminal_id` was, or at the end if it's gone; not a
     restore-failed one whose conversation was stopped through the bridge."""
@@ -1022,7 +1024,7 @@ def _write(
     path: Path,
     seen: list[SavedAgent],
     restarted: bool,
-    stopped: set[str] = frozenset(),
+    stopped: Collection[str] = frozenset(),
     stopped_sessions: set[str] | None = None,
     unforgotten: set[str] | None = None,
 ) -> None:

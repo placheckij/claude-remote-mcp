@@ -195,7 +195,9 @@ class MacService:
         )
         if not isinstance(environment, dict) or not environment.get(f"{PREFIX}TOKEN"):
             return None
-        values = {key: str(value) for key, value in environment.items()}
+        values: dict[str, str | None] = {
+            str(key): str(value) for key, value in environment.items()
+        }
         arguments = plist.get("ProgramArguments", [])
         # It ran uvicorn with --host HOST --port PORT, and had the rest in its environment.
         if len(arguments) > 6:
@@ -382,6 +384,8 @@ class MacSystem(PosixSystem):
         return found
 
     def domain(self) -> str:
+        if sys.platform == "win32":
+            raise NotImplementedError("a Mac's")
         return f"gui/{os.getuid()}"
 
     def lan_address(self) -> str | None:
