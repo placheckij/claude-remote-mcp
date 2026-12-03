@@ -1131,7 +1131,10 @@ def test_emergency_broadcast_names_the_agents_that_missed_it(make) -> None:
         "error": {"code": "agent_busy", "message": "The agent is still working on an earlier request."},
     }))
     text = gateway.call("emergency_broadcast", text="stop", sender="owner")[1]
-    assert text == "Sent to 1 agent.\nNot received by 2 agents: mac/w1:p1, linux/w2:p1."
+    # A send that timed out may still have been typed: sending again could duplicate it.
+    assert text == (
+        "Sent to 1 agent.\nNot received by 1 agent: linux/w2:p1.\nNot confirmed by 1 agent: mac/w1:p1."
+    )
 
 
 def test_emergency_broadcast_skips_the_sender(make) -> None:

@@ -349,7 +349,8 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
         host. Only for a prompt the whole group must get together; busy agents take it in at
         their next step. Not for one-to-one messages between the owner or an agent and
         another agent: use send_prompt. Nothing is waited for; the reply names the agents
-        that didn't get it."""
+        that didn't get it, and those not confirmed in time, which may still get it: don't
+        send it to them again."""
         began = monotonic()
         shown_sender = None
         if sender != OWNER:
@@ -393,13 +394,17 @@ def build_server(settings: Settings, hosts: Hosts, oauth: GatewayOAuth) -> MCPSe
             ),
             return_exceptions=True,
         )
-        missed = []
+        missed, unconfirmed = [], []
         for (one, bare), result in zip(targets, results):
-            if isinstance(result, BaseException):
+            if isinstance(result, BridgeTimeout):
+                # The bridge may still type it: said apart, so it isn't sent twice.
+                unconfirmed.append(hosts.show(one, bare))
+            elif isinstance(result, BaseException):
                 if not isinstance(result, BridgeError):
                     log.error("Broadcasting to %s failed unexpectedly", hosts.show(one, bare), exc_info=result)
                 missed.append(hosts.show(one, bare))
-        return _broadcast_reply(len(targets) - len(missed), missed, unreached)
+        sent = len(targets) - len(missed) - len(unconfirmed)
+        return _broadcast_reply(sent, missed, unconfirmed, unreached)
 
     @mcp.tool(annotations=READ_ONLY)
     async def wait_for_agent(
@@ -705,11 +710,13 @@ def _by_host(everywhere: list[Host], answers: list, wanted: _Wanted) -> str:
     return "\n".join(lines + failed + _notes(answers))
 
 
-def _broadcast_reply(sent: int, missed: list[str], unreached: list[str]) -> str:
+def _broadcast_reply(sent: int, missed: list[str], unconfirmed: list[str], unreached: list[str]) -> str:
     """emergency_broadcast's reply: facts only, read aloud."""
     lines = [f"Sent to {count(sent, 'agent')}."]
     if missed:
         lines.append(f"Not received by {count(len(missed), 'agent')}: {', '.join(missed)}.")
+    if unconfirmed:
+        lines.append(f"Not confirmed by {count(len(unconfirmed), 'agent')}: {', '.join(unconfirmed)}.")
     if unreached:
         lines.append(f"Couldn't reach {_and(unreached)}.")
     return "\n".join(lines)
