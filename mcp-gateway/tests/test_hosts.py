@@ -14,7 +14,6 @@ from starlette.testclient import TestClient
 
 from mcp_gateway import tools
 from mcp_gateway.bridge import WAIT_MARGIN_S, AgentBridge, BridgeError
-from mcp_gateway.hosts import Hosts
 from mcp_gateway.infra.settings import Settings
 from mcp_gateway.server import create_app
 from mcp_gateway.state.registry import Registry
@@ -1155,87 +1154,6 @@ def test_a_projects_answer_without_a_folder_is_a_host_failing(answer) -> None:
     )
     with pytest.raises(BridgeError, match="answered /projects without a folder"):
         asyncio.run(bridge.find_project("webapp"))
-
-
-# --- Clients --------------------------------------------------------------------------
-
-
-def hosts_on(tmp_path: Path) -> tuple[Hosts, Registry, dict[str, AgentBridge]]:
-    """Hosts over a registry with mac, and the clients it made by URL."""
-    clients: dict[str, AgentBridge] = {}
-
-    def connect(bridge_url: str, token: str) -> AgentBridge:
-        clients[bridge_url] = AgentBridge(httpx.AsyncClient(base_url=bridge_url))
-        return clients[bridge_url]
-
-    registry = Registry(tmp_path / "bridges.json")
-    registry.add("mac", url("mac"), TOKEN, info("mac"))
-    return Hosts(registry, connect), registry, clients
-
-
-def test_a_change_taken_in_by_the_gateways_own_save_gets_a_client(
-    tmp_path: Path,
-) -> None:
-    # The CLI adds a host just before the gateway saves what mac said about itself; that
-    # save starts from the file, so it takes linux in without a reload.
-    hosts, registry, _ = hosts_on(tmp_path)
-    Registry(tmp_path / "bridges.json").add("linux", url("linux"), TOKEN, info("linux"))
-    registry.update_info(registry.bridges[0].bridge_id, info("mac", 1))
-    assert [host.name for host in hosts.all()] == ["mac", "linux"]
-
-
-@pytest.mark.parametrize(
-    ("field", "value"), [("url", url("studio")), ("token", "n" * 32)]
-)
-def test_a_new_url_or_token_gets_a_new_client(
-    tmp_path: Path, field: str, value: str
-) -> None:
-    hosts, _, _ = hosts_on(tmp_path)
-    old = hosts.all()[0].bridge
-    path = tmp_path / "bridges.json"
-    data = json.loads(path.read_text())
-    data["bridges"][0][field] = value
-    path.write_text(json.dumps(data))
-    asyncio.run(hosts.refresh())
-    (host,) = hosts.all()
-    assert (
-        host.bridge is not old
-        and (host.record.url, host.record.token)[field == "token"] == value
-    )
-    assert str(host.bridge.client.base_url).rstrip("/") == host.record.url
-    # The old one may still be in use by a request; closed at shutdown.
-    assert not old.client.is_closed
-    asyncio.run(hosts.aclose())
-    assert old.client.is_closed and host.bridge.client.is_closed
-
-
-def test_a_new_url_taken_in_by_the_gateways_own_save_gets_a_new_client(
-    tmp_path: Path,
-) -> None:
-    # The edit arrives through seen()'s save rather than a reload; the host's record then
-    # already shows the new URL when the clients are compared.
-    hosts, registry, _ = hosts_on(tmp_path)
-    (host,) = hosts.all()
-    old = host.bridge
-    path = tmp_path / "bridges.json"
-    data = json.loads(path.read_text())
-    data["bridges"][0]["url"] = url("studio")
-    path.write_text(json.dumps(data))
-    registry.update_info(host.record.bridge_id, info("mac", 1))
-    host.record = registry.bridges[0]
-    (host,) = hosts.all()
-    assert host.bridge is not old
-    assert str(host.bridge.client.base_url).rstrip("/") == url("studio")
-
-
-def test_a_removed_hosts_client_is_closed_only_at_shutdown(tmp_path: Path) -> None:
-    # A request that looked it up before the removal may still be using it.
-    hosts, _, clients = hosts_on(tmp_path)
-    Registry(tmp_path / "bridges.json").remove("mac")
-    asyncio.run(hosts.refresh())
-    assert hosts.all() == [] and not clients[url("mac")].client.is_closed
-    asyncio.run(hosts.aclose())
-    assert clients[url("mac")].client.is_closed
 
 
 def test_an_odd_answer_from_one_host_fails_that_host_only(make) -> None:

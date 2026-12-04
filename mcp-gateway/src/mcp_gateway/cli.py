@@ -29,7 +29,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from mcp_gateway.bridge import AgentBridge, BridgeError, Info
 from mcp_gateway.enrollment import PREFIX, WINDOW_S, Enrollment
-from mcp_gateway.hosts import Host, Hosts, version_problem
+from mcp_gateway.fleet import Fleet, Host, version_problem
 from mcp_gateway.infra.network import is_lan
 from mcp_gateway.infra.settings import ENV_FILE
 from mcp_gateway.state.registry import NAME_PATTERN, Registry, RegistryError
@@ -398,7 +398,7 @@ def _list(registry: Registry, connect: Callable[[str, str], AgentBridge]) -> Non
     # Asked first, so it shows each host as it is now, e.g. right after an upgrade.
     answers = {
         host.record.bridge_id: answer
-        for host, answer in asyncio.run(_ask_all(Hosts(registry, connect)))
+        for host, answer in asyncio.run(_ask_all(Fleet(registry, connect)))
     }
     names = max(len(bridge.name) for bridge in registry.bridges)
     urls = max(len(bridge.url) for bridge in registry.bridges)
@@ -415,8 +415,8 @@ def _list(registry: Registry, connect: Callable[[str, str], AgentBridge]) -> Non
         print(f"{bridge.name:<{names}}  {bridge.url:<{urls}}  {'; '.join(about)}")
 
 
-async def _ask_all(hosts: Hosts) -> list[tuple[Host, Info | BridgeError]]:
+async def _ask_all(fleet: Fleet) -> list[tuple[Host, Info | BridgeError]]:
     try:
-        return await hosts.ask_all()
+        return await fleet.ask_all()
     finally:
-        await hosts.aclose()
+        await fleet.aclose()

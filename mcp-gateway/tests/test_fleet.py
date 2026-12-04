@@ -1,0 +1,386 @@
+"""The host fleet on its own: clients in step with the registry, addressing, the version
+gate, asking every host at once, and the refusals it raises."""
+
+import asyncio
+import json
+import logging
+from pathlib import Path
+
+import httpx
+import pytest
+
+from mcp_gateway.bridge import AgentBridge, BridgeError, Info
+from mcp_gateway.fleet import (
+    AmbiguousAgentId,
+    Answered,
+    Failed,
+    Fleet,
+    Host,
+    HostFailed,
+    HostOutdated,
+    NoHosts,
+    Outdated,
+    Refusal,
+    UnknownHost,
+)
+from mcp_gateway.state.registry import Registry
+
+# Test modules can't import each other under the root run's importlib mode, so these
+# repeat test_hosts.py's.
+INFO = {
+    "api_version": 2,
+    "bridge_id": None,
+    "name": "mac",
+    "platform": "darwin",
+    "bridge_version": "0.1.0",
+    "herdr_version": "0.9.5",
+    "roots": ["/Users/me/projects"],
+    "projects_root": "/Users/me/projects",
+    "accounts": [],
+    "max_agents": 10,
+}
+TOKEN = "b" * 32
+
+
+def info(name: str, api_version: int = 2) -> dict:
+    return {**INFO, "name": name, "api_version": api_version}
+
+
+def url(name: str) -> str:
+    return f"http://{name}.lan:8765"
+
+
+# --- Clients --------------------------------------------------------------------------
+
+
+def hosts_on(tmp_path: Path) -> tuple[Fleet, Registry, dict[str, AgentBridge]]:
+    """A fleet over a registry with mac, and the clients it made by URL."""
+    clients: dict[str, AgentBridge] = {}
+
+    def connect(bridge_url: str, token: str) -> AgentBridge:
+        clients[bridge_url] = AgentBridge(httpx.AsyncClient(base_url=bridge_url))
+        return clients[bridge_url]
+
+    registry = Registry(tmp_path / "bridges.json")
+    registry.add("mac", url("mac"), TOKEN, info("mac"))
+    return Fleet(registry, connect), registry, clients
+
+
+def test_a_change_taken_in_by_the_gateways_own_save_gets_a_client(
+    tmp_path: Path,
+) -> None:
+    # The CLI adds a host just before the gateway saves what mac said about itself; that
+    # save starts from the file, so it takes linux in without a reload.
+    hosts, registry, _ = hosts_on(tmp_path)
+    Registry(tmp_path / "bridges.json").add("linux", url("linux"), TOKEN, info("linux"))
+    registry.update_info(registry.bridges[0].bridge_id, info("mac", 1))
+    assert [host.name for host in hosts.all()] == ["mac", "linux"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("url", url("studio")), ("token", "n" * 32)]
+)
+def test_a_new_url_or_token_gets_a_new_client(
+    tmp_path: Path, field: str, value: str
+) -> None:
+    hosts, _, _ = hosts_on(tmp_path)
+    old = hosts.all()[0].bridge
+    path = tmp_path / "bridges.json"
+    data = json.loads(path.read_text())
+    data["bridges"][0][field] = value
+    path.write_text(json.dumps(data))
+    asyncio.run(hosts.refresh())
+    (host,) = hosts.all()
+    assert (
+        host.bridge is not old
+        and (host.record.url, host.record.token)[field == "token"] == value
+    )
+    assert str(host.bridge.client.base_url).rstrip("/") == host.record.url
+    # The old one may still be in use by a request; closed at shutdown.
+    assert not old.client.is_closed
+    asyncio.run(hosts.aclose())
+    assert old.client.is_closed and host.bridge.client.is_closed
+
+
+def test_a_new_url_taken_in_by_the_gateways_own_save_gets_a_new_client(
+    tmp_path: Path,
+) -> None:
+    # The edit arrives through seen()'s save rather than a reload; the host's record then
+    # already shows the new URL when the clients are compared.
+    hosts, registry, _ = hosts_on(tmp_path)
+    (host,) = hosts.all()
+    old = host.bridge
+    path = tmp_path / "bridges.json"
+    data = json.loads(path.read_text())
+    data["bridges"][0]["url"] = url("studio")
+    path.write_text(json.dumps(data))
+    registry.update_info(host.record.bridge_id, info("mac", 1))
+    host.record = registry.bridges[0]
+    (host,) = hosts.all()
+    assert host.bridge is not old
+    assert str(host.bridge.client.base_url).rstrip("/") == url("studio")
+
+
+def test_a_removed_hosts_client_is_closed_only_at_shutdown(tmp_path: Path) -> None:
+    # A request that looked it up before the removal may still be using it.
+    hosts, _, clients = hosts_on(tmp_path)
+    Registry(tmp_path / "bridges.json").remove("mac")
+    asyncio.run(hosts.refresh())
+    assert hosts.all() == [] and not clients[url("mac")].client.is_closed
+    asyncio.run(hosts.aclose())
+    assert clients[url("mac")].client.is_closed
+
+
+# --- Fleets over fake bridges ---------------------------------------------------------
+
+
+def fleet_of(tmp_path: Path, answers: dict[str, dict[str, object]]) -> Fleet:
+    """A fleet whose hosts answer by path: {host: {path: response or exception}}; /info
+    says the host is current unless given."""
+
+    def connect(bridge_url: str, token: str) -> AgentBridge:
+        name = bridge_url.removeprefix("http://").split(".")[0]
+        routes = {"/info": httpx.Response(200, json=info(name)), **answers[name]}
+
+        async def handle(request: httpx.Request) -> httpx.Response:
+            answer = routes[request.url.path]
+            if isinstance(answer, Exception):
+                raise answer
+            if callable(answer):
+                return await answer(request)
+            assert isinstance(answer, httpx.Response)
+            return answer
+
+        return AgentBridge(
+            httpx.AsyncClient(
+                base_url=bridge_url, transport=httpx.MockTransport(handle)
+            )
+        )
+
+    registry = Registry(tmp_path / "bridges.json")
+    for name in answers:
+        registry.add(name, url(name), TOKEN, info(name))
+    return Fleet(registry, connect)
+
+
+async def agent_count(host: Host, info: Info) -> int:
+    return len(await host.bridge.list_agents())
+
+
+def run(fleet: Fleet, ask, timeout: float | None = None) -> list:
+    async def go() -> list:
+        try:
+            return await fleet.ask_each(fleet.all(), ask, timeout)
+        finally:
+            await fleet.aclose()
+
+    return asyncio.run(go())
+
+
+def test_ask_each_answers_in_the_hosts_order(tmp_path: Path) -> None:
+    fleet = fleet_of(
+        tmp_path,
+        {
+            "mac": {"/agents": httpx.Response(200, json=[])},
+            "linux": {"/agents": httpx.Response(200, json=[])},
+        },
+    )
+    answers = run(fleet, agent_count)
+    assert [type(answer) for answer in answers] == [Answered, Answered]
+    assert [(answer.host.name, answer.answer) for answer in answers] == [
+        ("mac", 0),
+        ("linux", 0),
+    ]
+
+
+def test_ask_each_hands_ask_what_the_host_said_and_records_it(tmp_path: Path) -> None:
+    fleet = fleet_of(
+        tmp_path,
+        {
+            "mac": {
+                "/info": httpx.Response(200, json={**info("mac"), "accounts": ["w"]})
+            }
+        },
+    )
+
+    async def accounts(host: Host, info: Info) -> list[str]:
+        return info.accounts
+
+    (answer,) = run(fleet, accounts)
+    assert isinstance(answer, Answered) and answer.answer == ["w"]
+    assert fleet.registry.bridges[0].info["accounts"] == ["w"]
+
+
+@pytest.mark.parametrize(
+    ("api_version", "problem"),
+    [
+        (1, "mac needs an update: its agent-bridge is too old for this gateway."),
+        (
+            3,
+            "mac needs an update: its agent-bridge is newer than this gateway, so update the gateway.",
+        ),
+    ],
+)
+def test_ask_each_doesnt_ask_an_outdated_host(
+    tmp_path: Path, api_version: int, problem: str
+) -> None:
+    fleet = fleet_of(
+        tmp_path,
+        {
+            "mac": {
+                "/info": httpx.Response(200, json=info("mac", api_version)),
+                "/agents": AssertionError("asked"),
+            }
+        },
+    )
+    (answer,) = run(fleet, agent_count)
+    assert isinstance(answer, Outdated) and answer.problem == problem
+
+
+def test_ask_each_names_a_host_that_failed(tmp_path: Path) -> None:
+    fleet = fleet_of(
+        tmp_path,
+        {
+            "mac": {"/agents": httpx.Response(200, json=[])},
+            "down": {"/info": httpx.ConnectError("refused")},
+            "odd": {"/agents": httpx.Response(200, json={"agents": []})},
+        },
+    )
+    mac, down, odd = run(fleet, agent_count)
+    assert isinstance(mac, Answered)
+    assert isinstance(down, Failed) and str(down.error) == (
+        "The agent host is not reachable (ConnectError). It may be asleep or offline."
+    )
+    assert isinstance(odd, Failed) and str(odd.error) == (
+        "The agent host answered /agents with something other than a list of agents."
+    )
+
+
+def test_ask_each_fails_a_host_that_answers_too_late(tmp_path: Path) -> None:
+    async def too_slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return httpx.Response(200, json=[])
+
+    fleet = fleet_of(
+        tmp_path,
+        {
+            "mac": {"/agents": httpx.Response(200, json=[])},
+            "slow": {"/agents": too_slow},
+        },
+    )
+    mac, slow = run(fleet, agent_count, timeout=0.2)
+    assert isinstance(mac, Answered)
+    assert isinstance(slow, Failed) and str(slow.error) == (
+        "It didn't answer within 0.2 s."
+    )
+
+
+def test_ask_each_fails_only_the_host_of_an_unexpected_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    fleet = fleet_of(tmp_path, {"mac": {}, "odd": {}})
+
+    async def buggy(host: Host, info: Info) -> str:
+        if host.name == "odd":
+            raise AttributeError("a bug")
+        return host.name
+
+    with caplog.at_level(logging.ERROR):
+        mac, odd = run(fleet, buggy)
+    assert isinstance(mac, Answered) and mac.answer == "mac"
+    assert isinstance(odd, Failed) and str(odd.error) == (
+        "Its answer couldn't be used (AttributeError)."
+    )
+    assert "Asking odd failed unexpectedly" in caplog.text
+
+
+def test_ask_all_records_every_hosts_answer(tmp_path: Path) -> None:
+    fleet = fleet_of(
+        tmp_path,
+        {
+            "mac": {"/info": httpx.Response(200, json=info("mac", 3))},
+            "down": {"/info": httpx.ConnectError("refused")},
+        },
+    )
+
+    async def go() -> list:
+        try:
+            return await fleet.ask_all()
+        finally:
+            await fleet.aclose()
+
+    (mac, mac_info), (down, error) = asyncio.run(go())
+    assert (mac.name, down.name) == ("mac", "down")
+    assert isinstance(mac_info, Info) and mac.api_version == 3
+    assert isinstance(error, BridgeError)
+
+
+# --- Refusals -------------------------------------------------------------------------
+
+
+def test_refusals_are_speakable_and_not_tool_errors() -> None:
+    # The fleet knows nothing of MCP: the tools turn a Refusal into a tool error.
+    for refusal in (NoHosts, UnknownHost, AmbiguousAgentId, HostOutdated, HostFailed):
+        assert issubclass(refusal, Refusal)
+    assert Refusal.__mro__[1:] == (Exception, BaseException, object)
+
+
+def test_no_hosts_says_how_to_add_one(tmp_path: Path) -> None:
+    fleet = fleet_of(tmp_path, {})
+    message = "No agent hosts are set up. Add one on the gateway host with `sudo mcp-gateway bridges add <url>`."
+    with pytest.raises(NoHosts) as named:
+        fleet.named("mac")
+    with pytest.raises(NoHosts) as routed:
+        fleet.host_of("w1:p1")
+    assert str(named.value) == str(routed.value) == message
+
+
+def test_an_unknown_host_lists_the_hosts(tmp_path: Path) -> None:
+    fleet = fleet_of(tmp_path, {"mac": {}, "linux": {}})
+    with pytest.raises(UnknownHost) as refused:
+        fleet.host_of("pi/w1:p1")
+    assert str(refused.value) == "No host named pi; hosts: mac, linux."
+
+
+def test_a_bare_id_among_several_hosts_is_ambiguous(tmp_path: Path) -> None:
+    fleet = fleet_of(tmp_path, {"mac": {}, "linux": {}})
+    with pytest.raises(AmbiguousAgentId) as refused:
+        fleet.host_of("w1:p1")
+    assert str(refused.value) == (
+        'Several hosts are set up; give the agent id with its host, like "mac/w1:p1". '
+        "Hosts: mac, linux."
+    )
+
+
+def test_addressing_with_one_and_several_hosts(tmp_path: Path) -> None:
+    one = fleet_of(tmp_path / "one", {"mac": {}})
+    (mac,) = one.all()
+    assert one.host_of("w1:p1") == one.host_of("mac/w1:p1") == (mac, "w1:p1")
+    assert one.show(mac, "w1:p1") == "w1:p1"
+    several = fleet_of(tmp_path / "several", {"mac": {}, "linux": {}})
+    linux = several.named("linux")
+    assert several.host_of("linux/w1:p1") == (linux, "w1:p1")
+    assert several.show(linux, "w1:p1") == "linux/w1:p1"
+
+
+def test_an_outdated_host_is_refused_and_a_down_one_fails(tmp_path: Path) -> None:
+    fleet = fleet_of(
+        tmp_path,
+        {
+            "old": {"/info": httpx.Response(200, json=info("old", 1))},
+            "gone": {"/info": httpx.ConnectError("refused")},
+        },
+    )
+    for record in fleet.registry.bridges:
+        fleet.registry.update_info(record.bridge_id, info(record.name, 1))
+    with pytest.raises(HostOutdated) as outdated:
+        asyncio.run(fleet.route("old/w1:p1"))
+    assert str(outdated.value) == (
+        "old needs an update: its agent-bridge is too old for this gateway."
+    )
+    with pytest.raises(HostFailed) as failed:
+        asyncio.run(fleet.route("gone/w1:p1"))
+    assert str(failed.value) == (
+        "The agent host is not reachable (ConnectError). It may be asleep or offline."
+    )
+    assert isinstance(failed.value.__cause__, BridgeError)

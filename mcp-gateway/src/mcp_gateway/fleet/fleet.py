@@ -1,22 +1,27 @@
-"""The agent hosts behind the gateway: an agent-bridge client per registry record, the
-agent ids that name them ("mac/w1:p1"), and which bridge versions the gateway calls."""
+"""The agent hosts behind the gateway: an agent-bridge client per registry record, which
+host an agent id names, and asking hosts at once."""
 
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-
-from mcp.server.mcpserver.exceptions import ToolError
+from dataclasses import dataclass
+from typing import Generic, TypeAlias, TypeVar
 
 from mcp_gateway.bridge import INFO_TIMEOUT_S, AgentBridge, BridgeError, Info
+from mcp_gateway.fleet import addressing
+from mcp_gateway.fleet.errors import (
+    AmbiguousAgentId,
+    HostFailed,
+    HostOutdated,
+    NoHosts,
+    UnknownHost,
+)
+from mcp_gateway.fleet.versions import version_problem
 from mcp_gateway.state.registry import Bridge, Registry
 
 log = logging.getLogger(__name__)
 
-# The bridge API this gateway speaks, and the oldest it calls. At the next API bump the
-# gateway keeps calling bridges one version behind, so hosts can be updated one at a time.
-API_VERSION = 2
-OLDEST_API_VERSION = 2
-NO_HOSTS = "No agent hosts are set up. Add one on the gateway host with `sudo mcp-gateway bridges add <url>`."
+T = TypeVar("T")
 
 
 class Host:
@@ -37,7 +42,34 @@ class Host:
         return self.record.info["api_version"] if self.record.info else None
 
 
-class Hosts:
+@dataclass(frozen=True)
+class Answered(Generic[T]):
+    """A host that answered `ask_each`'s question."""
+
+    host: Host
+    answer: T
+
+
+@dataclass(frozen=True)
+class Failed:
+    """A host that failed, didn't answer in time, or whose answer couldn't be used."""
+
+    host: Host
+    error: BridgeError
+
+
+@dataclass(frozen=True)
+class Outdated:
+    """A host the gateway doesn't call at its bridge's API version, with why."""
+
+    host: Host
+    problem: str
+
+
+HostAnswer: TypeAlias = Answered[T] | Failed | Outdated
+
+
+class Fleet:
     def __init__(
         self,
         registry: Registry,
@@ -68,10 +100,8 @@ class Hosts:
             if host.name == name:
                 return host
         if not self.registry.bridges:
-            raise ToolError(NO_HOSTS)
-        raise ToolError(
-            f"No host named {name}; hosts: {', '.join(self.registry.names())}."
-        )
+            raise NoHosts()
+        raise UnknownHost(name, self.registry.names())
 
     async def route(self, agent_id: str) -> tuple[Host, str]:
         """The host an agent id names and the id the bridge knows it by. A bare id is
@@ -82,24 +112,21 @@ class Hosts:
 
     def host_of(self, agent_id: str) -> tuple[Host, str]:
         """route() without asking whether the host's bridge can be called."""
-        name, _, bare = agent_id.rpartition("/")
+        name, bare = addressing.parse(agent_id)
         hosts = self.all()
-        if name:
+        if name is not None:
             host = self.named(name)
         elif len(hosts) == 1:
             host = hosts[0]
         elif not hosts:
-            raise ToolError(NO_HOSTS)
+            raise NoHosts()
         else:
-            raise ToolError(
-                f'Several hosts are set up; give the agent id with its host, like "{hosts[0].name}/{bare}". '
-                f"Hosts: {', '.join(host.name for host in hosts)}."
-            )
+            raise AmbiguousAgentId(bare, [host.name for host in hosts])
         return host, bare
 
     def show(self, host: Host, agent_id: str) -> str:
         """An agent id as the user sees it: with its host only when there are several."""
-        return f"{host.name}/{agent_id}" if len(self.registry.bridges) > 1 else agent_id
+        return addressing.show(host.name, agent_id, len(self.registry.bridges) > 1)
 
     async def info(self, host: Host) -> Info:
         """Asks the bridge about itself and records the answer."""
@@ -113,10 +140,31 @@ class Hosts:
         starts and `bridges list` does: their versions are current after an upgrade."""
         hosts = self.all()
         return list(
-            zip(
-                hosts, await gather_hosts(hosts, self.info, INFO_TIMEOUT_S), strict=True
-            )
+            zip(hosts, await _each(hosts, self.info, INFO_TIMEOUT_S), strict=True)
         )
+
+    async def ask_each(
+        self,
+        hosts: list[Host],
+        ask: Callable[[Host, Info], Awaitable[T]],
+        timeout: float | None,
+    ) -> list[HostAnswer[T]]:
+        """Asks every host about itself, then `ask`s each one whose version the gateway
+        calls, all at once; each host within `timeout` in all (None: the requests' own
+        timeouts). An answer per host, in their order."""
+
+        async def checked(host: Host) -> Answered[T] | Outdated:
+            info = await self.info(host)
+            problem = version_problem(host.name, info.api_version)
+            if problem:
+                return Outdated(host, problem)
+            return Answered(host, await ask(host, info))
+
+        answers = await _each(hosts, checked, timeout)
+        return [
+            Failed(host, answer) if isinstance(answer, BridgeError) else answer
+            for host, answer in zip(hosts, answers, strict=True)
+        ]
 
     async def usable(self, host: Host) -> None:
         """Refuses a host whose bridge version the gateway doesn't call. The bridge may
@@ -126,10 +174,10 @@ class Hosts:
         try:
             info = await self.info(host)
         except BridgeError as error:
-            raise ToolError(str(error)) from error
+            raise HostFailed(str(error)) from error
         problem = version_problem(host.name, info.api_version)
         if problem is not None:
-            raise ToolError(problem)
+            raise HostOutdated(problem)
 
     async def aclose(self) -> None:
         for bridge in [host.bridge for host in self._hosts.values()] + self._removed:
@@ -173,23 +221,13 @@ class Hosts:
             self.on_change(self.registry.names())
 
 
-def version_problem(name: str, api_version: int | None) -> str | None:
-    """Why the gateway won't call a bridge at this API version, or None if it will. An
-    unknown version (never answered) is tried."""
-    if api_version is None or OLDEST_API_VERSION <= api_version <= API_VERSION:
-        return None
-    if api_version < OLDEST_API_VERSION:
-        return f"{name} needs an update: its agent-bridge is too old for this gateway."
-    return f"{name} needs an update: its agent-bridge is newer than this gateway, so update the gateway."
-
-
-async def gather_hosts(
-    hosts: list[Host], ask: Callable[[Host], Awaitable], timeout: float | None
-) -> list:
+async def _each(
+    hosts: list[Host], ask: Callable[[Host], Awaitable[T]], timeout: float | None
+) -> list[T | BridgeError]:
     """`ask` for every host at once, each within `timeout` (None: the requests' own
     timeouts); a BridgeError in place of an answer that failed or came too late."""
 
-    async def one(host: Host):
+    async def one(host: Host) -> T | BridgeError:
         try:
             return await asyncio.wait_for(ask(host), timeout)
         except TimeoutError:

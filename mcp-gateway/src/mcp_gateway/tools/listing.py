@@ -6,31 +6,31 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from mcp_gateway.hosts import NO_HOSTS, Host, Hosts, gather_hosts, version_problem
+from mcp_gateway.bridge import Info
+from mcp_gateway.fleet import (
+    Answered,
+    Failed,
+    Fleet,
+    Host,
+    HostAnswer,
+    HostOutdated,
+    NoHosts,
+    Outdated,
+)
 from mcp_gateway.replies import context_line, count, with_truncation_note
 from mcp_gateway.state.registry import NAME_PATTERN
 from mcp_gateway.tools.inputs import MAX_LINES, READ_ONLY, AgentId, AnySender
-from mcp_gateway.tools.shared import (
-    LIST_TIMEOUT_S,
-    _and,
-    _Outdated,
-    _Wanted,
-    helpers,
-)
+from mcp_gateway.tools.shared import LIST_TIMEOUT_S, _and, _Wanted, helpers
 
 
-def register(mcp: MCPServer, hosts: Hosts) -> None:
+def register(mcp: MCPServer, fleet: Fleet) -> None:
     """Add list_agents, agent_details and read_output to `mcp`."""
-    call, shown, _ = helpers(hosts)
+    call, shown, _ = helpers(fleet)
 
     def agents_on(wanted: _Wanted):
-        async def agents_on(host: Host) -> _Listed:
-            """The host's wanted agents, one line each. Described here, inside gather_hosts,
+        async def agents_on(host: Host, info: Info) -> _Listed:
+            """The host's wanted agents, one line each. Described here, inside ask_each,
             so one host's odd answer fails that host only, not the whole list."""
-            info = await hosts.info(host)
-            problem = version_problem(host.name, info.api_version)
-            if problem:
-                raise _Outdated(problem)
             agents = await host.bridge.list_agents()
             note = None
             if wanted.account is not None:
@@ -84,10 +84,10 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
         """List the Claude Code agents on every agent host with id, name, status, folder and
         account. Give host, platform, project or account only when the user asks for those
         agents. A host that doesn't answer is named, and the others are still listed."""
-        everywhere = hosts.all()
+        everywhere = fleet.all()
         if not everywhere:
-            raise ToolError(NO_HOSTS)
-        asked = everywhere if host is None else [hosts.named(host)]
+            raise NoHosts()
+        asked = everywhere if host is None else [fleet.named(host)]
         if platform is not None:
             runs_none = (
                 f"No agent host runs {PLATFORM_NAMES[platform]}."
@@ -104,28 +104,30 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
         # One host waits as long as before there were several: there is nothing else to list.
         # Named, or the only host set up; one a platform filter left among several is not.
         only_one = host is not None or len(everywhere) == 1
-        answers = await gather_hosts(
+        answers = await fleet.ask_each(
             asked, agents_on(wanted), None if only_one else LIST_TIMEOUT_S
         )
         if platform is not None:
             # A host that answered has said its platform; one that never has is named as down.
-            kept = [
-                (one, answer)
-                for one, answer in zip(asked, answers, strict=True)
-                if _platform(one) == PLATFORMS[platform]
-                or (_platform(one) is None and isinstance(answer, BaseException))
+            answers = [
+                answer
+                for answer in answers
+                if _platform(answer.host) == PLATFORMS[platform]
+                or (_platform(answer.host) is None and not isinstance(answer, Answered))
             ]
-            if not kept:
+            if not answers:
                 return runs_none
-            asked, answers = [one for one, _ in kept], [answer for _, answer in kept]
         # A host down fails the call only when it was the one asked; among several it is named.
-        if len(asked) == 1 and (only_one or not isinstance(answers[0], BaseException)):
-            (listed,) = answers
-            if isinstance(listed, BaseException):
-                raise ToolError(str(listed)) from listed
+        if len(answers) == 1 and (only_one or isinstance(answers[0], Answered)):
+            (one,) = answers
+            if isinstance(one, Outdated):
+                raise HostOutdated(one.problem)
+            if isinstance(one, Failed):
+                raise ToolError(str(one.error)) from one.error
+            listed = one.answer
             # Picked by host or platform: say which, as other hosts may have agents.
             where = (
-                f"{wanted} on {asked[0].name}"
+                f"{wanted} on {one.host.name}"
                 if host is not None or platform is not None
                 else str(wanted)
             )
@@ -134,12 +136,12 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
             else:
                 head = f"{count(len(listed.lines), 'agent')}{where}:"
             return "\n".join([head, *listed.lines, *_notes(answers)])
-        return _by_host(asked, answers, wanted)
+        return _by_host(answers, wanted)
 
     @mcp.tool(annotations=READ_ONLY)
     async def agent_details(agent_id: AgentId, sender: AnySender = None) -> str:
         """Show one agent's name, status, folder and how full its context window is."""
-        host, bare = await hosts.route(agent_id)
+        host, bare = await fleet.route(agent_id)
         agent = await call(host.bridge.get_agent(bare))
         return f"{shown(host, agent)}\n{context_line(agent)}"
 
@@ -152,7 +154,7 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
         sender: AnySender = None,
     ) -> str:
         """Read the latest lines of an agent's terminal (its recent answer or question)."""
-        host, bare = await hosts.route(agent_id)
+        host, bare = await fleet.route(agent_id)
         output = await call(host.bridge.read_output(bare, lines))
         return with_truncation_note(output)
 
@@ -177,28 +179,33 @@ class _Listed:
         self.note = note
 
 
-def _notes(answers: list) -> list[str]:
+def _notes(answers: list[HostAnswer[_Listed]]) -> list[str]:
     return [
-        answer.note for answer in answers if isinstance(answer, _Listed) and answer.note
+        answer.answer.note
+        for answer in answers
+        if isinstance(answer, Answered) and answer.answer.note
     ]
 
 
-def _by_host(everywhere: list[Host], answers: list, wanted: _Wanted) -> str:
+def _by_host(answers: list[HostAnswer[_Listed]], wanted: _Wanted) -> str:
     """list_agents with several hosts: each host's agent lines under it, then the hosts
     with none, then those that didn't answer or need an update."""
-    agents = sum(len(answer.lines) for answer in answers if isinstance(answer, _Listed))
-    lines = [f"{count(agents, 'agent')}{wanted} on {count(len(everywhere), 'host')}."]
+    agents = sum(
+        len(answer.answer.lines) for answer in answers if isinstance(answer, Answered)
+    )
+    lines = [f"{count(agents, 'agent')}{wanted} on {count(len(answers), 'host')}."]
     empty, failed = [], []
-    for host, answer in zip(everywhere, answers, strict=True):
-        if isinstance(answer, _Outdated):
-            failed.append(str(answer))
-        elif isinstance(answer, BaseException):
-            failed.append(f"{host.name} didn't answer: {answer}")
-        elif not answer.lines:
+    for answer in answers:
+        host = answer.host
+        if isinstance(answer, Outdated):
+            failed.append(answer.problem)
+        elif isinstance(answer, Failed):
+            failed.append(f"{host.name} didn't answer: {answer.error}")
+        elif not answer.answer.lines:
             empty.append(host.name)
         else:
-            lines.append(f"{host.name}, {count(len(answer.lines), 'agent')}:")
-            lines += answer.lines
+            lines.append(f"{host.name}, {count(len(answer.answer.lines), 'agent')}:")
+            lines += answer.answer.lines
     if empty:
         lines.append(f"No agents{wanted} on {_and(empty)}.")
     return "\n".join(lines + failed + _notes(answers))
