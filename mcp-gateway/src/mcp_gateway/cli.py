@@ -28,9 +28,10 @@ from pydantic import ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from mcp_gateway.bridge import AgentBridge, BridgeError
-from mcp_gateway.config import ENV_FILE
-from mcp_gateway.enrollment import PREFIX, WINDOW_S, Enrollment, is_lan
+from mcp_gateway.enrollment import PREFIX, WINDOW_S, Enrollment
 from mcp_gateway.hosts import Host, Hosts, version_problem
+from mcp_gateway.infra.network import is_lan
+from mcp_gateway.infra.settings import ENV_FILE
 from mcp_gateway.registry import NAME_PATTERN, Registry, RegistryError
 from mcp_gateway.webhook import WebhookState
 

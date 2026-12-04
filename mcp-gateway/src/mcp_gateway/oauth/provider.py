@@ -2,7 +2,6 @@
 
 import hmac
 import logging
-import os
 import secrets
 import time
 from collections import OrderedDict, deque
@@ -27,7 +26,8 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from mcp_gateway.config import Settings
+from mcp_gateway.infra.settings import Settings
+from mcp_gateway.infra.state_lock import StateDirLock
 from mcp_gateway.oauth.rules import (
     CODE_TTL_S,
     FAILURE_WINDOW_S,
@@ -42,7 +42,6 @@ from mcp_gateway.oauth.rules import (
     SCOPE,
 )
 from mcp_gateway.oauth.sign_in import _page, _sign_in_form, _SignIn, _source
-from mcp_gateway.oauth.state_dir import _lock_state_dir
 from mcp_gateway.oauth.tokens import TokenStore
 
 log = logging.getLogger(__name__)
@@ -60,7 +59,7 @@ class GatewayOAuth:
             f"{self.issuer}/.well-known/oauth-protected-resource/mcp"
         )
         self.clock = clock
-        self._lock = _lock_state_dir(settings.state_dir)
+        self._lock = StateDirLock(settings.state_dir)
         try:
             self.store = TokenStore(settings.state_dir / "oauth.json", clock)
         except BaseException:
@@ -87,9 +86,7 @@ class GatewayOAuth:
 
     def close(self) -> None:
         """Unlocks the state folder, at shutdown or when starting fails."""
-        if self._lock is not None:
-            os.close(self._lock)
-            self._lock = None
+        self._lock.release()
 
     # --- Clients ----------------------------------------------------------------------
 

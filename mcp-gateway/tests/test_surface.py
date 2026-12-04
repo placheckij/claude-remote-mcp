@@ -15,7 +15,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from mcp_gateway.bridge import AgentBridge
-from mcp_gateway.config import Settings
+from mcp_gateway.infra.settings import Settings
 from mcp_gateway.registry import Registry
 from mcp_gateway.server import create_app
 from oauth_seed import seed_access_token

@@ -1,7 +1,6 @@
 """oauth.json: the signed-in clients and the hashes of their tokens."""
 
 import contextlib
-import hashlib
 import json
 import logging
 import os
@@ -14,14 +13,15 @@ from mcp.server.auth.provider import TokenError
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
-from mcp_gateway.config import StartupError
+from mcp_gateway.infra.secrets import hash_secret
+from mcp_gateway.infra.settings import StartupError
+from mcp_gateway.infra.state_lock import advice
 from mcp_gateway.oauth.rules import (
     ACCESS_TOKEN_TTL_S,
     REDIRECT_URIS,
     REFRESH_TOKEN_TTL_S,
     SCOPE,
 )
-from mcp_gateway.oauth.state_dir import _advice
 
 log = logging.getLogger(__name__)
 
@@ -62,7 +62,7 @@ class TokenStore:
             except OSError as error:
                 # Not a reason to delete it: that would sign the connector out.
                 raise StartupError(
-                    f"Can't read {path} ({error.strerror}).{_advice(error)}"
+                    f"Can't read {path} ({error.strerror}).{advice(error)}"
                 ) from None
             # Checked whole here, so a bad record stops startup rather than a request later.
             try:
@@ -85,7 +85,7 @@ class TokenStore:
             }
 
     def find(self, token: str, kind: str) -> dict | None:
-        record = self.tokens.get(_hash(token))
+        record = self.tokens.get(hash_secret(token))
         if (
             record is None
             or record["kind"] != kind
@@ -109,7 +109,7 @@ class TokenStore:
             (access, "access", ACCESS_TOKEN_TTL_S),
             (refresh, "refresh", REFRESH_TOKEN_TTL_S),
         ):
-            tokens[_hash(token)] = {
+            tokens[hash_secret(token)] = {
                 "kind": kind,
                 "client_id": client.client_id,
                 "grant": grant,
@@ -146,7 +146,7 @@ class TokenStore:
         return self.issue(client, scopes, record["grant"])
 
     def revoke(self, token: str) -> None:
-        record = self.tokens.get(_hash(token))
+        record = self.tokens.get(hash_secret(token))
         if record is not None:
             tokens = self._without(record["grant"])
             try:
@@ -331,7 +331,3 @@ def _where(loc: tuple) -> str:
         for n, part in enumerate(loc)
     ]
     return ".".join(part for part in parts if part != "[key]") or "file"
-
-
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()

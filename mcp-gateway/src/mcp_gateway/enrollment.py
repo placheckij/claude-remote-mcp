@@ -14,9 +14,7 @@ publish them, and they answer 404 to anything it forwarded or that comes from el
 Everything else answers 404 to all but loopback, where cloudflared calls from.
 """
 
-import hashlib
 import hmac
-import ipaddress
 import logging
 import secrets
 import time
@@ -24,7 +22,6 @@ import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-import httpx
 from pydantic import BaseModel, Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -32,8 +29,11 @@ from starlette.routing import Route, Router
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from mcp_gateway.bridge import AgentBridge, BridgeError
-from mcp_gateway.files import locked, read_bytes, write_json
 from mcp_gateway.hosts import API_VERSION
+from mcp_gateway.infra import network
+from mcp_gateway.infra.json_state import InvalidState, JsonState
+from mcp_gateway.infra.network import is_lan, is_loopback
+from mcp_gateway.infra.secrets import hash_secret
 from mcp_gateway.registry import (
     NameTaken,
     Registry,
@@ -57,10 +57,6 @@ MAX_FAILURES = 10
 MAX_BODY_BYTES = 16 * 1024
 # Cloudflare adds both to every request the tunnel forwards.
 TUNNEL_HEADERS = (b"cf-connecting-ip", b"cf-ray")
-_PRIVATE = tuple(
-    ipaddress.ip_network(n)
-    for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
-)
 
 
 class Refused(Exception):
@@ -85,31 +81,31 @@ class Enrollment:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time):
         self.path = path
         self.clock = clock
-        self._lock_path = path.with_name("enrollment.lock")
+        self._file = JsonState(path, _Window)
         # Wrong secrets per (window, address); a new window starts over.
         self._failures: dict[tuple[str, str], int] = {}
 
     def gateway_id(self) -> str:
-        with locked(self._lock_path):
+        with self._file.locked():
             window, saved = self._read()
             if not saved:
-                write_json(self.path, window.model_dump())
+                self._file.write(window)
             return window.gateway_id
 
     def open(self) -> tuple[str, int]:
         """A new window, closing any open one; its secret and when it ends."""
         secret = secrets.token_hex(SECRET_BYTES)
-        with locked(self._lock_path):
+        with self._file.locked():
             window, _ = self._read()
-            window.secret_sha256 = _hash(secret)
+            window.secret_sha256 = hash_secret(secret)
             window.expires_at = int(self.clock()) + WINDOW_S
             window.failures = 0
-            write_json(self.path, window.model_dump())
+            self._file.write(window)
         return secret, window.expires_at
 
     def check(self, secret: str, address: str) -> None:
         """Refuses a secret that isn't the open window's, counting it against `address`."""
-        with locked(self._lock_path):
+        with self._file.locked():
             window, _ = self._read()
             if window.secret_sha256 is None or self.clock() >= window.expires_at:
                 raise Refused(
@@ -124,7 +120,7 @@ class Enrollment:
                     "too_many_attempts",
                     "Too many wrong enrollment strings from this address.",
                 )
-            if hmac.compare_digest(_hash(secret), window.secret_sha256):
+            if hmac.compare_digest(hash_secret(secret), window.secret_sha256):
                 return
             self._failures[key] = self._failures.get(key, 0) + 1
             window.failures += 1
@@ -134,7 +130,7 @@ class Enrollment:
                     "Closed the enrollment window after %d wrong strings.",
                     window.failures,
                 )
-            write_json(self.path, window.model_dump())
+            self._file.write(window)
         log.warning("Enrollment refused for %s: wrong string.", address)
         raise Refused(
             401, "wrong_secret", "That isn't the gateway's current enrollment string."
@@ -143,14 +139,15 @@ class Enrollment:
     def _read(self) -> tuple[_Window, bool]:
         """The file, and whether it was there to read."""
         try:
-            return _Window.model_validate_json(read_bytes(self.path)), True
-        except FileNotFoundError:
-            return _Window(gateway_id=uuid.uuid4().hex), False
-        except ValidationError:
+            window = self._file.read()
+        except InvalidState:
             # Unreadable: start over with no window open, as if it had expired. The gateway
             # gets a new id, which bridges only show.
             log.error("Can't read %s; starting it over.", self.path)
+            window = None
+        if window is None:
             return _Window(gateway_id=uuid.uuid4().hex), False
+        return window, True
 
 
 class _EnrollRequest(BaseModel):
@@ -184,7 +181,7 @@ def enrollment_routes(
         body = await _body(request, _EnrollRequest)
         address = _peer(request)
         enrollment.check(body.secret, address)
-        url = lan_url(body.url)
+        url = _lan_url(body.url)
         _check(check_name_format, body.name, "name")
         _check(check_token, body.token, "token")
         info = await _info_of(body.bridge_id, url, body.token)
@@ -204,7 +201,7 @@ def enrollment_routes(
 
     async def update_address(request: Request) -> Response:
         bridge_id = _authorized(request)
-        url = lan_url((await _body(request, _AddressRequest)).url)
+        url = _lan_url((await _body(request, _AddressRequest)).url)
         before = registry.find_id(bridge_id)
         info = None
         if before is not None:
@@ -372,43 +369,13 @@ def enrollment_routes(
     return routes
 
 
-def is_lan(address: str) -> bool:
-    """A private, loopback or link-local address."""
+def _lan_url(value: str) -> str:
     try:
-        ip = ipaddress.ip_address(address)
-    except ValueError:
-        return False
-    if ip.version == 6 and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-    return (
-        ip.is_loopback or ip.is_link_local or any(ip in network for network in _PRIVATE)
-    )
-
-
-def lan_url(value: str) -> str:
-    """A bridge's address, refused unless it is an IP address on the LAN: the gateway calls
-    it, and mustn't be made to call anything else."""
-    try:
-        url = httpx.URL(value)
-    except httpx.InvalidURL:
-        url = None
-    if (
-        url is None
-        or url.scheme != "http"
-        or not url.host
-        or url.path not in ("", "/")
-        or url.query
-    ):
-        raise Refused(
-            422, "bad_url", "The address must be like http://192.168.1.20:8765."
-        )
-    if not is_lan(url.host):
-        raise Refused(
-            422,
-            "url_not_private",
-            f"{url.host} isn't a private, loopback or link-local IP address; the gateway calls only those.",
-        )
-    return value.rstrip("/")
+        return network.lan_url(value)
+    except network.BadUrl as error:
+        raise Refused(422, "bad_url", str(error)) from None
+    except network.NotOnLan as error:
+        raise Refused(422, "url_not_private", str(error)) from None
 
 
 def _outside(request: Request) -> str | None:
@@ -433,13 +400,9 @@ def _forwarded_from_outside(scope: Scope) -> bool:
 
 def _is_loopback(scope: Scope) -> bool:
     client = scope.get("client")
-    try:
-        ip = ipaddress.ip_address(client[0]) if client else None
-    except ValueError:
+    if not client:
         return False
-    if ip is not None and ip.version == 6 and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-    return ip is not None and ip.is_loopback
+    return is_loopback(client[0])
 
 
 def _peer(request: Request) -> str:
@@ -473,7 +436,3 @@ def _error(status: int, code: str, message: str) -> Response:
     return JSONResponse(
         {"error": {"code": code, "message": message}}, status_code=status
     )
-
-
-def _hash(secret: str) -> str:
-    return hashlib.sha256(secret.encode()).hexdigest()

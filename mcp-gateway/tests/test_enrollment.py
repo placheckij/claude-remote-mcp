@@ -12,8 +12,9 @@ from starlette.testclient import TestClient
 
 from mcp_gateway import cli
 from mcp_gateway.bridge import AgentBridge
-from mcp_gateway.config import Settings
-from mcp_gateway.enrollment import MAX_FAILURES, WINDOW_S, Enrollment, is_lan
+from mcp_gateway.enrollment import MAX_FAILURES, WINDOW_S, Enrollment
+from mcp_gateway.infra.network import is_lan
+from mcp_gateway.infra.settings import Settings
 from mcp_gateway.registry import Registry
 from mcp_gateway.server import create_app
 
