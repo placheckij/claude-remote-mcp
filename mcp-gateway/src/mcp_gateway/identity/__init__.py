@@ -19,8 +19,8 @@ refuse a second process. Running more than one would need the tokens, that state
 counting in a shared store.
 """
 
-from mcp_gateway.oauth.provider import GatewayOAuth
-from mcp_gateway.oauth.rules import LOGIN_PATH
-from mcp_gateway.oauth.tokens import TokenStore
+from mcp_gateway.identity.provider import GatewayOAuth
+from mcp_gateway.identity.rules import LOGIN_PATH
+from mcp_gateway.identity.tokens import TokenStore
 
 __all__ = ["LOGIN_PATH", "GatewayOAuth", "TokenStore"]

@@ -7,6 +7,7 @@ from starlette.responses import PlainTextResponse
 
 from mcp_gateway.events import Deliverer
 from mcp_gateway.fleet import Fleet
+from mcp_gateway.identity import LOGIN_PATH, GatewayOAuth
 from mcp_gateway.mcp.instructions import INSTRUCTIONS
 from mcp_gateway.mcp.pipeline import (
     ArgumentWording,
@@ -16,7 +17,6 @@ from mcp_gateway.mcp.pipeline import (
     run,
 )
 from mcp_gateway.mcp.tools import add_tools
-from mcp_gateway.oauth import LOGIN_PATH, GatewayOAuth
 
 
 def build_server(
@@ -37,7 +37,7 @@ def build_server(
         auth_server_provider=oauth,
         pipeline=pipeline,
     )
-    mcp.custom_route(LOGIN_PATH, methods=["GET", "POST"])(oauth.login)
+    mcp.custom_route(LOGIN_PATH, methods=["GET", "POST"])(oauth.sign_in.login)
     add_tools(mcp, fleet)
 
     @mcp.custom_route("/healthz", methods=["GET"])

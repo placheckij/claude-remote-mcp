@@ -1,5 +1,5 @@
 """The state folder's lock, which keeps a second mcp-gateway process off the same state
-(see the oauth package's docstring), and the advice for a folder it can't use."""
+(see the identity package's docstring), and the advice for a folder it can't use."""
 
 import errno
 import os

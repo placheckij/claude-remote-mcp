@@ -32,16 +32,16 @@ def read_bytes(path: Path) -> bytes:
         return file.read()
 
 
-def write_json(path: Path, data: object) -> None:
-    # As oauth.json: written beside it and renamed over it, so a crash never leaves half
-    # a file, and a leftover temporary file is removed first so its old mode can't stay.
+def write_json(path: Path, data: object, indent: int | None = 2) -> None:
+    # Written beside the file and renamed over it, so a crash never leaves half a file,
+    # and a leftover temporary file is removed first so its old mode can't stay.
     temporary = path.with_name(f"{path.name}.tmp")
     temporary.unlink(missing_ok=True)
     try:
         with os.fdopen(
             os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
         ) as file:
-            json.dump(data, file, indent=2)
+            json.dump(data, file, indent=indent)
             file.flush()
             os.fsync(file.fileno())
         os.replace(temporary, path)

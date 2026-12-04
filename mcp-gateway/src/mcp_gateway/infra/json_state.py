@@ -45,9 +45,11 @@ class InvalidState(Exception):
 
 
 class JsonState(Generic[Model]):
-    def __init__(self, path: Path, model: type[Model]):
+    def __init__(self, path: Path, model: type[Model], indent: int | None = 2):
         self.path = path
         self.model = model
+        # None: all on one line.
+        self.indent = indent
         self.lock_path = path.with_suffix(".lock")
 
     def locked(self) -> AbstractContextManager[None]:
@@ -70,7 +72,7 @@ class JsonState(Generic[Model]):
 
     def write(self, state: Model) -> None:
         """Writes the file whole beside the old one and renames it over it."""
-        write_json(self.path, state.model_dump(mode="json"))
+        write_json(self.path, state.model_dump(mode="json"), self.indent)
 
     def stamp(self) -> Stamp | None:
         """The file's stamp, or None if there is no file. Raises OSError if it can't be

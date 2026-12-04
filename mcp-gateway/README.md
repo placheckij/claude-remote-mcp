@@ -724,7 +724,7 @@ reaches over HTTPS at `MCP_GATEWAY_PUBLIC_HOST`. To call it from claude.ai, rout
 passphrase.
 
 Tests drive the real MCP app over JSON-RPC with a fake agent-bridge behind
-`httpx.MockTransport`; `test_oauth.py` goes through the whole sign-in the way claude.ai
+`httpx.MockTransport`; `test_identity.py` goes through the whole sign-in the way claude.ai
 does. `src/mcp_gateway/deploy/setup.sh` is checked with `shellcheck`. On pull requests that
 change how the two talk to each other, the [Mixed versions](https://github.com/placheckij/claude-remote-mcp/blob/main/.github/workflows/compat.yml)
 check also runs this branch's gateway against the last agent-bridge release, and its
