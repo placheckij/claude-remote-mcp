@@ -12,11 +12,13 @@ from dotenv import dotenv_values
 from pydantic import ValidationError
 
 from agent_bridge.config import Settings, describe
+from agent_bridge.infra.atomic import install_file, write_atomic
+from agent_bridge.infra.process import SETTINGS_PREFIX, is_bridge_setting
 
 # The next line typed, or None when there is no input left.
 Read = Callable[[], str | None]
 
-PREFIX = "AGENT_BRIDGE_"
+PREFIX = SETTINGS_PREFIX
 
 
 class Refused(Exception):
@@ -113,26 +115,15 @@ def write_file(
 ) -> None:
     """Written beside `path` with `mode` and renamed over it, so it is never half written or
     readable by others for a moment."""
-    temporary = path.with_name(f"{path.name}.tmp")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if folder_mode is not None:
-            path.parent.chmod(folder_mode)
-        temporary.unlink(missing_ok=True)
-        with os.fdopen(
-            os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb"
-        ) as file:
-            file.write(data)
-        os.replace(temporary, path)
+        write_atomic(path, data, install_file(mode, folder_mode))
     except OSError as error:
-        with contextlib.suppress(OSError):
-            temporary.unlink()
         raise Refused(f"can't write {path} ({error.strerror})") from None
 
 
 def warn_about_settings_in_env() -> None:
     for name in sorted(os.environ):
-        if name.startswith(PREFIX):
+        if is_bridge_setting(name, ignore_case=False):
             print(
                 f"warning: {name} is ignored: setup writes the settings the service reads",
                 file=sys.stderr,
@@ -145,7 +136,7 @@ def _without_settings_in_env() -> Iterator[None]:
     saved = {
         name: os.environ.pop(name)
         for name in list(os.environ)
-        if name.startswith(PREFIX)
+        if is_bridge_setting(name, ignore_case=False)
     }
     try:
         yield

@@ -18,8 +18,9 @@ and only when it lies under the trust root.
 
 import json
 import os
-import tempfile
 from pathlib import Path
+
+from agent_bridge.infra.atomic import CLAUDE_SETTINGS, write_atomic
 
 CONFIG_FILE = ".claude.json"
 
@@ -107,12 +108,4 @@ def project_key(folder: Path) -> str:
 def _replace_atomically(path: Path, content: str) -> None:
     # Running Claude sessions rewrite this file too; write a sibling and rename so a
     # reader never sees a half-written config.
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as file:
-            file.write(content)
-        os.chmod(tmp, path.stat().st_mode & 0o777)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    write_atomic(path, content.encode("utf-8"), CLAUDE_SETTINGS)

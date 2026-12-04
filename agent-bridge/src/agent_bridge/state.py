@@ -4,15 +4,13 @@ Settings are an env file the platform's setup writes; state is what enrollment a
 this bridge's id and the gateway it enrolled with. Both are readable only by the user.
 """
 
-import contextlib
-import os
-import sys
 import uuid
 from pathlib import Path
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
-APP = "agent-bridge"
+from agent_bridge.infra.json_file import InvalidFile, JsonFile
+from agent_bridge.infra.paths import Paths
 
 
 class StateError(Exception):
@@ -35,39 +33,20 @@ class State(BaseModel):
 
 
 def env_file() -> Path:
-    if override := os.environ.get("AGENT_BRIDGE_ENV_FILE"):
-        return Path(override)
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / APP / "env"
-    if sys.platform == "win32":
-        return _windows_folder("APPDATA", "Roaming") / APP / "env"
-    return Path.home() / ".config" / APP / "env"
+    return Paths.from_environment().env_file
 
 
 def state_file() -> Path:
-    if override := os.environ.get("AGENT_BRIDGE_STATE_FILE"):
-        return Path(override)
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / APP / "state.json"
-    if sys.platform == "win32":
-        return _windows_folder("LOCALAPPDATA", "Local") / APP / "state.json"
-    return Path.home() / ".local" / "state" / APP / "state.json"
-
-
-def _windows_folder(variable: str, below_app_data: str) -> Path:
-    value = os.environ.get(variable)
-    return Path(value) if value else Path.home() / "AppData" / below_app_data
+    return Paths.from_environment().state_file
 
 
 def load(path: Path) -> State | None:
     """The state, or None before there is any."""
     try:
-        return State.model_validate_json(path.read_bytes())
-    except FileNotFoundError:
-        return None
+        return JsonFile(path, State).read()
     except OSError as error:
         raise StateError(f"Can't read {path} ({error.strerror}).") from None
-    except ValidationError:
+    except InvalidFile:
         raise StateError(
             f"{path} isn't agent-bridge state; move it away to start over."
         ) from None
@@ -99,21 +78,7 @@ def rename(path: Path, gateway: Gateway, name: str) -> None:
 
 def save(path: Path, state: BaseModel) -> None:
     """Written beside the file and renamed over it, so a crash never leaves half of it."""
-    temporary = path.with_name(f"{path.name}.tmp")
     try:
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        # A leftover temporary file is removed first so its old mode can't stay.
-        temporary.unlink(missing_ok=True)
-        with os.fdopen(
-            os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
-            "w",
-            encoding="utf-8",
-        ) as file:
-            file.write(state.model_dump_json(indent=2))
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(temporary, path)
+        JsonFile(path, type(state)).write(state)
     except OSError as error:
-        with contextlib.suppress(OSError):
-            temporary.unlink()
         raise StateError(f"Can't write {path} ({error.strerror}).") from None

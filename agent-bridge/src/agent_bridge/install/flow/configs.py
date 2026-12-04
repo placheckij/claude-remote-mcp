@@ -8,6 +8,7 @@ from pathlib import Path
 
 from agent_bridge.cli import FAILED, OK
 from agent_bridge.context import RELAY
+from agent_bridge.infra.platform import Os, current
 from agent_bridge.install import statusline
 from agent_bridge.install.common import (
     PREFIX,
@@ -82,7 +83,7 @@ def _herdr_resume(plan: Plan, system: System) -> None:
 def _hook_command(config_dir: Path) -> str:
     """The command that installs herdr's Claude hook in `config_dir`, for this platform's shell
     (PowerShell on Windows)."""
-    if sys.platform == "win32":
+    if current() is Os.WINDOWS:
         quoted = str(config_dir).replace("'", "''")
         return f"$env:CLAUDE_CONFIG_DIR='{quoted}'; herdr integration install claude"
     return f"CLAUDE_CONFIG_DIR={shlex.quote(str(config_dir))} herdr integration install claude"
@@ -90,7 +91,7 @@ def _hook_command(config_dir: Path) -> str:
 
 def relay_path(command: str) -> Path:
     """agent-bridge-statusline, installed beside the agent-bridge that was run."""
-    name = RELAY + (".exe" if sys.platform == "win32" else "")
+    name = RELAY + (".exe" if current() is Os.WINDOWS else "")
     return Path(command).with_name(name)
 
 

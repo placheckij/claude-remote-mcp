@@ -11,16 +11,15 @@ agent is in, which is how a restored agent resumes its own conversation rather t
 folder's latest one.
 """
 
-import contextlib
 import json
-import os
 import re
-import stat
 import sys
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 
+from agent_bridge.infra.atomic import HERDR_CONFIG, write_atomic
+from agent_bridge.infra.paths import Paths
 from agent_bridge.install.common import PREFIX
 from agent_bridge.trust import is_default_config
 
@@ -35,26 +34,8 @@ HOOK_SCRIPT = "herdr-agent-state"
 
 
 def herdr_config_paths() -> list[Path]:
-    """The config files herdr may read: HERDR_CONFIG_PATH, else $XDG_CONFIG_HOME/herdr/config.toml,
-    else ~/.config/herdr/config.toml (%APPDATA%\\herdr\\config.toml on Windows, which honours
-    XDG_CONFIG_HOME too). herdr's server reads the one its own environment points at, e.g. a
-    launch agent's, systemd unit's or scheduled task's without XDG_CONFIG_HOME, which setup can't
-    see: with XDG_CONFIG_HOME set elsewhere, both."""
-    if path := os.environ.get("HERDR_CONFIG_PATH"):
-        return [Path(path)]
-    if sys.platform == "win32":
-        default = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
-    else:
-        default = Path.home() / ".config"
-    candidates = [default / "herdr" / "config.toml"]
-    # The XDG spec ignores a relative one.
-    if (xdg := os.environ.get("XDG_CONFIG_HOME")) and Path(xdg).is_absolute():
-        candidates.insert(0, Path(xdg) / "herdr" / "config.toml")
-    paths: list[Path] = []
-    for candidate in candidates:
-        if not any(candidate.resolve() == other.resolve() for other in paths):
-            paths.append(candidate)
-    return paths
+    """The config files herdr may read, the first one first (see Paths)."""
+    return list(Paths.from_environment().herdr_configs)
 
 
 def default_claude_config() -> Path:
@@ -188,20 +169,7 @@ def _read(path: Path) -> str:
 
 def _write(path: Path, text: str) -> None:
     """Written beside `path` and renamed over it, with its mode, so herdr never reads half of it."""
-    try:
-        mode = stat.S_IMODE(path.stat().st_mode)
-    except FileNotFoundError:
-        mode = 0o644
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.name}.tmp")
-    try:
-        temporary.write_bytes(text.encode("utf-8"))
-        temporary.chmod(mode)
-        os.replace(temporary, path)
-    except OSError:
-        with contextlib.suppress(OSError):
-            temporary.unlink()
-        raise
+    write_atomic(path, text.encode("utf-8"), HERDR_CONFIG)
 
 
 def _ours(lines: list[str]) -> int | None:

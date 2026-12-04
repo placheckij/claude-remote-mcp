@@ -20,6 +20,7 @@ from agent_bridge.config import Settings
 from agent_bridge.errors import install_error_handlers
 from agent_bridge.gateway import keep_address
 from agent_bridge.herdr import Herdr
+from agent_bridge.infra.atomic import remove_with_leftovers
 from agent_bridge.restore import watch
 from agent_bridge.routes import router
 from agent_bridge.saved_agents import agents_file
@@ -76,13 +77,5 @@ def create_app(
 
 def _drop_saved_agents() -> None:
     """Remove agents.json and what a write or a lock left beside it."""
-    path = agents_file()
-    for file in (
-        path,
-        path.with_name(f"{path.name}.tmp"),
-        path.with_name(f"{path.name}.lock"),
-    ):
-        try:
-            file.unlink(missing_ok=True)
-        except OSError as error:
-            log.warning("Restore is off, but %s couldn't be removed: %s", file, error)
+    for file, error in remove_with_leftovers(agents_file()):
+        log.warning("Restore is off, but %s couldn't be removed: %s", file, error)

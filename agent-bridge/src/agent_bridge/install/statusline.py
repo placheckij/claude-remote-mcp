@@ -10,16 +10,15 @@ default config too when it was put there by hand: a relay that runs holds the in
 """
 
 import json
-import os
 import re
 import shlex
-import sys
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
 from agent_bridge.context import RELAY, THEN, decode, encode
+from agent_bridge.infra import platform
+from agent_bridge.infra.atomic import CLAUDE_SETTINGS, write_atomic
 from agent_bridge.trust import is_default_config
 
 SETTINGS = "settings.json"
@@ -31,11 +30,13 @@ WRAPPED = re.compile(
 # A Windows path both PowerShell and Git Bash take unquoted.
 PLAIN = re.compile(r"[A-Za-z0-9_./:~-]+")
 
+_short_path = platform.short_path
+
 
 def relay_word(relay: PurePath) -> str:
     """`relay` as the first word of a statusLine command. Raises ValueError for a Windows path
     neither shell would read as one word even in its short (8.3) form."""
-    if sys.platform != "win32":
+    if platform.current() is not platform.Os.WINDOWS:
         return shlex.quote(str(relay))
     path = relay.as_posix()
     if not PLAIN.fullmatch(path):
@@ -45,17 +46,6 @@ def relay_word(relay: PurePath) -> str:
             f"{relay} has characters a status line command can't hold unquoted"
         )
     return path
-
-
-def _short_path(path: str) -> str:
-    if sys.platform != "win32":
-        return path
-    import ctypes
-
-    size = ctypes.windll.kernel32.GetShortPathNameW(path, None, 0)
-    buffer = ctypes.create_unicode_buffer(size)
-    ctypes.windll.kernel32.GetShortPathNameW(path, buffer, size)
-    return buffer.value or path
 
 
 def wrapped_command(word: str, current: str | None) -> str:
@@ -186,14 +176,6 @@ def _load(config_dir: Path) -> tuple[Path, dict]:
 def _write(path: Path, settings: dict) -> None:
     # Running Claude sessions read this file; write a sibling and rename so a reader never sees
     # a half-written one.
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as file:
-            file.write(json.dumps(settings, indent=2) + "\n")
-        os.chmod(tmp, mode)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    write_atomic(
+        path, (json.dumps(settings, indent=2) + "\n").encode("utf-8"), CLAUDE_SETTINGS
+    )

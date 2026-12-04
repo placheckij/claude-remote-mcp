@@ -2,8 +2,9 @@
 
 import re
 import socket
-import sys
 from importlib.metadata import version
+
+from agent_bridge.infra.platform import platform_name as platform_name
 
 # 1 is the API before /info.
 API_VERSION = 2
@@ -16,8 +17,3 @@ def host_name() -> str:
     """The hostname as a slug, e.g. "Work-MacBook-Pro.local" → "work-macbook-pro"."""
     first = socket.gethostname().split(".")[0].lower()
     return re.sub(r"[^a-z0-9]+", "-", first).strip("-") or "agent-host"
-
-
-def platform_name() -> str:
-    """ "darwin", "linux" or "windows" (sys.platform says "win32" on 64-bit Windows too)."""
-    return "windows" if sys.platform.startswith("win") else sys.platform

@@ -15,18 +15,14 @@ import time
 from base64 import b64encode
 from pathlib import Path
 
+from agent_bridge.infra.platform import NO_WINDOW
+from agent_bridge.infra.process import bridge_env, is_bridge_setting, run
 from agent_bridge.install import flow
-from agent_bridge.install.common import PREFIX, Refused
+from agent_bridge.install.common import Refused
 from agent_bridge.install.windows.firewall import RULE
 from agent_bridge.install.windows.model import Listener, Paths
 from agent_bridge.install.windows.processes import holder, pe_subsystem, serving
 from agent_bridge.install.windows.tasks import TASK, bridge_command, service_command
-
-# Windows' own commands run without a console window. 0 elsewhere, where the tests run them.
-if sys.platform == "win32":
-    NO_WINDOW = subprocess.CREATE_NO_WINDOW
-else:
-    NO_WINDOW = 0
 
 
 def excluded_ranges(netsh: str) -> list[tuple[int, int]]:
@@ -118,7 +114,7 @@ class WindowsSystem:
             with contextlib.suppress(OSError), winreg.OpenKey(root, path) as key:
                 for index in range(winreg.QueryInfoKey(key)[1]):
                     name = winreg.EnumValue(key, index)[0]
-                    if name.upper().startswith(PREFIX):
+                    if is_bridge_setting(name, ignore_case=True):
                         names.append(name)
             if names:
                 found[scope] = sorted(names)
@@ -412,11 +408,7 @@ class WindowsSystem:
     def bridge(self, *args: str, capture: bool = False) -> tuple[int, str]:
         """Runs the installed agent-bridge with no AGENT_BRIDGE_* in its environment, as the task
         would, in UTF-8 mode."""
-        environment = {
-            name: value
-            for name, value in os.environ.items()
-            if not name.upper().startswith(PREFIX)
-        }
+        environment = bridge_env(ignore_case=True)
         environment["PYTHONUTF8"] = "1"
         sys.stdout.flush()
         sys.stderr.flush()
@@ -456,9 +448,7 @@ class WindowsSystem:
 
 def _output(*argv: str) -> str:
     try:
-        return subprocess.run(
-            argv, capture_output=True, creationflags=NO_WINDOW
-        ).stdout.decode(_oem(), "replace")
+        return run(argv, encoding=_oem(), errors="replace", no_window=True).stdout
     except OSError:
         return ""
 

@@ -278,7 +278,7 @@ def write_settings(config: Path, value: dict) -> None:
 
 @pytest.fixture
 def posix(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(statusline.sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "platform", "darwin")
 
 
 def test_install_wraps_the_status_line_and_remove_puts_it_back(
@@ -362,7 +362,7 @@ def test_commands_that_only_mention_the_relay_arent_its(command: str) -> None:
 def test_windows_paths_are_one_word_in_git_bash_and_powershell(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(statusline.sys, "platform", "win32")
+    monkeypatch.setattr(sys, "platform", "win32")
     relay = Path("C:/Users/jan/.local/bin/agent-bridge-statusline.exe")
     assert (
         statusline.relay_word(relay)

@@ -9,7 +9,7 @@ import pytest
 from agent_bridge import saved_agents
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.saved_agents import SavedAgent, SavedAgents
-from agent_bridge.state import StateError
+from agent_bridge.state import StateError, state_file
 from fakes import FakeRunner, err, ok
 
 UUID = "11111111-2222-3333-4444-555555555555"
@@ -348,7 +348,7 @@ def test_save_is_private(tmp_path: Path) -> None:
 
 def test_agents_file_is_beside_state_file() -> None:
     assert saved_agents.agents_file().name == "agents.json"
-    assert saved_agents.agents_file().parent == saved_agents.state_file().parent
+    assert saved_agents.agents_file().parent == state_file().parent
 
 
 def test_lock_is_removed_on_exit(tmp_path: Path) -> None:

@@ -2862,7 +2862,7 @@ def test_host_names_are_slugs(
 def test_platforms_are_named_alike(
     monkeypatch: pytest.MonkeyPatch, sys_platform: str, name: str
 ) -> None:
-    monkeypatch.setattr("agent_bridge.host.sys.platform", sys_platform)
+    monkeypatch.setattr("sys.platform", sys_platform)
     assert platform_name() == name
 
 

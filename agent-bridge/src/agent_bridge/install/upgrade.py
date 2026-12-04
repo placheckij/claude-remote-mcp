@@ -31,8 +31,9 @@ from typing import Protocol
 
 from agent_bridge.context import RELAY
 from agent_bridge.host import BRIDGE_VERSION
+from agent_bridge.infra.process import bridge_env
 from agent_bridge.install import statusline
-from agent_bridge.install.common import PREFIX, Refused
+from agent_bridge.install.common import Refused
 from agent_bridge.install.flow import FAILED, OK
 
 __all__ = [
@@ -639,10 +640,6 @@ def system() -> RealSystem:
 def _environment() -> dict[str, str]:
     """This environment without AGENT_BRIDGE_*, which would win over the env file, as setup runs
     agent-bridge; in UTF-8 mode, as Windows' code page may not hold what it prints."""
-    environment = {
-        name: value
-        for name, value in os.environ.items()
-        if not name.upper().startswith(PREFIX)
-    }
+    environment = bridge_env(ignore_case=True)
     environment["PYTHONUTF8"] = "1"
     return environment

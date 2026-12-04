@@ -13,6 +13,8 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
+from agent_bridge.infra.platform import BREAKAWAY_FROM_JOB, NO_WINDOW, Os, current
+
 Runner = Callable[[Sequence[str]], Awaitable[tuple[int, str, str]]]
 
 SHELL_READY_TIMEOUT_S = 15
@@ -29,12 +31,6 @@ WINDOWS = sys.platform == "win32"
 WINDOWS_COMMAND_LINE_MAX = 32_766
 # What Windows reports for a longer one, as a FileNotFoundError.
 ERROR_FILENAME_EXCED_RANGE = 206
-# Run without a console of its own (agent-bridgew), agent-bridge would otherwise give each
-# herdr a new console window on the desktop.
-if sys.platform == "win32":
-    NO_WINDOW = subprocess.CREATE_NO_WINDOW
-else:
-    NO_WINDOW = 0
 
 
 def spawn_server(binary: str, cwd: str) -> None:
@@ -55,17 +51,16 @@ def spawn_server(binary: str, cwd: str) -> None:
             start_new_session=start_new_session,
         )
 
-    if sys.platform != "win32":
+    if current() is not Os.WINDOWS:
         start(start_new_session=True)
         return
     # No CREATE_NEW_PROCESS_GROUP: it turns off Ctrl+C for the server and, inherited, for
     # what runs in its panes. Its own console already keeps the starter's Ctrl+C from it.
-    flags = subprocess.CREATE_NO_WINDOW
     try:
-        start(creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB)
+        start(creationflags=NO_WINDOW | BREAKAWAY_FROM_JOB)
     except PermissionError:
         # A job that doesn't allow breakaway: then it starts in the job.
-        start(creationflags=flags)
+        start(creationflags=NO_WINDOW)
 
 
 def command_line_length(argv: Sequence[str]) -> int:
