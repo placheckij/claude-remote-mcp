@@ -5,19 +5,20 @@ from typing import Annotated
 from pydantic import Field
 
 from mcp_gateway.bridge import BridgeError, BridgeTimeout
-from mcp_gateway.fleet import Fleet, Refusal
-from mcp_gateway.operations.operation import Effect, Outcome, Reply, Unconfirmed
+from mcp_gateway.fleet import Refusal
+from mcp_gateway.operations.operation import (
+    Effect,
+    Operation,
+    Outcome,
+    Reply,
+    Unconfirmed,
+)
 from mcp_gateway.operations.params import MAX_WAIT_SECONDS, AgentId, AnySender, Lines
-from mcp_gateway.operations.shared import helpers
 
 
-class AnswerAgent:
+class AnswerAgent(Operation):
     name = "answer_agent"
     effect = Effect.DESTRUCTIVE
-
-    def __init__(self, fleet: Fleet):
-        self.fleet = fleet
-        _, _, self._reported = helpers(fleet)
 
     async def run(
         self,

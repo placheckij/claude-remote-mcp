@@ -17,27 +17,27 @@ from mcp_gateway.bridge import (
 )
 from mcp_gateway.fleet import (
     Answered,
-    Fleet,
     Host,
     HostOutdated,
     NoHosts,
     Refusal,
     version_problem,
 )
-from mcp_gateway.operations.operation import Effect, Outcome, Reply, Unconfirmed
+from mcp_gateway.operations.operation import (
+    Effect,
+    Operation,
+    Outcome,
+    Reply,
+    Unconfirmed,
+)
 from mcp_gateway.operations.params import AnySender
-from mcp_gateway.operations.shared import helpers
 from mcp_gateway.operations.speech import and_list, remote_control_note
 from mcp_gateway.state.registry import NAME_PATTERN
 
 
-class StartAgent:
+class StartAgent(Operation):
     name = "start_agent"
     effect = Effect.ACTION
-
-    def __init__(self, fleet: Fleet):
-        self.fleet = fleet
-        self._call, self._shown, _ = helpers(fleet)
 
     async def run(
         self,

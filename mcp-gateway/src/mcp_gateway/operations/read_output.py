@@ -4,20 +4,14 @@ from typing import Annotated
 
 from pydantic import Field
 
-from mcp_gateway.fleet import Fleet
-from mcp_gateway.operations.operation import Effect, Reply
+from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import MAX_LINES, AgentId, AnySender
-from mcp_gateway.operations.shared import helpers
 from mcp_gateway.operations.speech import with_truncation_note
 
 
-class ReadOutput:
+class ReadOutput(Operation):
     name = "read_output"
     effect = Effect.READ_ONLY
-
-    def __init__(self, fleet: Fleet):
-        self.fleet = fleet
-        self._call, _, _ = helpers(fleet)
 
     async def run(
         self,

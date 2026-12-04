@@ -11,10 +11,12 @@ from mcp_gateway import operations
 from mcp_gateway.bridge import BridgeError, BridgeTimeout, Output
 from mcp_gateway.fleet import API_VERSION, NoHosts
 from mcp_gateway.operations import (
+    AgentDetails,
     AnswerAgent,
     Effect,
     EmergencyBroadcast,
     ListAgents,
+    Operation,
     ReadOutput,
     Refusal,
     RenameAgent,
@@ -174,6 +176,59 @@ def test_lifecycle_operations_keep_their_effects() -> None:
     assert StartAgent.effect is Effect.ACTION
     assert RenameAgent.effect is Effect.RENAME
     assert StopAgent.effect is Effect.STOP
+
+
+def test_every_tool_is_an_operation() -> None:
+    tools = [
+        ListAgents,
+        AgentDetails,
+        ReadOutput,
+        SendPrompt,
+        EmergencyBroadcast,
+        WaitForAgent,
+        AnswerAgent,
+        StartAgent,
+        RenameAgent,
+        StopAgent,
+    ]
+    assert all(issubclass(tool, Operation) for tool in tools)
+
+
+def test_an_operation_without_a_name_effect_or_description_fails_to_load() -> None:
+    with pytest.raises(TypeError, match="sets no tool name"):
+
+        class NoName(Operation):
+            effect = Effect.READ_ONLY
+
+            async def run(self) -> Reply:
+                """Described."""
+                return Reply("")
+
+    with pytest.raises(TypeError, match="sets no Effect"):
+
+        class NoEffect(Operation):
+            name = "no_effect"
+
+            async def run(self) -> Reply:
+                """Described."""
+                return Reply("")
+
+    with pytest.raises(TypeError, match="has no docstring"):
+
+        class NoDescription(Operation):
+            name = "no_description"
+            effect = Effect.READ_ONLY
+
+            async def run(self) -> Reply:
+                return Reply("")
+
+
+def test_an_operation_without_run_fails_to_load() -> None:
+    with pytest.raises(TypeError, match="has no run"):
+
+        class NoRun(Operation):
+            name = "no_run"
+            effect = Effect.READ_ONLY
 
 
 def test_operations_import_nothing_from_mcp_or_tools() -> None:
