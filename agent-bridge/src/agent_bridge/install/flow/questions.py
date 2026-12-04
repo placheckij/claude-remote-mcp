@@ -178,7 +178,7 @@ def _installed(service: Service) -> Installed:
         return Installed(
             "env_file", {key.upper(): value for key, value in values.items()}
         )
-    return service.legacy() or Installed("", {})
+    return Installed("", {})
 
 
 def _enrolled(service: Service) -> Gateway | None:

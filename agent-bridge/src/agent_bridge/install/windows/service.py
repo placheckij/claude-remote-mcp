@@ -11,7 +11,7 @@ from dotenv import dotenv_values
 
 from agent_bridge.install import flow
 from agent_bridge.install.common import PREFIX, Read, Refused, ask
-from agent_bridge.install.flow import Installed, Options, Plan
+from agent_bridge.install.flow import Options, Plan
 from agent_bridge.install.windows.firewall import (
     firewall_rule_commands,
     remove_rule_command,
@@ -162,9 +162,6 @@ class WindowsService:
                 "warning: couldn't start the agent-bridge task again; run setup again",
                 file=sys.stderr,
             )
-
-    def legacy(self) -> Installed | None:
-        return None
 
     def install(self, plan: Plan) -> None:
         self._firewall()

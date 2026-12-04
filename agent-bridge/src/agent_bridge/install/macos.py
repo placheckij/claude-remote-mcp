@@ -19,7 +19,6 @@ from typing import Protocol
 from agent_bridge.install import flow
 from agent_bridge.install.common import PREFIX, Read, Refused, write_file
 from agent_bridge.install.flow import (
-    Installed,
     Options,
     Plan,
     PosixSystem,
@@ -182,9 +181,6 @@ class MacService:
 
     def abandon(self) -> None:
         pass
-
-    def legacy(self) -> Installed | None:
-        return None
 
     def install(self, plan: Plan) -> None:
         write_file(
