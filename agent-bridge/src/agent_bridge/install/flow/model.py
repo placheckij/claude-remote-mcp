@@ -88,12 +88,10 @@ class System(Protocol):
 
 @dataclass(frozen=True)
 class Installed:
-    """The settings an install left: in the env file, or where a platform's older versions had
-    them. Keys are upper case, the last one winning, as the bridge reads them."""
+    """The settings an install left, in the env file. Keys are upper case, the last one
+    winning, as the bridge reads them."""
 
-    source: (
-        str  # "env_file", a platform's older place (e.g. "plist"), or "" for no install
-    )
+    source: str  # "env_file", or "" for no install
     values: dict[str, str | None]
 
     def get(self, key: str) -> str:
@@ -101,8 +99,7 @@ class Installed:
 
     def answered(self, key: str) -> bool:
         """Whether an earlier run set it, even to nothing."""
-        # The older places' versions asked every question, and left empty answers out.
-        return self.source not in ("", "env_file") or f"{PREFIX}{key}" in self.values
+        return f"{PREFIX}{key}" in self.values
 
     def others(self) -> dict[str, str]:
         """The settings setup doesn't write itself, by value: comments and hand-written
@@ -111,9 +108,7 @@ class Installed:
         return {
             key: value
             for key, value in self.values.items()
-            if value is not None
-            and key not in managed
-            and (self.source == "env_file" or key.startswith(PREFIX))
+            if value is not None and key not in managed
         }
 
 

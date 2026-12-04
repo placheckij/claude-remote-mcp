@@ -65,16 +65,8 @@ class Paths:
     def disabled_marker(self) -> Path:
         """There while setup has the task disabled: a setup that stops early, or the next one
         after one was killed, then knows the task is setup's to bring back, not one you turned
-        off. setup.ps1 used the same file."""
+        off."""
         return self.state / "task-disabled-by-setup"
-
-    def leftovers(self) -> tuple[Path, ...]:
-        """What setup.ps1 left that the package's setup doesn't use."""
-        return (self.state / "run.cmd", self.state / "bridge.txt")
-
-    def check_folder(self) -> Path:
-        """Where setup.ps1 checked a copy of the settings; a killed one left it, token and all."""
-        return self.state / "setup-check"
 
 
 class System(flow.System, Protocol):

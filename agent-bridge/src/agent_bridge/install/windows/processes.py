@@ -9,9 +9,8 @@ from agent_bridge.install.windows.model import Listener
 
 def is_bridge(command_line: str, known: Iterable[str] = ()) -> bool:
     """Whether a command line is agent-bridge serving, wherever it is installed: one of `known`
-    (the agent-bridge(w).exe paths this run knows), a package's or checkout's agent-bridge(w),
-    `python -m agent_bridge.cli serve`, or uvicorn with agent_bridge.app:main as installed
-    before. Other mentions of agent_bridge don't count."""
+    (the agent-bridge(w).exe paths this run knows), a package's or checkout's agent-bridge(w).
+    Other mentions of agent_bridge don't count."""
     if not command_line:
         return False
     for path in known:
@@ -27,10 +26,6 @@ def is_bridge(command_line: str, known: Iterable[str] = ()) -> bool:
             command_line,
             re.IGNORECASE,
         )
-        or re.search(
-            r"-m\s+agent_bridge(\.cli)?\s+serve\b", command_line, re.IGNORECASE
-        )
-        or re.search(r"\bagent_bridge\.app:main\b", command_line, re.IGNORECASE)
     )
 
 

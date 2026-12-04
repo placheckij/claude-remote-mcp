@@ -23,7 +23,7 @@ from agent_bridge.herdr import Herdr
 from agent_bridge.restore import watch
 from agent_bridge.routes import router
 from agent_bridge.saved_agents import agents_file
-from agent_bridge.state import State, load_or_create, state_file
+from agent_bridge.state import State
 
 log = logging.getLogger(__name__)
 
@@ -86,10 +86,3 @@ def _drop_saved_agents() -> None:
             file.unlink(missing_ok=True)
         except OSError as error:
             log.warning("Restore is off, but %s couldn't be removed: %s", file, error)
-
-
-def main() -> FastAPI:
-    """uvicorn factory, `uvicorn agent_bridge.app:main --factory`, as installs before
-    `agent-bridge serve` run it."""
-    path = state_file()
-    return create_app(Settings.from_env(), state=load_or_create(path), state_path=path)

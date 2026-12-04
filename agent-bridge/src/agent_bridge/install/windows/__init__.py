@@ -3,8 +3,7 @@ who runs it. It starts at logon, in that user's session (next to their herdr ser
 window, and again every minute while it isn't running. Another task starts herdr's server at
 logon unless one runs, so agents can start after a restart before anyone opens herdr (skipped
 with --no-herdr-service). Setup adds a firewall rule for the port on Private networks, the one
-step that asks for admin rights. A host set up with setup.ps1 from a checkout is taken over:
-the task runs the package from then on. The rest of setup is flow's.
+step that asks for admin rights. The rest of setup is flow's.
 """
 
 from agent_bridge.install.flow import Options

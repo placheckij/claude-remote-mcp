@@ -538,13 +538,8 @@ it on the gateway (`agent-bridge rename`); a gateway that refuses it, or one tha
 be reached, is asked for an enrollment string instead, as enrolling again renames it too.
 For any other setting, edit the env file and re-run setup. See `agent-bridge setup --help`.
 
-On a Mac set up from a checkout with the setup script of earlier versions, `agent-bridge
-setup` takes the install over: it keeps the env file, the token and the enrollment, and
-points the plist at the package. An older install whose settings are still in the plist
-has them moved to the env file; setup then asks for the name and an enrollment string.
-Give the name the host has on the gateway: the gateway replaces its record at the same
-address. If the Mac's address has changed since, the old record holds the name; remove it
-first with `sudo mcp-gateway bridges remove <name>` on the gateway host.
+On a Mac whose launch agent runs a checkout, `agent-bridge setup` takes the install over: it
+keeps the env file, the token and the enrollment, and points the plist at the package.
 
 Setup refuses to run from a checkout's `.venv` or under `uvx`, as the plist must run an
 installed agent-bridge. From a checkout, install it with
@@ -885,10 +880,9 @@ From Git Bash (as Claude Code's `!` runs commands), prefix the schtasks commands
 `uv tool install --reinstall claude-remote-mcp-agent-bridge` (with agent-bridge stopped,
 as above), then `agent-bridge setup`.
 
-A host set up from a checkout with `agent-bridge\deploy\windows\setup.ps1` (earlier
-versions) is taken over with no questions: setup keeps its env file, token and
-enrollment, and no folder trust if none was set up. It stops the checkout's agent-bridge
-and points the task at the package. The checkout isn't used after that.
+A host whose task runs a checkout is taken over with no questions: setup keeps its env file,
+token and enrollment, stops the checkout's agent-bridge and points the task at the package.
+The checkout isn't used after that.
 
 Setup refuses to run from a checkout's `.venv` or under `uvx`, as the task must run an
 installed agent-bridge. From a checkout, install it with
