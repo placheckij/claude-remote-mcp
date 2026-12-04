@@ -7,7 +7,7 @@ from typing import Any
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_gateway.bridge import Agent, BridgeError, PromptResult
-from mcp_gateway.hosts import Host, Hosts
+from mcp_gateway.fleet import Fleet, Host
 from mcp_gateway.replies import describe, folder, report
 
 # Asking every host for its agents (and about itself first) takes at most this long in all;
@@ -16,13 +16,13 @@ LIST_TIMEOUT_S = 8
 
 
 def helpers(
-    hosts: Hosts,
+    fleet: Fleet,
 ) -> tuple[
     Callable[[Any], Awaitable[Any]],
     Callable[[Host, Agent], str],
     Callable[[Host, PromptResult, int], str],
 ]:
-    """The tools' shared steps over `hosts`: a bridge call whose BridgeError becomes a
+    """The tools' shared steps over `fleet`: a bridge call whose BridgeError becomes a
     ToolError, an agent's line, and a prompt's or wait's report."""
 
     async def call(coro):
@@ -33,18 +33,14 @@ def helpers(
 
     def shown(host: Host, agent: Agent) -> str:
         """describe() with the agent's id as the user gives it back."""
-        return describe(agent.model_copy(update={"id": hosts.show(host, agent.id)}))
+        return describe(agent.model_copy(update={"id": fleet.show(host, agent.id)}))
 
     def reported(host: Host, result: PromptResult, wait_seconds: int) -> str:
         agent = result.agent
-        agent = agent.model_copy(update={"id": hosts.show(host, agent.id)})
+        agent = agent.model_copy(update={"id": fleet.show(host, agent.id)})
         return report(result.model_copy(update={"agent": agent}), wait_seconds)
 
     return call, shown, reported
-
-
-class _Outdated(BridgeError):
-    """A host the gateway doesn't call, with why."""
 
 
 class _Wanted:

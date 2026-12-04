@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
-from mcp_gateway.hosts import Hosts
+from mcp_gateway.fleet import Fleet, Refusal
 from mcp_gateway.oauth import LOGIN_PATH, GatewayOAuth
 from mcp_gateway.replies import invalid
 from mcp_gateway.tools import lifecycle, listing, prompting
@@ -17,7 +17,7 @@ from mcp_gateway.webhook import Deliverer
 
 
 def build_server(
-    hosts: Hosts,
+    fleet: Fleet,
     oauth: GatewayOAuth,
     deliverer: Deliverer | None = None,
 ) -> MCPServer:
@@ -32,9 +32,9 @@ def build_server(
     )
     mcp.custom_route(LOGIN_PATH, methods=["GET", "POST"])(oauth.login)
     # tools/list gives the tools in the order they're registered.
-    listing.register(mcp, hosts)
-    prompting.register(mcp, hosts)
-    lifecycle.register(mcp, hosts)
+    listing.register(mcp, fleet)
+    prompting.register(mcp, fleet)
+    lifecycle.register(mcp, fleet)
 
     @mcp.custom_route("/healthz", methods=["GET"])
     async def healthz(_: Request) -> PlainTextResponse:
@@ -46,6 +46,9 @@ def build_server(
 class _Server(MCPServer):
     """Reports invalid tool arguments in one plain sentence; pydantic's own report is
     several lines with the pattern, the input and a URL, and it would be read aloud.
+
+    Reports a Refusal as the tool error it is; the SDK takes anything but a ToolError for
+    a crash and hides its text.
 
     Tells the webhook, if one is registered for the tool, about each call's start and end,
     with the reply or error exactly as the caller gets it."""
@@ -72,6 +75,12 @@ class _Server(MCPServer):
     async def _call_tool(self, name, arguments, context):
         try:
             return await super().call_tool(name, arguments, context)
+        except UnexpectedToolError as error:
+            refusal = error.__cause__
+            if not isinstance(refusal, Refusal):
+                raise
+            # As the SDK words a ToolError the tool raised.
+            raise ToolError(f"Error executing tool {name}: {refusal}") from refusal
         except ToolError as error:
             cause = error.__cause__
             if isinstance(error, UnexpectedToolError) or not isinstance(

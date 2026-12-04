@@ -1,6 +1,6 @@
 """MCP server exposed to claude.ai as a custom connector.
 
-Layout: tools/ (the MCP tools) → hosts.py (which agent host an id names) → bridge/
+Layout: tools/ (the MCP tools) → fleet/ (which agent host an id names) → bridge/
 (agent-bridge client and its typed answers); state/registry.py keeps the hosts in
 bridges.json, cli.py changes it, and enrollment.py lets bridges on the LAN add themselves.
 replies.py turns agent-bridge's answers into short speakable text. oauth/ signs the
@@ -23,7 +23,7 @@ from uvicorn.config import STARTUP_FAILURE
 from mcp_gateway.auth import BearerAuth
 from mcp_gateway.bridge import AgentBridge, BridgeError
 from mcp_gateway.enrollment import Enrollment, enrollment_routes
-from mcp_gateway.hosts import Hosts
+from mcp_gateway.fleet import Fleet
 from mcp_gateway.infra.logging import configure_logging
 from mcp_gateway.infra.settings import Settings, StartupError
 from mcp_gateway.oauth import GatewayOAuth
@@ -54,16 +54,16 @@ def create_app(
     except RegistryError as error:
         oauth.close()
         raise StartupError(str(error)) from None
-    hosts = Hosts(registry, connect)
+    fleet = Fleet(registry, connect)
     deliverer = deliverer or Deliverer(
         WebhookState(settings.state_dir / "webhook.json")
     )
-    mcp = build_server(hosts, oauth, deliverer)
+    mcp = build_server(fleet, oauth, deliverer)
     # The instructions name the hosts, so they follow the registry.
-    hosts.on_change = lambda names: setattr(
+    fleet.on_change = lambda names: setattr(
         mcp._lowlevel_server, "instructions", instructions(names)
     )
-    hosts.on_change(registry.names())
+    fleet.on_change(registry.names())
     transport = mcp.streamable_http_app(
         stateless_http=True,
         json_response=True,
@@ -73,7 +73,7 @@ def create_app(
         ),
     )
     app = BearerAuth(
-        StatelessEdges(transport, hosts, oauth, deliverer, check_hosts),
+        StatelessEdges(transport, fleet, oauth, deliverer, check_hosts),
         oauth.load_access_token,
         oauth.resource_metadata_url,
     )
@@ -110,13 +110,13 @@ class StatelessEdges:
     def __init__(
         self,
         app: ASGIApp,
-        hosts: Hosts,
+        fleet: Fleet,
         oauth: GatewayOAuth,
         deliverer: Deliverer,
         check_hosts: bool = True,
     ):
         self.app = app
-        self.hosts = hosts
+        self.fleet = fleet
         self.oauth = oauth
         self.deliverer = deliverer
         self.check_hosts = check_hosts
@@ -153,14 +153,14 @@ class StatelessEdges:
                 )
                 await response(scope, receive, send)
                 return
-            await self.hosts.refresh()
+            await self.fleet.refresh()
         await self.app(scope, receive, send)
 
     def _refreshing_hosts_on_startup(self, receive: Receive) -> Receive:
         async def wrapped() -> Message:
             message = await receive()
             if message["type"] == "lifespan.startup":
-                await self.hosts.refresh()
+                await self.fleet.refresh()
                 if self.check_hosts:
                     # Not awaited: a sleeping host would hold up /mcp.
                     self._checking = asyncio.create_task(self._checking_hosts())
@@ -170,7 +170,7 @@ class StatelessEdges:
 
     async def _checking_hosts(self) -> None:
         try:
-            for host, answer in await self.hosts.ask_all():
+            for host, answer in await self.fleet.ask_all():
                 if isinstance(answer, BridgeError):
                     log.warning(
                         "%s didn't answer at the gateway's start (%s).",
@@ -186,7 +186,7 @@ class StatelessEdges:
                 if self._checking is not None:
                     self._checking.cancel()
                     await asyncio.gather(self._checking, return_exceptions=True)
-                await self.hosts.aclose()
+                await self.fleet.aclose()
                 await self.deliverer.aclose()
                 self.oauth.close()
             await send(message)

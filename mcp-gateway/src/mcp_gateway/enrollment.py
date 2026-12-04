@@ -29,7 +29,7 @@ from starlette.routing import Route, Router
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from mcp_gateway.bridge import AgentBridge, BridgeError, Info
-from mcp_gateway.hosts import API_VERSION
+from mcp_gateway.fleet import API_VERSION
 from mcp_gateway.infra import network
 from mcp_gateway.infra.json_state import InvalidState, JsonState
 from mcp_gateway.infra.network import is_lan, is_loopback
