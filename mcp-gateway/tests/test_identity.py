@@ -19,6 +19,7 @@ from mcp.shared.auth import OAuthClientInformationFull
 from starlette.requests import Request
 from starlette.testclient import TestClient
 
+from mcp_gateway.app import create_app
 from mcp_gateway.identity import GatewayOAuth, TokenStore
 from mcp_gateway.identity.rules import (
     ACCESS_TOKEN_TTL_S,
@@ -29,7 +30,6 @@ from mcp_gateway.identity.rules import (
 )
 from mcp_gateway.identity.sign_in import _source
 from mcp_gateway.infra.settings import Settings, StartupError
-from mcp_gateway.server import create_app
 
 HOST = "mcp.example.com"
 RESOURCE = f"https://{HOST}/mcp"

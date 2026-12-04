@@ -12,10 +12,10 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 
+from mcp_gateway.app import create_app
 from mcp_gateway.bridge import WAIT_MARGIN_S, AgentBridge, BridgeError
 from mcp_gateway.infra.settings import Settings
 from mcp_gateway.operations import list_agents as listing, params
-from mcp_gateway.server import create_app
 from mcp_gateway.state.registry import Registry
 from oauth_seed import seed_access_token
 

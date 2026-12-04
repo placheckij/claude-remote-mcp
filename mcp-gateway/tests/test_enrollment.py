@@ -11,11 +11,11 @@ import pytest
 from starlette.testclient import TestClient
 
 from mcp_gateway import cli
+from mcp_gateway.app import create_app
 from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.infra.network import is_lan
 from mcp_gateway.infra.settings import Settings
 from mcp_gateway.lan.enrollment import MAX_FAILURES, WINDOW_S, Enrollment
-from mcp_gateway.server import create_app
 from mcp_gateway.state.registry import Registry
 
 TOKEN = "b" * 32
