@@ -14,6 +14,7 @@ from agent_bridge.agents import AgentService
 from agent_bridge.app import create_app
 from agent_bridge.config import Settings
 from agent_bridge.herdr import Herdr, HerdrError
+from agent_bridge.herdr.models import HerdrPane
 from agent_bridge.restore import agents_json, probe, restore, watch, watcher
 from agent_bridge.saved_agents import SavedAgent, SavedAgents, agents_file, load, save
 from agent_bridge.state import StateError
@@ -2447,12 +2448,12 @@ class Rounds:
             raise self.restore_errors.pop(0)
         return []
 
-    async def list_panes(self) -> list[dict]:
+    async def list_panes(self) -> list[HerdrPane]:
         # A terminal id alone is in pane w1:p1; a pair is a pane id and its terminal id.
         return [
-            {"pane_id": "w1:p1", "terminal_id": pane}
+            HerdrPane(pane_id="w1:p1", terminal_id=pane)
             if isinstance(pane, str)
-            else {"pane_id": pane[0], "terminal_id": pane[1]}
+            else HerdrPane(pane_id=pane[0], terminal_id=pane[1])
             for pane in self.panes.pop(0)
         ]
 

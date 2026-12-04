@@ -75,7 +75,7 @@ def _start_herdr(herdr_bin: str | None, log_file: Path | None) -> int:
         herdr = Herdr(binary=binary)
 
         def running() -> bool:
-            return bool(asyncio.run(herdr.server_status()).get("running"))
+            return bool(asyncio.run(herdr.server_status()).running)
 
         if running():
             log.info("herdr's server already runs")
@@ -125,7 +125,7 @@ def _save_agents() -> int:
             # service's own record of stops isn't here. stop_agent closes the pane before it
             # forgets, so keeping only terminals herdr still has, checked under the lock that
             # forget takes too, never writes a stopped agent back.
-            live = {pane.get("terminal_id") for pane in asyncio.run(herdr.list_panes())}
+            live = {pane.terminal_id for pane in asyncio.run(herdr.list_panes())}
             seen = [agent for agent in seen if agent.terminal_id in live]
             saved = load_agents(path, for_writing=True)
             # Counts no misses: herdr may have just restarted, and a miss would get an agent

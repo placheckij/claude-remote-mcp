@@ -8,6 +8,8 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field
 
+from agent_bridge.herdr.models import HerdrAgent
+
 # Prompts go to herdr as one command-line argument; Linux caps a single argument at
 # 128 KiB, and 20 000 characters stay below it even at 4 bytes each.
 MAX_PROMPT_CHARS = 20_000
@@ -165,14 +167,14 @@ class ProjectFolder(BaseModel):
     cwd: str
 
 
-def summarize(agent: dict) -> AgentSummary:
+def summarize(agent: HerdrAgent) -> AgentSummary:
     return AgentSummary(
-        id=agent["pane_id"],
-        name=agent.get("name"),
-        title=agent.get("terminal_title_stripped"),
-        status=agent.get("agent_status", "unknown"),
-        cwd=agent.get("foreground_cwd") or agent.get("cwd"),
-        workspace_id=agent["workspace_id"],
+        id=agent.pane_id,
+        name=agent.name,
+        title=agent.terminal_title_stripped,
+        status=agent.agent_status,
+        cwd=agent.foreground_cwd or agent.cwd,
+        workspace_id=agent.workspace_id,
     )
 
 

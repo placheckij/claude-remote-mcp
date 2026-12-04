@@ -21,6 +21,13 @@ from agent_bridge.herdr import (
     HerdrError,
     start_agent,
 )
+from agent_bridge.herdr.models import (
+    FINISHED,
+    AgentStatus,
+    HerdrAgent,
+    HerdrErrorCode,
+    Started,
+)
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION, host_name, platform_name
 from agent_bridge.names import herdr_name, is_project_name, project_of
 from agent_bridge.saved_agents import SavedAgent, forget
@@ -56,8 +63,6 @@ OWNER = "owner"
 # How long a wait with expect_change gives the agent to leave its old state; herdr's own
 # `agent prompt --wait` uses the same window.
 STATE_CHANGE_WINDOW_MS = 5000
-# The states in which an agent may have ended its turn with a question for the user.
-FINISHED = ("idle", "done")
 # Enough for the last message and what follows it. Kept within a screen: herdr reads the
 # screen at once but takes ~37 ms per line of history above it, for every listed agent.
 QUESTION_LINES = 60
@@ -128,7 +133,7 @@ class AgentService:
                 continue
         return None
 
-    def _summarize(self, agent: dict) -> AgentSummary:
+    def _summarize(self, agent: HerdrAgent) -> AgentSummary:
         summary = summarize(agent)
         return summary.model_copy(
             update={"project": project_of(summary.cwd, self.settings.allowed_roots)}
@@ -141,15 +146,9 @@ class AgentService:
     async def get_agent(self, agent_id: str) -> AgentSummary:
         found = await self.herdr.get_agent(agent_id)
         agent = await self._detailed(self._summarize(found))
-        session = found.get("agent_session")
-        session_id = (
-            session.get("value")
-            if isinstance(session, dict) and session.get("kind") == "id"
-            else None
-        )
         use = await asyncio.to_thread(
             read_context,
-            session_id if isinstance(session_id, str) else None,
+            found.session_id(kind_checked=True),
             self._claude_configs(),
         )
         context = (
@@ -255,18 +254,18 @@ class AgentService:
             # herdr types the text and presses Enter; on a pending question that Enter picks
             # the highlighted answer (often "Yes") and the text is lost. The agent could still
             # change state between this check and the prompt; that window is accepted.
-            if status == "blocked":
+            if status == AgentStatus.BLOCKED:
                 raise await self._blocked(agent_id)
             # herdr's --wait can't tell turns apart, so it would report the turn already
             # running as this prompt's result.
-            if status == "working":
+            if status == AgentStatus.WORKING:
                 raise BridgeError(409, "agent_busy", BUSY_MESSAGE)
             waiting = self.herdr.prompt(agent_id, text, self._timeout_ms(timeout_s))
             try:
                 return await self._settle(agent_id, waiting, lines)
             except HerdrError as error:
                 # herdr checks again before typing; blocked since the check above.
-                if error.code == "agent_blocked":
+                if error.code == HerdrErrorCode.AGENT_BLOCKED:
                     raise await self._blocked(agent_id) from error
                 raise
 
@@ -276,9 +275,9 @@ class AgentService:
         the agent knows who wrote and where to reply."""
         async with self._send_locks.setdefault(agent_id, asyncio.Lock()):
             agent = await self._controllable(agent_id)
-            if agent.status == "blocked":
+            if agent.status == AgentStatus.BLOCKED:
                 raise await self._blocked(agent_id)
-            busy = agent.status == "working"
+            busy = agent.status == AgentStatus.WORKING
             if not busy and self._locked(self._prompt_locks, agent_id):
                 # The owner's prompt may still be being typed: typing now would interleave
                 # the two texts. Once the agent works on it, this one is queued behind it. If
@@ -286,14 +285,14 @@ class AgentService:
                 # this one starts a turn of its own.
                 started = await self._until_started(agent_id)
                 # Straight to an approval: the Enter would answer it.
-                if started == "blocked":
+                if started == AgentStatus.BLOCKED:
                     raise await self._blocked(agent_id)
                 busy = started is not None
             try:
                 await self.herdr.prompt(agent_id, f"{prefix} {text}", None)
             except HerdrError as error:
                 # herdr checks again before typing; blocked since the check above.
-                if error.code == "agent_blocked":
+                if error.code == HerdrErrorCode.AGENT_BLOCKED:
                     raise await self._blocked(agent_id) from error
                 raise
             # Held until the agent shows it works: an owner's prompt sent before that would
@@ -316,8 +315,8 @@ class AgentService:
             "account": await self._account_of(agent),
         }
         approval = None
-        if started == "blocked":
-            update["status"] = "blocked"
+        if started == AgentStatus.BLOCKED:
+            update["status"] = AgentStatus.BLOCKED
             approval = (await self._blocked(agent_id)).approval
         return PromptResult(
             agent=agent.model_copy(update=update),
@@ -342,7 +341,7 @@ class AgentService:
             approval = None
         return BridgeError(409, "agent_blocked", BLOCKED_MESSAGE, approval)
 
-    async def _until_started(self, agent_id: str) -> str | None:
+    async def _until_started(self, agent_id: str) -> AgentStatus | None:
         """Wait up to herdr's own 5 s window for the agent to start on a prompt: "working",
         "blocked" (on an approval right away), or None if it didn't."""
         try:
@@ -350,10 +349,14 @@ class AgentService:
                 agent_id, STATE_CHANGE_WINDOW_MS, until=("working", "blocked")
             )
         except HerdrError as error:
-            if error.code != "timeout":
+            if error.code != HerdrErrorCode.TIMEOUT:
                 raise
             return None
-        return "blocked" if agent.get("agent_status") == "blocked" else "working"
+        return (
+            AgentStatus.BLOCKED
+            if agent.agent_status == AgentStatus.BLOCKED
+            else AgentStatus.WORKING
+        )
 
     @staticmethod
     def _locked(locks: dict[str, asyncio.Lock], agent_id: str) -> bool:
@@ -385,9 +388,7 @@ class AgentService:
         default_name = given if is_project_name(given) else folder.name
         async with self._start_lock:
             running = await self._check_agent_limit()
-            name = herdr_name(
-                name or default_name, {agent.get("name") for agent in running}
-            )
+            name = herdr_name(name or default_name, {agent.name for agent in running})
             await self._trust(folder, config_dir)
             args = list(self.settings.claude_args)
             # AGENT_BRIDGE_CLAUDE_ARGS may turn it on for every agent already.
@@ -409,7 +410,7 @@ class AgentService:
         summary = self._summarize(agent).model_dump()
         return StartedAgent(**{**summary, "account": account, "remote_control": state})
 
-    async def restart_agent(self, saved: SavedAgent, resume: list[str]) -> dict:
+    async def restart_agent(self, saved: SavedAgent, resume: list[str]) -> HerdrAgent:
         """Start a saved agent again as it was, with `resume` before its arguments (after
         them, a trailing flag with an optional value would take it): in its folder, on its
         account. None of start_agent's checks (agent limit, allowed roots, trust): it puts
@@ -419,7 +420,7 @@ class AgentService:
         async with self._start_lock:
             running = await self.herdr.list_agents()
             name = herdr_name(
-                saved.name or folder.name, {agent.get("name") for agent in running}
+                saved.name or folder.name, {agent.name for agent in running}
             )
             agent, _ = await self._start_with_one_retry(
                 name, folder, self.config_dir_of(saved), resume + saved.args, notice
@@ -493,7 +494,7 @@ class AgentService:
         config_dir: Path | None,
         args: list[str],
         notice: str | None,
-    ) -> tuple[dict, bool]:
+    ) -> Started:
         # herdr 0.8.0 once failed a start with "expected claude, detected " (no agent seen
         # in the pane yet); 20 later tries all worked. The failed attempt's workspace is
         # already closed, so one more try in a fresh workspace is safe.
@@ -508,7 +509,7 @@ class AgentService:
                     notice=notice,
                 )
             except HerdrError as error:
-                if error.code == "folder_not_trusted":
+                if error.code == HerdrErrorCode.FOLDER_NOT_TRUSTED:
                     raise BridgeError(
                         409, error.code, self._untrusted_message(folder, config_dir)
                     ) from error
@@ -528,9 +529,7 @@ class AgentService:
         agent = await self._controllable(agent_id)
         async with self._start_lock:
             running = await self.herdr.list_agents()
-            name = herdr_name(
-                name, {a.get("name") for a in running if a["pane_id"] != agent_id}
-            )
+            name = herdr_name(name, {a.name for a in running if a.pane_id != agent_id})
             renamed = await self.herdr.rename_agent(agent_id, name)
             await self.herdr.rename_workspace(agent.workspace_id, name)
         return await self._detailed(self._summarize(renamed))
@@ -543,9 +542,8 @@ class AgentService:
             # server): herdr answers agent_not_found, a 404.
             found = await self.herdr.get_agent(agent_id)
             self._check_controllable(agent_id, found)
-            terminal_id = found.get("terminal_id")
-            session = found.get("agent_session")
-            session_id = session.get("value") if isinstance(session, dict) else None
+            terminal_id = found.terminal_id
+            session_id = found.session_id(kind_checked=False)
             # The session this stop adds to stopped_sessions, if any.
             stopping_session = (
                 session_id
@@ -591,7 +589,7 @@ class AgentService:
         # Not get_agent: the question isn't needed here, and reading it costs a herdr call.
         return self._check_controllable(agent_id, await self.herdr.get_agent(agent_id))
 
-    def _check_controllable(self, agent_id: str, found: dict) -> AgentSummary:
+    def _check_controllable(self, agent_id: str, found: HerdrAgent) -> AgentSummary:
         """The agent herdr gave as `found`, if it works under the allowed roots. Every herdr
         agent can be read, but only those may be prompted, answered, renamed or stopped."""
         agent = summarize(found)
@@ -608,7 +606,9 @@ class AgentService:
     def _timeout_ms(self, timeout_s: int | None) -> int:
         return timeout_s * 1000 if timeout_s else self.settings.prompt_timeout_ms
 
-    async def _wait(self, agent_id: str, timeout_ms: int, expect_change: bool) -> dict:
+    async def _wait(
+        self, agent_id: str, timeout_ms: int, expect_change: bool
+    ) -> HerdrAgent:
         remaining = timeout_ms
         if expect_change:
             window = min(STATE_CHANGE_WINDOW_MS, timeout_ms)
@@ -617,7 +617,7 @@ class AgentService:
             except HerdrError as error:
                 # No change seen: the turn may already be over, or the answer did not
                 # take; either way the settled wait below reports the current state.
-                if error.code != "timeout":
+                if error.code != HerdrErrorCode.TIMEOUT:
                     raise
             remaining -= window
             if remaining < 1000:
@@ -627,18 +627,25 @@ class AgentService:
         return await self.herdr.wait(agent_id, max(remaining, 1000))
 
     async def _settle(
-        self, agent_id: str, waiting: Awaitable[dict], lines: int
+        self,
+        agent_id: str,
+        waiting: Awaitable[HerdrAgent | None],
+        lines: int,
     ) -> PromptResult:
         """Await `waiting` (a herdr wait), then report status and the latest output."""
         timed_out = unconfirmed = False
         try:
             agent = await waiting
         except HerdrError as error:
-            if error.code not in ("timeout", "agent_prompt_stalled"):
+            if error.code not in (
+                HerdrErrorCode.TIMEOUT,
+                HerdrErrorCode.AGENT_PROMPT_STALLED,
+            ):
                 raise
-            timed_out = error.code == "timeout"
-            unconfirmed = error.code == "agent_prompt_stalled"
+            timed_out = error.code == HerdrErrorCode.TIMEOUT
+            unconfirmed = error.code == HerdrErrorCode.AGENT_PROMPT_STALLED
             agent = await self.herdr.get_agent(agent_id)
+        assert agent is not None  # a prompt that is waited for answers with its agent
         output = await self._tail(agent_id, lines)
         return PromptResult(
             agent=await self._detailed(self._summarize(agent)),
@@ -657,7 +664,7 @@ class AgentService:
             raise BridgeError(404, "not_a_directory", f"{folder} is not a directory")
         return folder
 
-    async def _check_agent_limit(self) -> list[dict]:
+    async def _check_agent_limit(self) -> list[HerdrAgent]:
         """The running agents, unless there are already as many as the limit allows."""
         running = await self.herdr.list_agents()
         limit = self.settings.max_agents

@@ -93,8 +93,8 @@ async def _restarted(herdr: Herdr, path: Path, was_answering: bool | None) -> bo
     if not running:
         return fresh
     panes = await herdr.list_panes()
-    terminals = {pane.get("terminal_id") for pane in panes}
-    by_pane = {pane.get("pane_id"): pane.get("terminal_id") for pane in panes}
+    terminals = {pane.terminal_id for pane in panes}
+    by_pane = {pane.pane_id: pane.terminal_id for pane in panes}
     if any(
         by_pane.get(agent.pane_id, agent.terminal_id) != agent.terminal_id
         for agent in running

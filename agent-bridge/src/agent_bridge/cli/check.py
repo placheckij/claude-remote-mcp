@@ -14,6 +14,7 @@ from agent_bridge.gateway import (
     report_address,
 )
 from agent_bridge.herdr import Herdr, HerdrError
+from agent_bridge.herdr.models import ServerStatus
 from agent_bridge.install.herdr_config import default_claude_config, has_claude_hook
 from agent_bridge.state import (
     env_file,
@@ -91,14 +92,14 @@ def _check() -> int:
     return FAILED if failed else OK
 
 
-def _herdr_server(server: dict, version: str) -> tuple[bool, str, str]:
+def _herdr_server(server: ServerStatus, version: str) -> tuple[bool, str, str]:
     """check's line for herdr's server. A server started before `herdr update` keeps its
     version until it restarts; herdr leaves one it still works with running, so that one is
     only noted, and fails when herdr says it must restart."""
-    if not server.get("running"):
+    if not server.running:
         return False, "herdr's server runs", "start herdr"
-    running = server.get("version")
-    if server.get("restart_needed"):
+    running = server.version
+    if server.restart_needed:
         return (
             False,
             f"herdr's server works with herdr {version}",

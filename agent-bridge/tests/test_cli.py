@@ -20,6 +20,7 @@ from agent_bridge import cli, gateway
 from agent_bridge.cli import check, enrollment, logs, platforms, services
 from agent_bridge.config import Settings
 from agent_bridge.herdr import Herdr, HerdrError
+from agent_bridge.herdr.models import HerdrPane, ServerStatus
 from agent_bridge.saved_agents import (
     SavedAgent,
     SavedAgents,
@@ -793,8 +794,8 @@ class FakeHerdr:
             raise HerdrError("cli_failed", "herdr not found")
         return "0.9.5"
 
-    async def server_status(self) -> dict:
-        return {"running": True, "version": "0.9.5", "restart_needed": False}
+    async def server_status(self) -> ServerStatus:
+        return ServerStatus(running=True, version="0.9.5", restart_needed=False)
 
 
 def herdr_with_server(server: object):
@@ -1016,11 +1017,11 @@ class FakeServer:
     def spawn(self, binary: str, cwd: str) -> None:
         self.spawned.append((binary, cwd))
 
-    async def server_status(self) -> dict:
+    async def server_status(self) -> ServerStatus:
         if self.spawned and not self.running:
             self.looks += 1
             self.running = self.starts is not None and self.looks >= self.starts
-        return {"running": self.running}
+        return ServerStatus(running=self.running)
 
 
 def test_start_herdr_starts_the_server_in_the_home_folder_and_waits_for_it(
@@ -1373,14 +1374,14 @@ class FakeSnapshot:
 
         monkeypatch.setattr(services, "snapshot", snapshot)
 
-    async def list_panes(self) -> list[dict]:
+    async def list_panes(self) -> list[HerdrPane]:
         live = (
             self.live
             if self.live is not None
             else [agent.terminal_id for agent in self.agents]
         )
         return [
-            {"pane_id": f"w{n}:p1", "terminal_id": terminal}
+            HerdrPane(pane_id=f"w{n}:p1", terminal_id=terminal)
             for n, terminal in enumerate(live)
         ]
 

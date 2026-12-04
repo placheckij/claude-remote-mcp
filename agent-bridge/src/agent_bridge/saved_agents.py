@@ -17,6 +17,7 @@ from agent_bridge import state
 from agent_bridge.claude_args import clean_args, session_id_in
 from agent_bridge.claude_process import claude_environ, claude_process
 from agent_bridge.herdr import Herdr, HerdrError
+from agent_bridge.herdr.models import HerdrPane, ProcessInfo
 from agent_bridge.infra import paths
 from agent_bridge.infra.file_lock import FileLock
 from agent_bridge.infra.json_file import InvalidFile, JsonFile
@@ -118,54 +119,41 @@ async def snapshot(herdr: Herdr) -> list[SavedAgent]:
     gives no folder or terminal for: it couldn't be restored or told apart."""
     found = []
     for agent in await herdr.list_agents():
-        if (
-            agent.get("agent") != "claude"
-            or not agent.get("cwd")
-            or not agent.get("terminal_id")
-        ):
+        if agent.agent != "claude" or not agent.cwd or not agent.terminal_id:
             continue
         try:
-            info = await herdr.process_info(agent["pane_id"])
+            info = await herdr.process_info(agent.pane_id)
         except HerdrError:
             continue
-        saved = await read_agent(agent, info)
+        saved = await read_agent(agent, info, name=agent.name)
         if saved is not None:
             found.append(saved)
     return found
 
 
-async def read_agent(agent: dict, info: dict) -> SavedAgent | None:
-    """The entry for herdr's Claude `agent`, whose pane's processes are `info`; None when
-    Claude Code isn't among them."""
+async def read_agent(
+    agent: HerdrPane, info: ProcessInfo, name: str | None = None
+) -> SavedAgent | None:
+    """The entry for herdr's Claude `agent`, named `name` and whose pane's processes are
+    `info`; None when Claude Code isn't among them. Callers give a folder and terminal."""
     process = claude_process(info)
-    if process is None:
+    if process is None or not agent.cwd or not agent.terminal_id:
         return None
-    argv = process.get("argv")
-    argv = (
-        [arg for arg in argv if isinstance(arg, str)] if isinstance(argv, list) else []
-    )
+    argv = process.argv or []
     # Off the event loop: reading another process's memory may block, on Windows above all.
     environ = await asyncio.to_thread(claude_environ, info)
-    session = agent.get("agent_session")
-    if (
-        isinstance(session, dict)
-        and session.get("kind") == "id"
-        and session.get("value")
-    ):
-        session_id = session["value"]
-    else:
-        session_id = session_id_in(argv)
+    session_id = agent.session_id(kind_checked=True) or session_id_in(argv)
     return SavedAgent(
-        name=agent.get("name"),
-        cwd=agent["cwd"],
+        name=name,
+        cwd=agent.cwd,
         config_dir=(environ.get("CLAUDE_CONFIG_DIR") or None)
         if environ is not None
         else None,
         config_dir_unknown=environ is None,
         args=clean_args(argv[1:]),
         session_id=session_id,
-        pane_id=agent["pane_id"],
-        terminal_id=agent["terminal_id"],
+        pane_id=agent.pane_id,
+        terminal_id=agent.terminal_id,
     )
 
 

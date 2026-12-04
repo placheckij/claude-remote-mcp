@@ -9,22 +9,23 @@ import psutil
 from agent_bridge.claude_args import session_id_in
 from agent_bridge.claude_process import claude_process
 from agent_bridge.herdr import Herdr, HerdrError
+from agent_bridge.herdr.models import HerdrErrorCode, HerdrPane, ProcessInfo
 from agent_bridge.saved_agents import SavedAgent
 
 
-async def _claude_exited(herdr: Herdr, pane: dict) -> bool | None:
+async def _claude_exited(herdr: Herdr, pane: HerdrPane) -> bool | None:
     """Whether the pane's processes, read, don't include Claude Code; None when that can't be
     told."""
     try:
-        info = await herdr.process_info(pane["pane_id"])
+        info = await herdr.process_info(pane.pane_id)
     except HerdrError:
         return None
     if _unread(info):
         return None
     if claude_process(info) is not None:
         return False
-    shell = info.get("shell_pid")
-    if not (type(shell) is int and shell > 0):
+    shell = info.shell_pid
+    if shell is None or shell <= 0:
         return None
     # Stopped with ctrl-Z, it's no longer in the foreground, but still runs.
     jobs = await asyncio.to_thread(_claude_among_jobs, shell)
@@ -60,89 +61,86 @@ def _claude_among_jobs_in_os(shell_pid: int) -> bool | None:
 _claude_among_jobs = _claude_among_jobs_in_os
 
 
-async def _idle_shell(herdr: Herdr, pane: dict) -> bool | None:
+async def _idle_shell(herdr: Herdr, pane: HerdrPane) -> bool | None:
     """Whether the pane's shell runs nothing: its only foreground process is the shell itself,
     and no Claude Code runs among its jobs. False when something else runs in it, or herdr
     can't say or lists none, so an unknown pane is left alone. None, also falsy, when only
     the shell is in the foreground but a Claude Code may run among its jobs (stopped with
     ctrl-Z), so it may run a conversation."""
     try:
-        info = await herdr.process_info(pane["pane_id"])
+        info = await herdr.process_info(pane.pane_id)
     except HerdrError:
         return False
-    shell = info.get("shell_pid")
-    processes = info.get("foreground_processes") or []
+    shell = info.shell_pid
+    processes = info.foreground_processes
     if not (
-        type(shell) is int
+        shell is not None
         and shell > 0
         and processes
-        and all(isinstance(p, dict) and p.get("pid") == shell for p in processes)
+        and all(process.pid == shell for process in processes)
     ):
         return False
     return True if await asyncio.to_thread(_claude_among_jobs, shell) is False else None
 
 
-async def _runs_by_command_line(herdr: Herdr, pane: dict, entry: SavedAgent) -> bool:
+async def _runs_by_command_line(
+    herdr: Herdr, pane: HerdrPane, entry: SavedAgent
+) -> bool:
     """Whether the Claude Code in a pane herdr doesn't show as an agent names `entry`'s
     conversation on its command line. What's read isn't kept: it may have exited by a later
     entry's turn, which reads it again."""
     try:
-        info = await herdr.process_info(pane["pane_id"])
+        info = await herdr.process_info(pane.pane_id)
     except HerdrError:
         return False
     return _names_conversation(info, entry)
 
 
-def _names_conversation(info: dict, entry: SavedAgent) -> bool:
+def _names_conversation(info: ProcessInfo, entry: SavedAgent) -> bool:
     """Whether the Claude Code in a pane's process-info names `entry`'s conversation on its
     command line."""
     process = claude_process(info)
-    argv = process.get("argv") if process is not None else None
-    return (
-        isinstance(argv, list)
-        and session_id_in([arg for arg in argv if isinstance(arg, str)])
-        == entry.session_id
-    )
+    argv = process.argv if process is not None else None
+    return argv is not None and session_id_in(argv) == entry.session_id
 
 
 # What `_status_now` gives for a pane herdr shows no agent in now: Claude Code has exited.
 _NO_AGENT = "no agent"
 
 
-async def _status_now(herdr: Herdr, pane: dict) -> str | None:
+async def _status_now(herdr: Herdr, pane: HerdrPane) -> str | None:
     """The status herdr gives `pane`'s agent now, or _NO_AGENT; None when herdr can't say, or
     the pane id is another terminal's."""
     try:
-        agent = await herdr.get_agent(pane["pane_id"])
+        agent = await herdr.get_agent(pane.pane_id)
     except HerdrError as error:
-        return _NO_AGENT if error.code == "agent_not_found" else None
-    if agent.get("terminal_id") != pane.get("terminal_id"):
+        return _NO_AGENT if error.code == HerdrErrorCode.AGENT_NOT_FOUND else None
+    if agent.terminal_id != pane.terminal_id:
         return None
-    if not agent.get("agent"):
+    if not agent.agent:
         return _NO_AGENT
-    return agent.get("agent_status", "unknown")
+    return agent.agent_status
 
 
-async def _still_there(herdr: Herdr, pane: dict) -> bool:
+async def _still_there(herdr: Herdr, pane: HerdrPane) -> bool:
     """Whether `pane`'s terminal is still open, after a close that failed: it may have timed
     out after going through, or what ran in it exited. True when herdr can't say."""
     try:
         panes = await herdr.list_panes()
     except HerdrError:
         return True
-    return any(other.get("terminal_id") == pane.get("terminal_id") for other in panes)
+    return any(other.terminal_id == pane.terminal_id for other in panes)
 
 
-def _unread(info: dict) -> bool:
+def _unread(info: ProcessInfo) -> bool:
     """Whether a pane's process-info tells nothing of what runs in it: herdr couldn't be
-    asked ({}), or listed no foreground processes."""
-    return not info or not info.get("foreground_processes")
+    asked (none), or listed no foreground processes."""
+    return not info.foreground_processes
 
 
-def _hook_session(pane: dict) -> str | None:
+def _hook_session(pane: HerdrPane) -> str | None:
     """The conversation herdr's hook gives for the pane, if any."""
-    session = pane.get("agent_session")
-    return session.get("value") if isinstance(session, dict) else None
+    return pane.session_id(kind_checked=False)
 
 
 def _has_conversation_on_disk(config_dir: Path | None, session_id: str) -> bool:
