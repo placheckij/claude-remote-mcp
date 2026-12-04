@@ -11,11 +11,11 @@ from pathlib import Path, PurePath
 
 from agent_bridge.agents.ledger import StopLedger
 from agent_bridge.agents.policy.accounts import Accounts, claude_env
-from agent_bridge.agents.policy.claude_args import has_remote_control, picks_session
 from agent_bridge.agents.policy.limit import check_agent_limit
 from agent_bridge.agents.policy.projects import Projects
 from agent_bridge.agents.policy.trust import Trust
 from agent_bridge.agents.roster import Roster
+from agent_bridge.claude_args import has_remote_control, picks_session
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import (
     REMOTE_CONTROL_BLOCKED_TEXT,
