@@ -10,6 +10,7 @@ from agent_bridge.claude_args import session_id_in
 from agent_bridge.claude_process import claude_process
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrErrorCode, HerdrPane, ProcessInfo
+from agent_bridge.restore.plan import _NO_AGENT
 from agent_bridge.saved.models import SavedAgent
 
 
@@ -104,10 +105,6 @@ def _names_conversation(info: ProcessInfo, entry: SavedAgent) -> bool:
     return argv is not None and session_id_in(argv) == entry.session_id
 
 
-# What `_status_now` gives for a pane herdr shows no agent in now: Claude Code has exited.
-_NO_AGENT = "no agent"
-
-
 async def _status_now(herdr: Herdr, pane: HerdrPane) -> str | None:
     """The status herdr gives `pane`'s agent now, or _NO_AGENT; None when herdr can't say, or
     the pane id is another terminal's."""
@@ -136,11 +133,6 @@ def _unread(info: ProcessInfo) -> bool:
     """Whether a pane's process-info tells nothing of what runs in it: herdr couldn't be
     asked (none), or listed no foreground processes."""
     return not info.foreground_processes
-
-
-def _hook_session(pane: HerdrPane) -> str | None:
-    """The conversation herdr's hook gives for the pane, if any."""
-    return pane.session_id(kind_checked=False)
 
 
 def _has_conversation_on_disk(config_dir: Path | None, session_id: str) -> bool:
