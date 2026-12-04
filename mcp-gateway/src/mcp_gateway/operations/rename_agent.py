@@ -4,19 +4,13 @@ from typing import Annotated
 
 from pydantic import Field
 
-from mcp_gateway.fleet import Fleet
-from mcp_gateway.operations.operation import Effect, Reply
+from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import AgentId, AnySender
-from mcp_gateway.operations.shared import helpers
 
 
-class RenameAgent:
+class RenameAgent(Operation):
     name = "rename_agent"
     effect = Effect.RENAME
-
-    def __init__(self, fleet: Fleet):
-        self.fleet = fleet
-        self._call, _, _ = helpers(fleet)
 
     async def run(
         self,

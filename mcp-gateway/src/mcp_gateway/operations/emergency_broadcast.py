@@ -8,8 +8,8 @@ from typing import Annotated
 from pydantic import Field
 
 from mcp_gateway.bridge import WAIT_MARGIN_S, BridgeError, BridgeTimeout, Info
-from mcp_gateway.fleet import Answered, Fleet, Host, NoHosts
-from mcp_gateway.operations.operation import Effect, Reply
+from mcp_gateway.fleet import Answered, Host, NoHosts
+from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import MAX_WAIT_SECONDS, OWNER, PromptText, Sender
 from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
 from mcp_gateway.operations.speech import broadcast_reply
@@ -22,12 +22,9 @@ log = logging.getLogger(__name__)
 EMERGENCY_BROADCAST = "emergency_broadcast"
 
 
-class EmergencyBroadcast:
+class EmergencyBroadcast(Operation):
     name = "emergency_broadcast"
     effect = Effect.ACTION
-
-    def __init__(self, fleet: Fleet):
-        self.fleet = fleet
 
     async def run(
         self,

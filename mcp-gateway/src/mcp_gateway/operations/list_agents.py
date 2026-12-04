@@ -8,27 +8,22 @@ from mcp_gateway.bridge import Info
 from mcp_gateway.fleet import (
     Answered,
     Failed,
-    Fleet,
     Host,
     HostOutdated,
     NoHosts,
     Outdated,
     Refusal,
 )
-from mcp_gateway.operations.operation import Effect, Reply
+from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import AnySender
-from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted, helpers
+from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
 from mcp_gateway.operations.speech import Listed, by_host, count, notes
 from mcp_gateway.state.registry import NAME_PATTERN
 
 
-class ListAgents:
+class ListAgents(Operation):
     name = "list_agents"
     effect = Effect.READ_ONLY
-
-    def __init__(self, fleet: Fleet):
-        self.fleet = fleet
-        _, self._shown, _ = helpers(fleet)
 
     def _agents_on(self, wanted: _Wanted):
         async def agents_on(host: Host, info: Info) -> Listed:

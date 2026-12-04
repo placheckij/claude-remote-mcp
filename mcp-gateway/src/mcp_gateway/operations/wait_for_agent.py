@@ -1,7 +1,6 @@
 """wait_for_agent: wait until an agent finishes or needs an approval."""
 
-from mcp_gateway.fleet import Fleet
-from mcp_gateway.operations.operation import Effect, Reply
+from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import (
     MAX_WAIT_SECONDS,
     AgentId,
@@ -9,16 +8,11 @@ from mcp_gateway.operations.params import (
     Lines,
     WaitSeconds,
 )
-from mcp_gateway.operations.shared import helpers
 
 
-class WaitForAgent:
+class WaitForAgent(Operation):
     name = "wait_for_agent"
     effect = Effect.READ_ONLY
-
-    def __init__(self, fleet: Fleet):
-        self.fleet = fleet
-        self._call, _, self._reported = helpers(fleet)
 
     async def run(
         self,

@@ -1,17 +1,20 @@
 """stop_agent: an agent's end, with its terminal pane."""
 
 from mcp_gateway.bridge import BridgeError, BridgeTimeout
-from mcp_gateway.fleet import Fleet, Refusal
-from mcp_gateway.operations.operation import Effect, Outcome, Reply, Unconfirmed
+from mcp_gateway.fleet import Refusal
+from mcp_gateway.operations.operation import (
+    Effect,
+    Operation,
+    Outcome,
+    Reply,
+    Unconfirmed,
+)
 from mcp_gateway.operations.params import AgentId, AnySender
 
 
-class StopAgent:
+class StopAgent(Operation):
     name = "stop_agent"
     effect = Effect.STOP
-
-    def __init__(self, fleet: Fleet):
-        self.fleet = fleet
 
     async def run(self, agent_id: AgentId, sender: AnySender = None) -> Outcome:
         """Stop an agent and close its terminal pane. Ask the user to confirm first."""
