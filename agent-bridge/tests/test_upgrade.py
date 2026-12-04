@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_bridge.context import encode
+from agent_bridge.context.relay import encode
 from agent_bridge.install import upgrade
 from agent_bridge.install.common import Refused
 from agent_bridge.install.upgrade import PACKAGE

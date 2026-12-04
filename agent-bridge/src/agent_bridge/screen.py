@@ -6,8 +6,7 @@ last N raw lines would return mostly padding and chrome, so drop those first.
 """
 
 import re
-
-from agent_bridge.schemas import Approval, ApprovalOption
+from dataclasses import dataclass
 
 # The most read at once: a full screen plus some scrollback; trimmed down afterwards.
 SNAPSHOT_LINES = 500
@@ -96,14 +95,29 @@ APPROVAL_CONTEXT_LINES = 6
 APPROVAL_FALLBACK_LINES = 15
 
 
-def read_approval(snapshot: str) -> Approval:
+@dataclass(frozen=True)
+class Option:
+    # The digit that picks it, as answer_agent sends it.
+    key: str
+    label: str
+
+
+@dataclass(frozen=True)
+class ApprovalPrompt:
+    """What a blocked agent shows. No options: `question` is the screen's last lines."""
+
+    question: str
+    options: list[Option]
+
+
+def read_approval(snapshot: str) -> ApprovalPrompt:
     """What a blocked agent asks: a permission prompt or a question picker, read from its
     screen. The options are the last numbered block (1, 2, …); the lines above it, up to
     the prompt's rule, are its question. Without such a block, the screen's last lines."""
     rules = [len(line.strip()) for line in snapshot.splitlines() if _RULE.match(line)]
     width = max(rules, default=None)
     lines = [line.rstrip() for line in snapshot.splitlines() if line.strip()]
-    fallback = Approval(
+    fallback = ApprovalPrompt(
         question="\n".join(line.strip() for line in lines[-APPROVAL_FALLBACK_LINES:]),
         options=[],
     )
@@ -124,9 +138,9 @@ def read_approval(snapshot: str) -> Approval:
         if len(question) == APPROVAL_CONTEXT_LINES:
             break
     text = "\n".join(question)[-MAX_QUESTION_CHARS * 2 :]
-    return Approval(
+    return ApprovalPrompt(
         question=text,
-        options=[ApprovalOption(key=key, label=label) for key, label in options],
+        options=[Option(key=key, label=label) for key, label in options],
     )
 
 

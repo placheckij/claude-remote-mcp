@@ -322,6 +322,29 @@ def test_relay_imports_only_the_standard_library() -> None:
     subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
 
 
+def test_screen_imports_no_api_schema() -> None:
+    code = (
+        "import sys\n"
+        "import agent_bridge.screen\n"
+        "assert 'agent_bridge.schemas' not in sys.modules\n"
+    )
+
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
+
+
+def test_relay_entry_point_is_unchanged() -> None:
+    import tomllib
+
+    pyproject = Path(__file__).parents[1] / "pyproject.toml"
+    scripts = tomllib.loads(pyproject.read_text())["project"]["scripts"]
+
+    assert scripts["agent-bridge-statusline"] == "agent_bridge.context:main"
+
+    from agent_bridge.context import main, relay
+
+    assert main is relay.main
+
+
 def test_paths_defaults_ignore_the_overrides_and_from_environment_applies_them(
     tmp_path: Path,
 ) -> None:

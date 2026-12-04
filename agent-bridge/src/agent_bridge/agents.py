@@ -13,7 +13,7 @@ from pathlib import Path, PurePath
 from agent_bridge.claude_args import has_remote_control, picks_session
 from agent_bridge.claude_process import claude_environ, claude_process  # noqa: F401 - still importable from here
 from agent_bridge.config import Settings, claude_env
-from agent_bridge.context import read_context
+from agent_bridge.context.reader import read_context
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import (
     REMOTE_CONTROL_BLOCKED_TEXT,
@@ -34,6 +34,7 @@ from agent_bridge.saved.models import SavedAgent
 from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.schemas import (
     AgentSummary,
+    Approval,
     ContextUse,
     HostInfo,
     MessageType,
@@ -332,8 +333,10 @@ class AgentService:
         """The refusal for a blocked agent, with what it asks when its screen can be read."""
         try:
             # Only the visible screen can be read while blocked; it holds the prompt.
-            approval = read_approval(
-                await self.herdr.read(agent_id, QUESTION_LINES, "visible")
+            approval = Approval.from_prompt(
+                read_approval(
+                    await self.herdr.read(agent_id, QUESTION_LINES, "visible")
+                )
             )
         except HerdrError:
             log.warning(

@@ -8,8 +8,9 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from agent_bridge import context
-from agent_bridge.context import context_use, encode, read_context, save
+from agent_bridge.context import relay as context
+from agent_bridge.context.reader import context_use, read_context
+from agent_bridge.context.relay import encode, save
 from agent_bridge.install import statusline
 
 SESSION = "145550d5-22e8-42fc-8263-0bd7b29cddb9"

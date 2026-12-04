@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, Field
 
 from agent_bridge.herdr.models import HerdrAgent
+from agent_bridge.screen import ApprovalPrompt
 
 # Prompts go to herdr as one command-line argument; Linux caps a single argument at
 # 128 KiB, and 20 000 characters stay below it even at 4 bytes each.
@@ -49,7 +50,7 @@ class AgentSummary(BaseModel):
     # an unnamed config, or one that can't be read.
     account: str | None = None
     # How full its context window is, as its Claude Code last told its status line
-    # (context.py); only on GET /agents/{id}, and None when that isn't known.
+    # (context/reader.py); only on GET /agents/{id}, and None when that isn't known.
     context: ContextUse | None = None
 
 
@@ -107,6 +108,16 @@ class Approval(BaseModel):
 
     question: str
     options: list[ApprovalOption]
+
+    @classmethod
+    def from_prompt(cls, prompt: ApprovalPrompt) -> "Approval":
+        return cls(
+            question=prompt.question,
+            options=[
+                ApprovalOption(key=option.key, label=option.label)
+                for option in prompt.options
+            ],
+        )
 
 
 class PromptResult(BaseModel):

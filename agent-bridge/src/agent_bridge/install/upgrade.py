@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from agent_bridge.context import RELAY
+from agent_bridge.context.relay import RELAY
 from agent_bridge.host import BRIDGE_VERSION
 from agent_bridge.infra.process import bridge_env
 from agent_bridge.install import statusline
