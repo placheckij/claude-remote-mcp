@@ -133,7 +133,8 @@ class SavedAgentsStore:
         not a restore-failed one whose conversation was stopped through the bridge."""
         with self.locked():
             if restarted.restore_failed and restarted.session_id in stopped_sessions:
-                # Checked under the lock, which stop_agent's forget takes too.
+                # Checked under the lock, which stop_agent's forget takes too (see StopLedger
+                # for the lock ordering).
                 saved = self.load_for_writing()
                 self.save(
                     saved.model_copy(

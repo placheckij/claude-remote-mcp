@@ -5,7 +5,7 @@ import asyncio
 import logging
 from pathlib import Path
 
-from agent_bridge.agents.service import AgentService
+from agent_bridge.agents.lifecycle import Lifecycle
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import FINISHED, HerdrPane
@@ -33,7 +33,7 @@ from agent_bridge.state import StateError
 log = logging.getLogger(__name__)
 
 
-async def restore(service: AgentService, herdr: Herdr, path: Path) -> list[str]:
+async def restore(lifecycle: Lifecycle, herdr: Herdr, path: Path) -> list[str]:
     """Start each saved agent that isn't running, one after another in the file's order.
     Each outcome is logged; the lines are returned too. A HerdrError from listing herdr's
     panes or agents propagates: herdr isn't up."""
@@ -49,15 +49,15 @@ async def restore(service: AgentService, herdr: Herdr, path: Path) -> list[str]:
             for entry in entries
             if entry.session_id and entry.terminal_id in terminals
         },
-        stopped_sessions=service.stopped_sessions,
-        stopped_before=frozenset(service.stopped_sessions),
-        unforgotten=service.unforgotten_sessions,
+        stopped_sessions=lifecycle.ledger.stopped_sessions,
+        stopped_before=frozenset(lifecycle.ledger.stopped_sessions),
+        unforgotten=lifecycle.ledger.unforgotten_sessions,
     )
     lines = []
     for entry in entries:
         try:
             line, failed = await _restore_one(
-                service, herdr, path, entry, entries, found
+                lifecycle, herdr, path, entry, entries, found
             )
         except (OSError, StateError) as error:
             # agents.json couldn't be read or written (a full disk, a held lock). The run
@@ -72,7 +72,7 @@ async def restore(service: AgentService, herdr: Herdr, path: Path) -> list[str]:
 
 
 async def _restore_one(
-    service: AgentService,
+    lifecycle: Lifecycle,
     herdr: Herdr,
     path: Path,
     entry: SavedAgent,
@@ -81,10 +81,12 @@ async def _restore_one(
 ) -> tuple[str, bool]:
     """The log line for `entry`, and whether it says something failed."""
     label = entry.name or entry.cwd
-    if entry.terminal_id in service.stopped or _conversation_stopped(entry, found):
+    if entry.terminal_id in lifecycle.ledger.stopped or _conversation_stopped(
+        entry, found
+    ):
         # Stopped through the bridge, whose forget couldn't take it out of agents.json; or its
         # conversation was, in another pane (herdr's resume).
-        await _forget(path, entry, service.stopped)
+        await _forget(path, entry, lifecycle.ledger)
         return (
             f"{label}: not restored, and forgotten: it was stopped through the bridge",
             False,
@@ -126,7 +128,7 @@ async def _restore_one(
     if entry.session_id in found.sessions:
         # Two panes ran one conversation; a second copy of it would answer as the first.
         _, note = await _close(herdr, shell, found)
-        await _forget(path, entry, service.stopped)
+        await _forget(path, entry, lifecycle.ledger)
         return (
             f"{label}: not restored, and forgotten: its conversation {entry.session_id} already runs{note}",
             False,
@@ -135,7 +137,7 @@ async def _restore_one(
         # It had already disappeared while this herdr server ran, and herdr didn't bring its
         # pane back: stopped or closed, not lost. Forgotten now rather than left to age out,
         # so its stale pane id can't match a pane a later server hands out.
-        await _forget(path, entry, service.stopped)
+        await _forget(path, entry, lifecycle.ledger)
         return (
             f"{label}: not restored, and forgotten: it had already gone before the restart",
             False,
@@ -166,7 +168,9 @@ async def _restore_one(
                 f"in its folder whose process couldn't be read, may run its conversation{note}"
             ), True
     if resumed is not None:
-        taken = await _take_resumed(service, herdr, path, entry, resumed, shell, found)
+        taken = await _take_resumed(
+            lifecycle, herdr, path, entry, resumed, shell, found
+        )
         if isinstance(taken, tuple):
             return taken
         note = taken
@@ -181,7 +185,9 @@ async def _restore_one(
         _, note = await _close(herdr, shell, found)
 
     if entry.session_id and not await asyncio.to_thread(
-        probe._has_conversation, service.config_dir_of(entry), entry.session_id
+        probe._has_conversation,
+        lifecycle.accounts.config_dir_of(entry),
+        entry.session_id,
     ):
         # Never prompted: Claude Code writes no conversation until the first prompt, and
         # refuses to --resume one it doesn't have. The same id keeps the entry's identity.
@@ -193,7 +199,8 @@ async def _restore_one(
         # By the config each starts on, which for an unknown one is its folder's account.
         other is not entry
         and Path(other.cwd) == Path(entry.cwd)
-        and service.config_dir_of(other) == service.config_dir_of(entry)
+        and lifecycle.accounts.config_dir_of(other)
+        == lifecycle.accounts.config_dir_of(entry)
         for other in entries
     ):
         resume, how = ["--continue"], "continuing its folder's last conversation"
@@ -218,7 +225,9 @@ async def _restore_one(
     if late is not None:
         # Resumed in a pane that appeared after the panes were listed, by hand or by herdr,
         # while earlier agents started: taken as herdr's own resume is.
-        late_note = await _take_resumed(service, herdr, path, entry, late, None, found)
+        late_note = await _take_resumed(
+            lifecycle, herdr, path, entry, late, None, found
+        )
         if isinstance(late_note, tuple):
             line, failed = late_note
             return line + note, failed
@@ -226,16 +235,16 @@ async def _restore_one(
 
     if _conversation_stopped(entry, found):
         # Its conversation was stopped through the bridge while this restore ran.
-        await _forget(path, entry, service.stopped)
+        await _forget(path, entry, lifecycle.ledger)
         return (
             f"{label}: not restored, and forgotten: its conversation was stopped through the bridge{note}",
             False,
         )
     try:
-        agent = await service.restart_agent(entry, resume)
+        agent = await lifecycle.restart_agent(entry, resume)
     except BridgeError as error:
         if error.code == "folder_not_trusted":
-            await _forget(path, entry, service.stopped)
+            await _forget(path, entry, lifecycle.ledger)
             return f"{label}: not restored, and forgotten: {error.message}{note}", True
         await _keep_failed(path, entry, found)
         return (
@@ -267,7 +276,7 @@ async def _restore_one(
         # The old terminal is gone for good, as a stopped agent's is: the watcher's next write
         # drops the stale entry, whose old pane id could otherwise make later rounds look like
         # a herdr restart, and saves the new agent from its snapshot.
-        service.stopped.add(entry.terminal_id)
+        lifecycle.ledger.mark_stopped(entry.terminal_id)
         return (
             f"{label}: restored in {agent.pane_id}, {how}{note}, but agents.json not updated: {error}",
             True,
@@ -276,7 +285,7 @@ async def _restore_one(
 
 
 async def _take_resumed(
-    service: AgentService,
+    lifecycle: Lifecycle,
     herdr: Herdr,
     path: Path,
     entry: SavedAgent,
@@ -289,9 +298,9 @@ async def _take_resumed(
     settled, else a note for the start's line. `shell` is what herdr left where the
     agent was, closed when the start is held off."""
     label = entry.name or entry.cwd
-    if resumed.terminal_id in service.stopped:
+    if resumed.terminal_id in lifecycle.ledger.stopped:
         # Stopped through the bridge since the panes were listed.
-        await _forget(path, entry, service.stopped)
+        await _forget(path, entry, lifecycle.ledger)
         return (
             f"{label}: not restored, and forgotten: {resumed.pane_id}, which ran its conversation, "
             "was stopped through the bridge"
@@ -305,7 +314,10 @@ async def _take_resumed(
         and not reread_failed
         and not running.config_dir_unknown
         and running.args == entry.args
-        and (service.config_dir_of(running) == service.config_dir_of(entry))
+        and (
+            lifecycle.accounts.config_dir_of(running)
+            == lifecycle.accounts.config_dir_of(entry)
+        )
     )
     # Busy: someone resumed it and is in the middle of a turn (working, or blocked on an
     # approval), likely by hand, since setup turns herdr's own resume off. Closing it
@@ -342,7 +354,7 @@ async def _take_resumed(
             f"conversation but its process couldn't be read, left as it is{note}"
         ), True
     if not exited and (as_it_was or busy or unreadable):
-        await _adopt(path, entry, resumed, found, service.stopped)
+        await _adopt(path, entry, resumed, found, lifecycle.ledger)
         if as_it_was:
             return (
                 f"{label}: herdr resumed it in {resumed.pane_id} as it was, left as it is",
@@ -413,7 +425,7 @@ async def _take_resumed(
             closed, note = False, ""
     else:
         if status is not None and status not in FINISHED:
-            await _adopt(path, entry, resumed, found, service.stopped)
+            await _adopt(path, entry, resumed, found, lifecycle.ledger)
             return (
                 f"{label}: busy in {resumed.pane_id}, which runs its conversation, left as it is",
                 False,
@@ -430,16 +442,16 @@ async def _take_resumed(
                 found.replaced.add(entry.terminal_id)
         if not closed and await _still_there(herdr, resumed):
             # Still running its conversation: a second copy would answer as the first.
-            await _adopt(path, entry, resumed, found, service.stopped)
+            await _adopt(path, entry, resumed, found, lifecycle.ledger)
             what = "couldn't be closed" if status is not None else "wasn't closed"
             return (
                 f"{label}: {resumed.pane_id} runs its conversation but {what}{note}, left as it is",
                 True,
             )
-    if not closed and resumed.terminal_id in service.stopped:
+    if not closed and resumed.terminal_id in lifecycle.ledger.stopped:
         # Gone because it was stopped through the bridge meanwhile, which made the read
         # or the close fail.
-        await _forget(path, entry, service.stopped)
+        await _forget(path, entry, lifecycle.ledger)
         return (
             f"{label}: not restored, and forgotten: {resumed.pane_id}, which ran its conversation, "
             "was stopped through the bridge"

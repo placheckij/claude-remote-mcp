@@ -1,7 +1,8 @@
 """Private HTTP API that mcp-gateway calls; every route maps onto herdr CLI calls.
 
 Layout: routes.py (HTTP surface) → agents/roster.py (listing, output), agents/prompter.py
-(prompts, waits, keys) and agents/service.py (what each call does) → herdr/ (the CLI).
+(prompts, waits, keys), agents/lifecycle.py (starts, renames, stops, with the StopLedger in
+agents/ledger.py) and agents/policy/ (the rules they apply) → herdr/ (the CLI).
 schemas.py, errors.py and auth.py hold the API's bodies, error envelope and token check.
 cli/ runs it as `agent-bridge serve` and enrolls it with a gateway (gateway.py), keeping
 what enrolling gives in the state file (state.py).
@@ -16,9 +17,13 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI
 
+from agent_bridge.agents.lifecycle import Lifecycle
+from agent_bridge.agents.policy.access import Access
+from agent_bridge.agents.policy.accounts import Accounts
+from agent_bridge.agents.policy.projects import Projects
+from agent_bridge.agents.policy.trust import Trust
 from agent_bridge.agents.prompter import Prompter
 from agent_bridge.agents.roster import Roster
-from agent_bridge.agents.service import AgentService
 from agent_bridge.auth import require_token
 from agent_bridge.errors import install_error_handlers
 from agent_bridge.gateway import keep_address
@@ -34,9 +39,13 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Services:
-    agents: AgentService
+    access: Access
+    projects: Projects
+    accounts: Accounts
+    trust: Trust
     roster: Roster
     prompter: Prompter
+    lifecycle: Lifecycle
 
 
 def build_services(
@@ -46,8 +55,28 @@ def build_services(
     saved_path: Path | None = None,
 ) -> Services:
     """The one place that wires the services."""
-    agents = AgentService(settings, herdr, bridge_id, saved_path=saved_path)
-    return Services(agents=agents, roster=agents.roster, prompter=agents.prompter)
+    access = Access(settings.allowed_roots)
+    projects = Projects(access)
+    accounts = Accounts.from_settings(settings)
+    trust = Trust(settings.trust_root)
+    roster = Roster(settings, herdr, access, accounts, bridge_id)
+    return Services(
+        access=access,
+        projects=projects,
+        accounts=accounts,
+        trust=trust,
+        roster=roster,
+        prompter=Prompter(settings, herdr, roster),
+        lifecycle=Lifecycle(
+            settings,
+            herdr,
+            roster,
+            projects,
+            accounts,
+            trust,
+            saved=SavedAgentsStore(saved_path) if saved_path else None,
+        ),
+    )
 
 
 def create_app(
@@ -67,7 +96,7 @@ def create_app(
         keep_saved = None
         if settings.restore_agents:
             keep_saved = asyncio.create_task(
-                watch(app.state.services.agents, cli, agents_file())
+                watch(app.state.services.lifecycle, cli, agents_file())
             )
         else:
             # Also when restore was turned off in the env file rather than by setup.

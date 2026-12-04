@@ -1,5 +1,5 @@
-"""What the API does with agents on top of herdr: path and count limits, folder trust,
-starting, renaming and stopping them.
+"""Starting, restarting, renaming and stopping agents: the agent limit, folder trust and
+free names under one start lock, and each stop marked in the StopLedger.
 
 Agents are addressed by their herdr pane id (e.g. `w1:p1`).
 """
@@ -9,13 +9,12 @@ import logging
 import uuid
 from pathlib import Path, PurePath
 
-from agent_bridge.agents.policy.access import Access
+from agent_bridge.agents.ledger import StopLedger
 from agent_bridge.agents.policy.accounts import Accounts, claude_env
 from agent_bridge.agents.policy.claude_args import has_remote_control, picks_session
 from agent_bridge.agents.policy.limit import check_agent_limit
 from agent_bridge.agents.policy.projects import Projects
 from agent_bridge.agents.policy.trust import Trust
-from agent_bridge.agents.prompter import Prompter
 from agent_bridge.agents.roster import Roster
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import (
@@ -42,38 +41,30 @@ from agent_bridge.state import StateError
 log = logging.getLogger(__name__)
 
 
-class AgentService:
+class Lifecycle:
     def __init__(
         self,
         settings: Settings,
         herdr: Herdr,
-        bridge_id: str | None = None,
-        saved_path: Path | None = None,
+        roster: Roster,
+        projects: Projects,
+        accounts: Accounts,
+        trust: Trust,
+        saved: SavedAgentsStore | None = None,
     ):
         self.settings = settings
-        self.access = Access(settings.allowed_roots)
-        self.projects = Projects(self.access)
-        self.accounts = Accounts.from_settings(settings)
-        self.trust = Trust(settings.trust_root)
         self.herdr = herdr
-        self.roster = Roster(settings, herdr, self.access, self.accounts, bridge_id)
-        self.prompter = Prompter(settings, herdr, self.roster)
+        self.roster = roster
+        self.projects = projects
+        self.accounts = accounts
+        self.trust = trust
         # agents.json, which a stopped agent is taken out of so a restore doesn't bring it back.
-        self.saved = SavedAgentsStore(saved_path) if saved_path else None
-        # Terminal ids of agents stopped here, which the saving of running agents leaves out.
-        self.stopped: set[str] = set()
-        # Conversations those agents ran: an entry a restore kept for one under an old
-        # terminal would bring it back, so it goes too.
-        self.stopped_sessions: set[str] = set()
-        # Those of them whose stop couldn't take their entries out of agents.json: any entry
-        # for one is stale. Otherwise one written since (save-agents) was written on purpose.
-        self.unforgotten_sessions: set[str] = set()
+        self.saved = saved
+        # What stops leave for the restore and the watcher's writes.
+        self.ledger = StopLedger()
         # Serializes count-then-start and picking a free name, so concurrent requests can
         # neither exceed the limit nor give two agents the same name.
         self._start_lock = asyncio.Lock()
-
-    def find_project(self, name: str) -> Path | None:
-        return self.projects.find(name)
 
     async def start_agent(
         self,
@@ -125,12 +116,13 @@ class AgentService:
                 saved.name or folder.name, {agent.name for agent in running}
             )
             agent, _ = await self._start_with_one_retry(
-                name, folder, self.config_dir_of(saved), resume + saved.args, notice
+                name,
+                folder,
+                self.accounts.config_dir_of(saved),
+                resume + saved.args,
+                notice,
             )
         return agent
-
-    def config_dir_of(self, saved: SavedAgent) -> Path | None:
-        return self.accounts.config_dir_of(saved)
 
     async def _start_with_one_retry(
         self,
@@ -191,27 +183,17 @@ class AgentService:
             self.roster.check_controllable(agent_id, found)
             terminal_id = found.terminal_id
             session_id = found.session_id(kind_checked=False)
-            # The session this stop adds to stopped_sessions, if any.
-            stopping_session = (
-                session_id
-                if session_id and session_id not in self.stopped_sessions
-                else None
-            )
-            if terminal_id:
-                # Before the pane closes and before forget: the watcher may be midway through a
-                # snapshot that still lists this agent, and it checks this set under the file's
-                # lock, which forget takes too, so the agent can't be written back.
-                self.stopped.add(terminal_id)
-            if stopping_session:
-                # As early: a restore may be deciding to keep an entry for it right now.
-                self.stopped_sessions.add(stopping_session)
+            # Before the pane closes and before forget: the watcher may be midway through a
+            # snapshot that still lists this agent, and it checks the ledger under the file's
+            # lock, which forget takes too, so the agent can't be written back; and a restore
+            # may be deciding to keep an entry for its conversation right now. The lock
+            # ordering is StopLedger's.
+            mark = self.ledger.begin_stop(terminal_id, session_id)
             try:
                 await self.herdr.close_pane(agent_id)
             except BaseException:
                 # Still running, so it must stay saved.
-                self.stopped.discard(terminal_id)
-                if stopping_session:
-                    self.stopped_sessions.discard(stopping_session)
+                self.ledger.undo_stop(mark)
                 raise
         if self.saved is None or not terminal_id:
             return
@@ -223,8 +205,7 @@ class AgentService:
         except (OSError, StateError) as error:
             # The agent is stopped all the same; the restore and the watcher's writes drop its
             # entries instead.
-            if session_id:
-                self.unforgotten_sessions.add(session_id)
+            self.ledger.forget_failed(session_id)
             log.warning(
                 "Stopped %s but couldn't take it out of %s: %s",
                 agent_id,

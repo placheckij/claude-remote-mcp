@@ -4,9 +4,10 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 
+from agent_bridge.agents.lifecycle import Lifecycle
+from agent_bridge.agents.policy.projects import Projects
 from agent_bridge.agents.prompter import Prompter
 from agent_bridge.agents.roster import Roster
-from agent_bridge.agents.service import AgentService
 from agent_bridge.errors import BridgeError
 from agent_bridge.schemas import (
     AgentSummary,
@@ -25,8 +26,8 @@ from agent_bridge.schemas import (
 router = APIRouter()
 
 
-def get_agents(request: Request) -> AgentService:
-    return request.app.state.services.agents
+def get_projects(request: Request) -> Projects:
+    return request.app.state.services.projects
 
 
 def get_roster(request: Request) -> Roster:
@@ -37,9 +38,14 @@ def get_prompter(request: Request) -> Prompter:
     return request.app.state.services.prompter
 
 
-Agents = Annotated[AgentService, Depends(get_agents)]
+def get_lifecycle(request: Request) -> Lifecycle:
+    return request.app.state.services.lifecycle
+
+
+ProjectsDep = Annotated[Projects, Depends(get_projects)]
 RosterDep = Annotated[Roster, Depends(get_roster)]
 PrompterDep = Annotated[Prompter, Depends(get_prompter)]
+LifecycleDep = Annotated[Lifecycle, Depends(get_lifecycle)]
 # herdr pane ids, e.g. "w1:p1" or "w1F:p1". Anything else, notably a leading "-" that herdr
 # would read as an option, is refused before it reaches the CLI.
 AgentId = Annotated[str, Path(pattern=r"^w[0-9A-Za-z]+:p[0-9A-Za-z]+$")]
@@ -52,8 +58,8 @@ async def info(roster: RosterDep) -> HostInfo:
 
 # A path, so a name with "/" in it reaches the lookup and is refused like any other.
 @router.get("/projects/{name:path}")
-async def find_project(name: str, agents: Agents) -> ProjectFolder:
-    folder = agents.find_project(name)
+async def find_project(name: str, projects: ProjectsDep) -> ProjectFolder:
+    folder = projects.find(name)
     if folder is None:
         raise BridgeError(
             404, "project_not_found", f"There is no project named {name!r}."
@@ -110,8 +116,8 @@ async def send_keys(
 
 
 @router.post("/agents", status_code=201)
-async def start_agent(body: StartRequest, agents: Agents) -> StartedAgent:
-    return await agents.start_agent(
+async def start_agent(body: StartRequest, lifecycle: LifecycleDep) -> StartedAgent:
+    return await lifecycle.start_agent(
         body.name,
         body.account,
         project=body.project,
@@ -121,11 +127,11 @@ async def start_agent(body: StartRequest, agents: Agents) -> StartedAgent:
 
 @router.patch("/agents/{agent_id}")
 async def rename_agent(
-    agent_id: AgentId, body: RenameRequest, agents: Agents
+    agent_id: AgentId, body: RenameRequest, lifecycle: LifecycleDep
 ) -> AgentSummary:
-    return await agents.rename_agent(agent_id, body.name)
+    return await lifecycle.rename_agent(agent_id, body.name)
 
 
 @router.delete("/agents/{agent_id}", status_code=204)
-async def stop_agent(agent_id: AgentId, agents: Agents) -> None:
-    await agents.stop_agent(agent_id)
+async def stop_agent(agent_id: AgentId, lifecycle: LifecycleDep) -> None:
+    await lifecycle.stop_agent(agent_id)

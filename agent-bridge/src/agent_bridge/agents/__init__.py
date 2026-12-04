@@ -1,1 +1,3 @@
-"""Agent handling: the service the API calls, and the policy it applies."""
+"""Agent handling: the Roster lists agents and reads their output, the Prompter prompts them,
+the Lifecycle starts, restarts, renames and stops them and keeps its StopLedger, and the
+policy they apply."""
