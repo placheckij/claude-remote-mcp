@@ -17,9 +17,9 @@ from agent_bridge import state
 from agent_bridge.claude_args import clean_args, session_id_in
 from agent_bridge.claude_process import claude_environ, claude_process
 from agent_bridge.herdr import Herdr, HerdrError
+from agent_bridge.infra import paths
 from agent_bridge.infra.file_lock import FileLock
 from agent_bridge.infra.json_file import InvalidFile, JsonFile
-from agent_bridge.infra.paths import Paths
 from agent_bridge.state import StateError
 
 log = logging.getLogger(__name__)
@@ -53,7 +53,7 @@ class SavedAgents(BaseModel):
 
 
 def agents_file() -> Path:
-    return Paths.from_environment().agents_file
+    return paths.state_file().with_name("agents.json")
 
 
 def load(path: Path, for_writing: bool = False, must_read: bool = False) -> SavedAgents:

@@ -345,3 +345,28 @@ def test_paths_defaults_ignore_the_overrides_and_from_environment_applies_them(
     found = Paths.from_environment(environ)
     assert found.env_file == tmp_path / "my-env"
     assert found.agents_file == tmp_path / "sub" / "agents.json"
+
+
+def test_an_override_needs_no_home_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_bridge import state
+    from agent_bridge.install import herdr_config
+
+    def no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", staticmethod(no_home))
+    monkeypatch.setenv("AGENT_BRIDGE_ENV_FILE", "/o/env")
+    monkeypatch.setenv("AGENT_BRIDGE_STATE_FILE", "/o/state.json")
+    monkeypatch.setenv("HERDR_CONFIG_PATH", "/o/herdr.toml")
+
+    assert state.env_file() == Path("/o/env")
+    assert state.state_file() == Path("/o/state.json")
+    assert herdr_config.herdr_config_paths() == [Path("/o/herdr.toml")]
+
+    monkeypatch.delenv("HERDR_CONFIG_PATH")
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("APPDATA", "/o/roaming")
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    assert herdr_config.herdr_config_paths() == [Path("/o/roaming/herdr/config.toml")]
+    monkeypatch.delenv("AGENT_BRIDGE_ENV_FILE")
+    assert state.env_file() == Path("/o/roaming/agent-bridge/env")

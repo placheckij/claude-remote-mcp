@@ -9,8 +9,8 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from agent_bridge.infra import paths
 from agent_bridge.infra.json_file import InvalidFile, JsonFile
-from agent_bridge.infra.paths import Paths
 
 
 class StateError(Exception):
@@ -33,11 +33,11 @@ class State(BaseModel):
 
 
 def env_file() -> Path:
-    return Paths.from_environment().env_file
+    return paths.env_file()
 
 
 def state_file() -> Path:
-    return Paths.from_environment().state_file
+    return paths.state_file()
 
 
 def load(path: Path) -> State | None:

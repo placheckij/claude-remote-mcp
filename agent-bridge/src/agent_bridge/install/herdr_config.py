@@ -18,8 +18,8 @@ import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 
+from agent_bridge.infra import paths
 from agent_bridge.infra.atomic import HERDR_CONFIG, write_atomic
-from agent_bridge.infra.paths import Paths
 from agent_bridge.install.common import PREFIX
 from agent_bridge.trust import is_default_config
 
@@ -35,7 +35,7 @@ HOOK_SCRIPT = "herdr-agent-state"
 
 def herdr_config_paths() -> list[Path]:
     """The config files herdr may read, the first one first (see Paths)."""
-    return list(Paths.from_environment().herdr_configs)
+    return list(paths.herdr_configs())
 
 
 def default_claude_config() -> Path:
