@@ -1,4 +1,4 @@
-"""start_agent, rename_agent and stop_agent: an agent's start, name and end."""
+"""start_agent: a new agent in a project folder on an agent host."""
 
 import posixpath
 import re
@@ -6,8 +6,6 @@ from pathlib import PureWindowsPath
 from time import monotonic
 from typing import Annotated
 
-from mcp.server.mcpserver import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from mcp_gateway.bridge import (
@@ -23,20 +21,25 @@ from mcp_gateway.fleet import (
     Host,
     HostOutdated,
     NoHosts,
+    Refusal,
     version_problem,
 )
-from mcp_gateway.operations.params import AgentId, AnySender
+from mcp_gateway.operations.operation import Effect, Outcome, Reply, Unconfirmed
+from mcp_gateway.operations.params import AnySender
 from mcp_gateway.operations.shared import _and, helpers
 from mcp_gateway.state.registry import NAME_PATTERN
-from mcp_gateway.tools.adapter import ACTION, RENAME, STOP
 
 
-def register(mcp: MCPServer, fleet: Fleet) -> None:
-    """Add start_agent, rename_agent and stop_agent to `mcp`."""
-    call, shown, _ = helpers(fleet)
+class StartAgent:
+    name = "start_agent"
+    effect = Effect.ACTION
 
-    @mcp.tool(annotations=ACTION)
-    async def start_agent(
+    def __init__(self, fleet: Fleet):
+        self.fleet = fleet
+        self._call, self._shown, _ = helpers(fleet)
+
+    async def run(
+        self,
         project: Annotated[
             str,
             Field(
@@ -77,11 +80,12 @@ def register(mcp: MCPServer, fleet: Fleet) -> None:
             ),
         ] = True,
         sender: AnySender = None,
-    ) -> str:
+    ) -> Outcome:
         """Start a new Claude Code agent in a project folder on an agent host, with Remote
         Control on unless the user asks otherwise. Without host it starts on the one host that
         has the project, and asks which host when several do. Refused when too many agents are
         already running, the folder is not allowed or the account is unknown."""
+        fleet = self.fleet
         # The start's time also covers these questions (bridge.START_TIMEOUT_S).
         asked = monotonic()
         everywhere = fleet.all()
@@ -93,15 +97,15 @@ def register(mcp: MCPServer, fleet: Fleet) -> None:
         elif not everywhere:
             raise NoHosts()
         elif _is_absolute(project):
-            raise ToolError(
+            raise Refusal(
                 f"Say which host has {project}: hosts {_and(fleet.registry.names())}."
             )
         else:
-            found = await host_with(everywhere, project)
+            found = await self._host_with(everywhere, project)
             if isinstance(found, str):
-                return found
+                return Reply(found)
             target, unasked = found
-        api_version = (await call(fleet.info(target))).api_version
+        api_version = (await self._call(fleet.info(target))).api_version
         if problem := version_problem(target.name, api_version):
             raise HostOutdated(problem)
         # Names come from speech ("my agent"), so they go as a slug; agent-bridge names an
@@ -117,14 +121,14 @@ def register(mcp: MCPServer, fleet: Fleet) -> None:
                 timeout=timeout,
             )
         except BridgeTimeout as error:
-            # Not a tool error: the agent may still come up, and starting it again would
+            # Not a refusal: the agent may still come up, and starting it again would
             # make a second one.
-            return (
+            return Unconfirmed(
                 f"{str(error).rstrip('.')}; the agent may still be starting. Check with "
                 "list_agents before starting it again."
             )
         except BridgeError as error:
-            raise ToolError(str(error)) from error
+            raise Refusal(str(error)) from error
         started = (
             f"Started on the {agent.account} account:" if agent.account else "Started"
         )
@@ -137,10 +141,12 @@ def register(mcp: MCPServer, fleet: Fleet) -> None:
         remote = _remote_control_note(remote_control, agent.remote_control)
         # The account is said up front, not again in the agent's line.
         without_account = agent.model_copy(update={"account": None})
-        return f"{started} {shown(target, without_account)}{remote}{unchecked}"
+        return Reply(
+            f"{started} {self._shown(target, without_account)}{remote}{unchecked}"
+        )
 
-    async def host_with(
-        everywhere: list[Host], project: str
+    async def _host_with(
+        self, everywhere: list[Host], project: str
     ) -> tuple[Host, list[str]] | str:
         """The one host that has the project, and the hosts that couldn't be asked;
         otherwise what to tell the user."""
@@ -148,7 +154,7 @@ def register(mcp: MCPServer, fleet: Fleet) -> None:
         async def has(host: Host, info: Info) -> bool:
             return await host.bridge.find_project(project) is not None
 
-        answers = await fleet.ask_each(everywhere, has, INFO_TIMEOUT_S)
+        answers = await self.fleet.ask_each(everywhere, has, INFO_TIMEOUT_S)
         matches = [
             answer.host
             for answer in answers
@@ -167,44 +173,7 @@ def register(mcp: MCPServer, fleet: Fleet) -> None:
         missing = f"No host has a folder {project}."
         if unasked:
             missing += f" Couldn't ask {_and(unasked)}."
-        raise ToolError(missing)
-
-    @mcp.tool(annotations=RENAME)
-    async def rename_agent(
-        agent_id: AgentId,
-        name: Annotated[
-            str,
-            Field(
-                min_length=1,
-                max_length=200,
-                description="New name, any words, as the user said it.",
-            ),
-        ],
-        sender: AnySender = None,
-    ) -> str:
-        """Rename an agent and its workspace. The name is turned into a slug like
-        "my-agent" (with "-2" if another agent has it); the reply gives the name it got."""
-        # agent-bridge makes the slug: it knows the other agents' names.
-        host, bare = await fleet.route(agent_id)
-        agent = await call(host.bridge.rename_agent(bare, name))
-        return f"Renamed {agent_id} to {agent.name}."
-
-    @mcp.tool(annotations=STOP)
-    async def stop_agent(agent_id: AgentId, sender: AnySender = None) -> str:
-        """Stop an agent and close its terminal pane. Ask the user to confirm first."""
-        host, bare = await fleet.route(agent_id)
-        try:
-            await host.bridge.stop_agent(bare)
-        except BridgeTimeout as error:
-            # Not a tool error: agent-bridge stops only after a start under way, which can
-            # outlast the request, and the pane still closes then.
-            return (
-                f"{str(error).rstrip('.')}; {agent_id} may still stop. Check with list_agents "
-                "before stopping it again."
-            )
-        except BridgeError as error:
-            raise ToolError(str(error)) from error
-        return f"Stopped {agent_id}."
+        raise Refusal(missing)
 
 
 def _is_absolute(project: str) -> bool:
