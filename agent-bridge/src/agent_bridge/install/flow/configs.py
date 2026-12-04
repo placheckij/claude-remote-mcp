@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from agent_bridge.cli import FAILED, OK
-from agent_bridge.context import RELAY
+from agent_bridge.context.relay import RELAY
 from agent_bridge.infra.platform import Os, current
 from agent_bridge.install import statusline
 from agent_bridge.install.common import (

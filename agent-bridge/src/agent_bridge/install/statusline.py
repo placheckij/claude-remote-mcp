@@ -1,4 +1,4 @@
-"""The context relay in the agents' Claude configs' statusLine, as setup leaves it (context.py).
+"""The context relay in the agents' Claude configs' statusLine, as setup leaves it (context/relay.py).
 
 Setup puts `agent-bridge-statusline --then <the command that was there>` in each agents'
 config's settings.json, never in the default config, which is yours to change; uninstall puts
@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
-from agent_bridge.context import RELAY, THEN, decode, encode
+from agent_bridge.context.relay import RELAY, THEN, decode, encode
 from agent_bridge.infra import platform
 from agent_bridge.infra.atomic import CLAUDE_SETTINGS, write_atomic
 from agent_bridge.trust import is_default_config

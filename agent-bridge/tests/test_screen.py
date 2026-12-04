@@ -2,8 +2,14 @@ from pathlib import Path
 
 import pytest
 
-from agent_bridge.schemas import ApprovalOption
-from agent_bridge.screen import last_lines, last_question, read_approval
+from agent_bridge.schemas import Approval
+from agent_bridge.screen import (
+    ApprovalPrompt,
+    Option as ApprovalOption,
+    last_lines,
+    last_question,
+    read_approval,
+)
 
 RULE = "─" * 40
 SNAPSHOT = "\n".join(
@@ -378,3 +384,20 @@ def test_a_windows_cursor_and_message_mark_read_the_same() -> None:
     approval = read_approval(snapshot)
     assert [option.label for option in approval.options] == ["Yes", "No"]
     assert approval.question == "PowerShell command\nGet-Date\nDo you want to proceed?"
+
+
+def test_approval_from_prompt() -> None:
+    prompt = ApprovalPrompt(
+        question="Do you want to proceed?",
+        options=[
+            ApprovalOption(key="1", label="Yes"),
+            ApprovalOption(key="2", label="No"),
+        ],
+    )
+
+    approval = Approval.from_prompt(prompt)
+
+    assert approval.model_dump() == {
+        "question": "Do you want to proceed?",
+        "options": [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}],
+    }

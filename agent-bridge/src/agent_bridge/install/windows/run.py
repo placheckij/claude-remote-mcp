@@ -6,7 +6,7 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path, PureWindowsPath
 
-from agent_bridge.context import RELAY
+from agent_bridge.context.relay import RELAY
 from agent_bridge.install import flow
 from agent_bridge.install.common import Read, Refused
 from agent_bridge.install.flow import Options

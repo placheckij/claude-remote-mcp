@@ -4,7 +4,8 @@ Claude Code hands its statusLine command the context window it works from (the n
 shows). Setup wraps the statusLine of each agents' config with `agent-bridge-statusline`
 (install/statusline.py): the relay saves those numbers per conversation in
 <config>/agent-bridge/context/<session id>.json, then runs the status line that was there, with
-the same input, so it shows as before. The bridge reads that file for agent_details.
+the same input, so it shows as before. The bridge reads that file for agent_details
+(context/reader.py).
 
 Standard library only: the relay runs on every status line render.
 """
@@ -13,24 +14,20 @@ import base64
 import binascii
 import contextlib
 import json
-import math
 import os
-import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
+from agent_bridge.context.files import context_file
 from agent_bridge.infra import atomic
 from agent_bridge.infra.platform import Os, current
 
 RELAY = "agent-bridge-statusline"
 # The relay's option that carries the status line it wraps, base64 so no shell quoting applies.
 THEN = "--then"
-CONTEXT_FOLDER = Path("agent-bridge") / "context"
-# Claude Code's session ids are UUIDs; anything else never becomes a file name.
-SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 
 def encode(command: str) -> str:
@@ -48,14 +45,6 @@ def config_dir() -> Path:
     """The Claude config the status line runs for: Claude Code passes its environment on."""
     configured = os.environ.get("CLAUDE_CONFIG_DIR")
     return Path(configured).expanduser() if configured else Path.home() / ".claude"
-
-
-def context_file(config: Path, session_id: str) -> Path | None:
-    return (
-        config / CONTEXT_FOLDER / f"{session_id}.json"
-        if SESSION_ID.fullmatch(session_id)
-        else None
-    )
 
 
 def save(data: bytes, config: Path) -> None:
@@ -102,71 +91,3 @@ def main(argv: Sequence[str] | None = None) -> int:
         return subprocess.run(shell(command), input=data).returncode
     except OSError:
         return 1
-
-
-def context_use(saved: object) -> tuple[int, int, int] | None:
-    """(percent used, tokens in the window, window size) from a saved context_window, or None
-    when Claude Code couldn't measure it (early in a session, right after /compact)."""
-    window = saved.get("context_window") if isinstance(saved, dict) else None
-    if not isinstance(window, dict):
-        return None
-    size = _count(window.get("context_window_size"))
-    usage = window.get("current_usage")
-    tokens = None
-    if isinstance(usage, dict):
-        parts = [
-            _count(usage.get(key))
-            for key in (
-                "input_tokens",
-                "cache_creation_input_tokens",
-                "cache_read_input_tokens",
-            )
-        ]
-        counted = [part for part in parts if part is not None]
-        if len(counted) == len(parts):
-            tokens = sum(counted)
-    if not tokens:
-        tokens = _count(window.get("total_input_tokens"))
-    if not size or not tokens:
-        return None
-    percent = _number(window.get("used_percentage"))
-    if percent is None:
-        percent = tokens * 100 / size
-    return min(math.floor(percent), 100), tokens, size
-
-
-def _count(value: object) -> int | None:
-    """A token count, whole even when the JSON wrote it with a decimal point."""
-    number = _number(value)
-    return None if number is None else int(number)
-
-
-def _number(value: object) -> int | float | None:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, int | float)
-        or value < 0
-        or not math.isfinite(value)
-    ):
-        return None
-    return value
-
-
-def read_context(
-    session_id: str | None, configs: Iterable[Path]
-) -> tuple[int, int, int] | None:
-    """The context use saved for `session_id` in any of `configs`; the newest when several have it."""
-    if not session_id:
-        return None
-    found: list[tuple[float, Path]] = []
-    for config in configs:
-        path = context_file(config, session_id)
-        with contextlib.suppress(OSError):
-            if path is not None:
-                found.append((path.stat().st_mtime, path))
-    for _, path in sorted(found, reverse=True):
-        try:
-            return context_use(json.loads(path.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            continue
-    return None
