@@ -1,10 +1,21 @@
-"""Client for the agent-bridge HTTP API over the LAN."""
+"""Client for the agent-bridge HTTP API over the LAN: each answer comes back as its model."""
 
-from typing import Any
+from typing import Any, TypeVar
 from urllib.parse import quote
 
 import httpx
+from pydantic import BaseModel, ValidationError
 
+from mcp_gateway.bridge.errors import BridgeError, BridgeTimeout
+from mcp_gateway.bridge.models import (
+    Agent,
+    AgentDetails,
+    Approval,
+    Info,
+    Output,
+    PromptResult,
+    StartedAgent,
+)
 from mcp_gateway.replies import invalid
 
 # A sleeping agent host drops packets instead of refusing them, so connecting gets its own
@@ -23,36 +34,9 @@ START_TIMEOUT_S = 25
 # /info answers at once; it only runs `herdr --version`.
 INFO_TIMEOUT_S = 5
 
-# The keys the gateway reads from agent-bridge's answers; a current agent-bridge always
-# sends them, some as null.
-INFO_KEYS = ("name", "platform", "bridge_version", "bridge_id", "accounts")
-AGENT_KEYS = ("id", "name", "title", "status", "cwd", "question", "project", "account")
-STARTED_KEYS = (*AGENT_KEYS, "remote_control")
-RESULT_KEYS = ("agent", "output", "timed_out", "unconfirmed", "delivery", "approval")
 UNUSABLE = "The agent host's answer couldn't be used; update its agent-bridge."
 
-
-class BridgeError(Exception):
-    """A refusal or failure reported by agent-bridge, with its human-readable message and,
-    if it answered, the HTTP status."""
-
-    def __init__(
-        self,
-        message: str,
-        status: int | None = None,
-        code: str | None = None,
-        approval: dict | None = None,
-    ):
-        super().__init__(message)
-        self.status = status
-        # agent-bridge's error code (e.g. "agent_busy"), when it gave one.
-        self.code = code
-        # agent_blocked: what the agent asks ({question, options}), when agent-bridge could read it.
-        self.approval = approval
-
-
-class BridgeTimeout(BridgeError):
-    """agent-bridge took the request but didn't answer in time; it may have acted on it."""
+M = TypeVar("M", bound=BaseModel)
 
 
 class AgentBridge:
@@ -105,7 +89,7 @@ class AgentBridge:
             _approval(response),
         )
 
-    async def info(self) -> dict:
+    async def info(self) -> Info:
         """What the agent host says about itself."""
         try:
             info = await self._request("GET", "/info", timeout=INFO_TIMEOUT_S)
@@ -118,7 +102,9 @@ class AgentBridge:
         # The gateway decides by api_version whether to call the host at all.
         if not isinstance(info, dict) or type(info.get("api_version")) is not int:
             raise BridgeError("The agent host answered /info without an API version.")
-        return _with(info, INFO_KEYS)
+        parsed = _parsed(Info, info)
+        parsed._answer = info
+        return parsed
 
     async def find_project(
         self, name: str, timeout: float = INFO_TIMEOUT_S
@@ -136,22 +122,23 @@ class AgentBridge:
             raise BridgeError("The agent host answered /projects without a folder.")
         return found["cwd"]
 
-    async def list_agents(self) -> list[dict]:
+    async def list_agents(self) -> list[Agent]:
         agents = await self._request("GET", "/agents")
         if not isinstance(agents, list):
             raise BridgeError(
                 "The agent host answered /agents with something other than a list of agents."
             )
-        return [_with(agent, AGENT_KEYS) for agent in agents]
+        return [_parsed(Agent, agent) for agent in agents]
 
-    async def get_agent(self, agent_id: str) -> dict:
+    async def get_agent(self, agent_id: str) -> AgentDetails:
         agent = await self._request("GET", f"/agents/{agent_id}")
-        return _with(agent, (*AGENT_KEYS, "context"))
+        return _parsed(AgentDetails, agent)
 
-    async def read_output(self, agent_id: str, lines: int) -> dict:
-        return await self._request(
+    async def read_output(self, agent_id: str, lines: int) -> Output:
+        output = await self._request(
             "GET", f"/agents/{agent_id}/output", params={"lines": lines}
         )
+        return _parsed(Output, output)
 
     async def prompt(
         self,
@@ -161,7 +148,7 @@ class AgentBridge:
         lines: int,
         sender: str | None = None,
         message_type: str | None = None,
-    ) -> dict:
+    ) -> PromptResult:
         """`sender`: the sending agent's id, as the user sees it; None for the owner.
         `message_type`: "emergency_broadcast" to have it queued whoever sends it."""
         body = {"text": text, "timeout_s": timeout_s, "lines": lines}
@@ -175,11 +162,11 @@ class AgentBridge:
             json=body,
             timeout=timeout_s + WAIT_MARGIN_S,
         )
-        return _result(result)
+        return _parsed(PromptResult, result)
 
     async def wait(
         self, agent_id: str, timeout_s: int, lines: int, expect_change: bool = False
-    ) -> dict:
+    ) -> PromptResult:
         result = await self._request(
             "POST",
             f"/agents/{agent_id}/wait",
@@ -190,7 +177,7 @@ class AgentBridge:
             },
             timeout=timeout_s + WAIT_MARGIN_S,
         )
-        return _result(result)
+        return _parsed(PromptResult, result)
 
     async def send_keys(self, agent_id: str, keys: list[str]) -> None:
         await self._request("POST", f"/agents/{agent_id}/keys", json={"keys": keys})
@@ -203,7 +190,7 @@ class AgentBridge:
         account: str | None = None,
         remote_control: bool = False,
         timeout: float = START_TIMEOUT_S,
-    ) -> dict:
+    ) -> StartedAgent:
         """Start in `project` (agent-bridge resolves it). Without a name the agent is named
         after its folder."""
         fields = {"project": project, "name": name, "account": account}
@@ -212,10 +199,11 @@ class AgentBridge:
             body["remote_control"] = True
         # Starting waits for Claude to boot and for the trust check.
         agent = await self._request("POST", "/agents", json=body, timeout=timeout)
-        return _with(agent, STARTED_KEYS)
+        return _parsed(StartedAgent, agent)
 
-    async def rename_agent(self, agent_id: str, name: str) -> dict:
-        return await self._request("PATCH", f"/agents/{agent_id}", json={"name": name})
+    async def rename_agent(self, agent_id: str, name: str) -> Agent:
+        agent = await self._request("PATCH", f"/agents/{agent_id}", json={"name": name})
+        return _parsed(Agent, agent)
 
     async def stop_agent(self, agent_id: str) -> None:
         await self._request("DELETE", f"/agents/{agent_id}")
@@ -224,18 +212,12 @@ class AgentBridge:
         await self.client.aclose()
 
 
-def _with(answer: Any, keys: tuple[str, ...]) -> dict:
-    """`answer` if it is an object with every key in `keys`; refused otherwise."""
-    if not isinstance(answer, dict) or any(key not in answer for key in keys):
-        raise BridgeError(UNUSABLE)
-    return answer
-
-
-def _result(answer: Any) -> dict:
-    """A prompt's or wait's answer, with the agent it describes."""
-    result = _with(answer, RESULT_KEYS)
-    _with(result["agent"], AGENT_KEYS)
-    return result
+def _parsed(model: type[M], answer: Any) -> M:
+    """`answer` as `model`; refused, without its values, when it doesn't fit."""
+    try:
+        return model.model_validate(answer)
+    except ValidationError:
+        raise BridgeError(UNUSABLE) from None
 
 
 def _code(response: httpx.Response) -> str | None:
@@ -250,13 +232,16 @@ def _code(response: httpx.Response) -> str | None:
     )
 
 
-def _approval(response: httpx.Response) -> dict | None:
+def _approval(response: httpx.Response) -> Approval | None:
     try:
         error = response.json().get("error")
     except (ValueError, AttributeError):
         return None
     approval = error.get("approval") if isinstance(error, dict) else None
-    return approval if isinstance(approval, dict) else None
+    try:
+        return None if approval is None else Approval.model_validate(approval)
+    except ValidationError:
+        return None
 
 
 def _message(response: httpx.Response) -> str:

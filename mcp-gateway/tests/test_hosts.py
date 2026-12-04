@@ -1286,15 +1286,13 @@ def test_an_answer_without_a_field_refuses_the_action(make) -> None:
     assert is_error and text.endswith(UNUSABLE)
 
 
-def test_an_agent_that_cant_be_described_fails_its_host_only(
+def test_an_unexpected_failure_fails_its_host_only(
     make, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # An answer nothing checks for, e.g. a project that isn't text: logged whole as a bug.
+    # Anything other than a BridgeError while asking one host: logged whole as a bug.
     gateway = make(["mac", "odd"])
     gateway.route("mac", "GET", "/agents", agents("w1:p1"))
-    gateway.route(
-        "odd", "GET", "/agents", httpx.Response(200, json=[{**AGENT, "project": 5}])
-    )
+    gateway.route("odd", "GET", "/agents", AttributeError("a bug"))
     with caplog.at_level(logging.ERROR):
         is_error, text = gateway.call("list_agents", project="webapp")
     assert not is_error and "mac/w1:p1 · webapp" in text

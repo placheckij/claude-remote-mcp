@@ -27,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 from pydantic import ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from mcp_gateway.bridge import AgentBridge, BridgeError
+from mcp_gateway.bridge import AgentBridge, BridgeError, Info
 from mcp_gateway.enrollment import PREFIX, WINDOW_S, Enrollment
 from mcp_gateway.hosts import Host, Hosts, version_problem
 from mcp_gateway.infra.network import is_lan
@@ -360,25 +360,25 @@ def _add(
         )
     info = asyncio.run(_info(url, connect(url, token)))
     if name is None:
-        name = info["name"]
+        name = info.name
         # The bridge names itself after its hostname, which may not fit a host name here.
-        if not isinstance(name, str) or not re.fullmatch(NAME_PATTERN, name):
+        if not re.fullmatch(NAME_PATTERN, name):
             raise _Refused(
                 f"The agent-bridge calls itself {name!r}, which can't name a host here. "
                 "Give it one with --name, like --name mac."
             )
-    registry.add(name, url, token, info)
+    registry.add(name, url, token, info.answer)
     print(
-        f"Added {name} ({info['platform']}, agent-bridge {info['bridge_version']}) at {url}."
+        f"Added {name} ({info.platform}, agent-bridge {info.bridge_version}) at {url}."
     )
-    if problem := version_problem(name, info["api_version"]):
+    if problem := version_problem(name, info.api_version):
         print(
             f"{problem} Until then it shows in list_agents, but isn't called.",
             file=sys.stderr,
         )
 
 
-async def _info(url: str, bridge: AgentBridge) -> dict:
+async def _info(url: str, bridge: AgentBridge) -> Info:
     try:
         return await bridge.info()
     except BridgeError as error:
@@ -415,7 +415,7 @@ def _list(registry: Registry, connect: Callable[[str, str], AgentBridge]) -> Non
         print(f"{bridge.name:<{names}}  {bridge.url:<{urls}}  {'; '.join(about)}")
 
 
-async def _ask_all(hosts: Hosts) -> list[tuple[Host, dict | BridgeError]]:
+async def _ask_all(hosts: Hosts) -> list[tuple[Host, Info | BridgeError]]:
     try:
         return await hosts.ask_all()
     finally:

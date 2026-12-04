@@ -92,7 +92,7 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
             if isinstance(found, str):
                 return found
             target, unasked = found
-        api_version = (await call(hosts.info(target)))["api_version"]
+        api_version = (await call(hosts.info(target))).api_version
         if problem := version_problem(target.name, api_version):
             raise ToolError(problem)
         # Names come from speech ("my agent"), so they go as a slug; agent-bridge names an
@@ -117,9 +117,7 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
         except BridgeError as error:
             raise ToolError(str(error)) from error
         started = (
-            f"Started on the {agent['account']} account:"
-            if agent["account"]
-            else "Started"
+            f"Started on the {agent.account} account:" if agent.account else "Started"
         )
         # Started on the one host found; one not asked may have the project too.
         unchecked = (
@@ -127,11 +125,10 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
             if unasked
             else ""
         )
-        remote = _remote_control_note(remote_control, agent["remote_control"])
+        remote = _remote_control_note(remote_control, agent.remote_control)
         # The account is said up front, not again in the agent's line.
-        return (
-            f"{started} {shown(target, {**agent, 'account': None})}{remote}{unchecked}"
-        )
+        without_account = agent.model_copy(update={"account": None})
+        return f"{started} {shown(target, without_account)}{remote}{unchecked}"
 
     async def host_with(
         everywhere: list[Host], project: str
@@ -141,7 +138,7 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
 
         async def has(host: Host) -> bool:
             info = await hosts.info(host)
-            problem = version_problem(host.name, info["api_version"])
+            problem = version_problem(host.name, info.api_version)
             if problem:
                 raise _Outdated(problem)
             return await host.bridge.find_project(project) is not None
@@ -187,7 +184,7 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
         # agent-bridge makes the slug: it knows the other agents' names.
         host, bare = await hosts.route(agent_id)
         agent = await call(host.bridge.rename_agent(bare, name))
-        return f"Renamed {agent_id} to {agent['name']}."
+        return f"Renamed {agent_id} to {agent.name}."
 
     @mcp.tool(annotations=STOP)
     async def stop_agent(agent_id: AgentId, sender: AnySender = None) -> str:

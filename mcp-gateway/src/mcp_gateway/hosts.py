@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from mcp_gateway.bridge import INFO_TIMEOUT_S, AgentBridge, BridgeError
+from mcp_gateway.bridge import INFO_TIMEOUT_S, AgentBridge, BridgeError, Info
 from mcp_gateway.registry import Bridge, Registry
 
 log = logging.getLogger(__name__)
@@ -101,14 +101,14 @@ class Hosts:
         """An agent id as the user sees it: with its host only when there are several."""
         return f"{host.name}/{agent_id}" if len(self.registry.bridges) > 1 else agent_id
 
-    async def info(self, host: Host) -> dict:
+    async def info(self, host: Host) -> Info:
         """Asks the bridge about itself and records the answer."""
         info = await host.bridge.info()
-        self.registry.update_info(host.record.bridge_id, info)
+        self.registry.update_info(host.record.bridge_id, info.answer)
         host.record = self._record(host.record.bridge_id) or host.record
         return info
 
-    async def ask_all(self) -> list[tuple[Host, dict | BridgeError]]:
+    async def ask_all(self) -> list[tuple[Host, Info | BridgeError]]:
         """Asks every host about itself at once and records the answers, as the gateway
         starts and `bridges list` does: their versions are current after an upgrade."""
         hosts = self.all()
@@ -127,7 +127,7 @@ class Hosts:
             info = await self.info(host)
         except BridgeError as error:
             raise ToolError(str(error)) from error
-        problem = version_problem(host.name, info["api_version"])
+        problem = version_problem(host.name, info.api_version)
         if problem is not None:
             raise ToolError(problem)
 
