@@ -288,7 +288,7 @@ What stands between the internet and an agent:
    (a request without one is fine). This is DNS-rebinding protection from the SDK. A
    refused Origin with a valid token is logged as an error: if it is the Claude app,
    every call fails until that Origin is added to `ALLOWED_ORIGINS` in
-   `src/mcp_gateway/server.py`.
+   `src/mcp_gateway/edge/mcp_guard.py`.
 
    `GET /mcp` answers `405`: the server is stateless and never pushes anything on a GET
    stream, so clients use POST only, as the MCP spec allows.

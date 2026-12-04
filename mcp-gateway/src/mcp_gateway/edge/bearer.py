@@ -44,7 +44,7 @@ class BearerAuth:
 
     The SDK checks the token again behind this; this layer is here so that each rejection
     is logged with the request's headers, secrets redacted, and so that what runs behind it
-    (StatelessEdges) knows the caller had a valid token.
+    (McpGuard) knows the caller had a valid token.
     """
 
     def __init__(

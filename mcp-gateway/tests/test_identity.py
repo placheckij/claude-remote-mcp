@@ -19,6 +19,7 @@ from mcp.shared.auth import OAuthClientInformationFull
 from starlette.requests import Request
 from starlette.testclient import TestClient
 
+from mcp_gateway.app import create_app
 from mcp_gateway.identity import GatewayOAuth, TokenStore
 from mcp_gateway.identity.rules import (
     ACCESS_TOKEN_TTL_S,
@@ -29,7 +30,6 @@ from mcp_gateway.identity.rules import (
 )
 from mcp_gateway.identity.sign_in import _source
 from mcp_gateway.infra.settings import Settings, StartupError
-from mcp_gateway.server import create_app
 
 HOST = "mcp.example.com"
 RESOURCE = f"https://{HOST}/mcp"
@@ -1165,6 +1165,18 @@ def test_the_state_is_unlocked_when_it_cant_be_read(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError):
         GatewayOAuth(settings(tmp_path))
     (tmp_path / "oauth.json").unlink()
+    assert_state_is_free(tmp_path)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="no lock without fcntl")
+def test_the_state_is_unlocked_when_the_start_fails_after_locking_it(
+    tmp_path: Path,
+) -> None:
+    # webhook.json is read after the state folder is locked; its lock file can't be opened.
+    (tmp_path / "webhook.lock").mkdir()
+    with pytest.raises(IsADirectoryError):
+        create_app(settings(tmp_path))
+    (tmp_path / "webhook.lock").rmdir()
     assert_state_is_free(tmp_path)
 
 
