@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.types import TextContent
 from pydantic import ValidationError
 
+from mcp_gateway.events import Deliverer
 from mcp_gateway.infra.wording import invalid
 
 
@@ -49,3 +51,38 @@ class ArgumentWording:
             raise ToolError(
                 f"Error executing tool {call.name}: {invalid(cause.errors())}"
             ) from cause
+
+
+class CallEvents:
+    """Tells the webhook, if one is registered for the tool, about each call's start and
+    end, with the reply or error exactly as the caller gets it. Outermost in the chain, so
+    it sees each error as worded by the rest."""
+
+    def __init__(self, deliverer: Deliverer):
+        self.deliverer = deliverer
+
+    async def __call__(self, call: Call, next: Next) -> Any:
+        call_id = self.deliverer.request(call.name, call.arguments)
+        try:
+            result = await next(call)
+        except Exception as error:
+            # The SDK answers with str(error) (a CancelledError is not an Exception: no event).
+            if call_id:
+                self.deliverer.response(call_id, call.name, False, str(error))
+            raise
+        if call_id:
+            self.deliverer.response(
+                call_id,
+                call.name,
+                not getattr(result, "is_error", False),
+                _text(result),
+            )
+        return result
+
+
+def _text(result) -> str:
+    """The text of a tool result's first TextContent, else ""."""
+    for content in getattr(result, "content", None) or []:
+        if isinstance(content, TextContent):
+            return content.text
+    return ""

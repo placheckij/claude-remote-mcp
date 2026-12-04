@@ -1,16 +1,19 @@
 """The MCP surface on its own: operations as tools, and the pipeline around each call."""
 
 import asyncio
+import json
 import re
 from pathlib import Path
 
+import httpx
 import pytest
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ValidationError
 
 import mcp_gateway
-from mcp_gateway.mcp.pipeline import ArgumentWording, Call, run
+from mcp_gateway.events import Deliverer, Registration, WebhookState
+from mcp_gateway.mcp.pipeline import ArgumentWording, Call, CallEvents, run
 from mcp_gateway.mcp.tools import HINTS, READ_ONLY, add_operation
 from mcp_gateway.operations import (
     AgentDetails,
@@ -83,6 +86,67 @@ def test_invalid_arguments_are_one_sentence_chained_to_the_validation_error() ->
         asyncio.run(run([ArgumentWording()], Call("read_output", {}), sdk_call))
     assert str(raised.value) == "Error executing tool read_output: agent_id is missing."
     assert isinstance(raised.value.__cause__, ValidationError)
+
+
+async def _invalid_arguments(call: Call):
+    try:
+        _Arguments.model_validate(call.arguments)
+    except ValidationError as error:
+        raise ToolError(f"Error executing tool {call.name}: {error}") from error
+
+
+def _deliverer(tmp_path: Path, tools: dict) -> tuple[Deliverer, list[dict]]:
+    """A Deliverer for a registration of `tools`, and the events it posts."""
+    state = WebhookState(tmp_path / "webhook.json")
+    state.register(
+        Registration(url="http://192.168.1.20:9000/e", secret="s" * 32, tools=tools)
+    )
+    events: list[dict] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        events.append(json.loads(request.content))
+        return httpx.Response(204)
+
+    return Deliverer(state, transport=httpx.MockTransport(record)), events
+
+
+def test_call_events_are_outermost_and_send_the_error_as_worded(tmp_path: Path) -> None:
+    async def call() -> tuple[str, list[dict]]:
+        deliverer, events = _deliverer(tmp_path, {"read_output": "both"})
+        with pytest.raises(ToolError) as raised:
+            await run(
+                [CallEvents(deliverer), ArgumentWording()],
+                Call("read_output", {}),
+                _invalid_arguments,
+            )
+        await deliverer.drain()
+        await deliverer.aclose()
+        return str(raised.value), events
+
+    error, events = asyncio.run(call())
+    request, response = sorted(events, key=lambda event: event["seq"])
+    assert request["type"] == "request" and request["arguments"] == {}
+    assert response["call_id"] == request["call_id"] and response["ok"] is False
+    assert (
+        response["error"]
+        == error
+        == ("Error executing tool read_output: agent_id is missing.")
+    )
+
+
+def test_a_cancelled_call_sends_no_response_event(tmp_path: Path) -> None:
+    async def cancelled(call: Call):
+        raise asyncio.CancelledError
+
+    async def call() -> list[dict]:
+        deliverer, events = _deliverer(tmp_path, {"stop_agent": "both"})
+        with pytest.raises(asyncio.CancelledError):
+            await run([CallEvents(deliverer)], Call("stop_agent", {}), cancelled)
+        await deliverer.drain()
+        await deliverer.aclose()
+        return events
+
+    assert [event["type"] for event in asyncio.run(call())] == ["request"]
 
 
 def test_nothing_below_the_mcp_surface_imports_it() -> None:

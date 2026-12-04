@@ -25,6 +25,7 @@ from pydantic import (
 )
 
 from mcp_gateway.infra.json_state import InvalidState, JsonState, Stamp
+from mcp_gateway.infra.secrets import check_token
 
 log = logging.getLogger(__name__)
 
@@ -54,12 +55,6 @@ def check_url(value: str) -> str:
         raise ValueError(
             "must be the agent-bridge's address, like http://192.168.1.20:8765"
         )
-    return value
-
-
-def check_token(value: str) -> str:
-    if not (value.isascii() and value.isprintable()):
-        raise ValueError("must be printable ASCII, as it goes in an HTTP header")
     return value
 
 
