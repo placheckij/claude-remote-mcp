@@ -65,8 +65,11 @@ def _describe(parser: argparse.ArgumentParser, prog: str) -> dict:
 
 
 def surface_text() -> str:
-    # No machine-specific paths: none of the settings reaches the OpenAPI document.
-    settings = Settings(token="t" * 32, allowed_roots=(Path("/srv/projects"),))
+    # None of the settings reaches the OpenAPI document, so the root can be any absolute path;
+    # this folder is one on every OS (/srv/projects is not absolute on Windows).
+    settings = Settings(
+        token="t" * 32, allowed_roots=(Path(__file__).parent.resolve(),)
+    )
     # The help of `setup --roots` names os.pathsep; pin it so the file is the same on Windows.
     with mock.patch.object(os, "pathsep", ":"):
         parser = _parser()
