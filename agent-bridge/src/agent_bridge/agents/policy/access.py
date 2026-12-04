@@ -3,7 +3,11 @@
 from collections.abc import Iterable
 from pathlib import Path
 
-from agent_bridge.api.errors import BridgeError
+from agent_bridge.agents.errors import (
+    AgentNotAllowed,
+    NotADirectory,
+    PathNotAllowed,
+)
 
 
 class Access:
@@ -19,20 +23,16 @@ class Access:
         allowed root."""
         folder = Path(cwd).expanduser().resolve()
         if not self.is_allowed(folder):
-            raise BridgeError(
-                403, "path_not_allowed", f"{folder} is outside the allowed roots"
-            )
+            raise PathNotAllowed(f"{folder} is outside the allowed roots")
         if not folder.is_dir():
-            raise BridgeError(404, "not_a_directory", f"{folder} is not a directory")
+            raise NotADirectory(f"{folder} is not a directory")
         return folder
 
     def check_controllable(self, agent_id: str, cwd: str | None) -> None:
         """Every herdr agent can be read, but only those working under the allowed roots
         may be prompted, answered, renamed or stopped."""
         if not cwd or not self.is_allowed(Path(cwd)):
-            raise BridgeError(
-                403,
-                "agent_not_allowed",
+            raise AgentNotAllowed(
                 f"Agent {agent_id} works in {cwd or 'an unknown folder'}, outside the "
                 "allowed folders, so it can be read but not prompted, answered, renamed or "
                 "stopped.",

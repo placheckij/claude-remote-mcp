@@ -4,9 +4,7 @@ ended its turn with and the account it runs on, and their terminal output.
 
 import asyncio
 
-from agent_bridge.agents.policy.access import Access
-from agent_bridge.agents.policy.accounts import Accounts
-from agent_bridge.api.schemas import (
+from agent_bridge.agents.models import (
     AgentSummary,
     ContextUse,
     HostInfo,
@@ -14,6 +12,8 @@ from agent_bridge.api.schemas import (
     cap,
     summarize,
 )
+from agent_bridge.agents.policy.access import Access
+from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.claude_process import claude_environ
 from agent_bridge.context.reader import read_context
 from agent_bridge.herdr import Herdr, HerdrError

@@ -15,8 +15,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent_bridge import host
+from agent_bridge.agents.errors import AgentError
 from agent_bridge.agents.policy.accounts import Accounts
-from agent_bridge.api.errors import BridgeError
 from agent_bridge.app import build_services, create_app
 from agent_bridge.herdr import Herdr, HerdrError, subprocess_runner
 from agent_bridge.host import host_name, platform_name
@@ -2023,7 +2023,7 @@ def test_a_second_prompt_while_one_runs_is_refused(root: Path) -> None:
         await started.wait()
         try:
             # Without a guard the second prompt would wait behind the first, or be typed too.
-            with pytest.raises(BridgeError) as refused:
+            with pytest.raises(AgentError) as refused:
                 await asyncio.wait_for(service.prompt("w1:p1", "two", 30, 5), timeout=2)
             assert refused.value.code == "agent_busy"
         finally:
@@ -2343,7 +2343,7 @@ def test_an_owners_prompt_while_an_agents_prompt_is_typed_is_refused(
         )
         await started.wait()
         try:
-            with pytest.raises(BridgeError) as refused:
+            with pytest.raises(AgentError) as refused:
                 await asyncio.wait_for(service.prompt("w1:p1", "two", 30, 5), timeout=2)
             assert refused.value.code == "agent_busy"
         finally:
@@ -2434,7 +2434,7 @@ def test_an_agents_prompt_is_refused_when_the_owners_prompt_blocks_the_agent(
         owners = asyncio.create_task(service.prompt("w1:p1", "one", 30, 5))
         await owner_typing.wait()
         try:
-            with pytest.raises(BridgeError) as refused:
+            with pytest.raises(AgentError) as refused:
                 await asyncio.wait_for(
                     service.prompt("w1:p1", "two", 30, 5, sender="w2:p1"), timeout=2
                 )

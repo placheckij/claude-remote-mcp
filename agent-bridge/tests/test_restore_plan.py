@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from agent_bridge.agents.errors import AgentError, FolderNotTrusted
 from agent_bridge.agents.ledger import StopLedger
-from agent_bridge.api.errors import BridgeError
 from agent_bridge.herdr.models import HerdrPane
 from agent_bridge.restore import plan, state
 from agent_bridge.restore.plan import Forget, KeepFailed, Leave, Restart
@@ -16,6 +16,12 @@ from agent_bridge.saved.models import SavedAgent
 
 UUID = "11111111-2222-3333-4444-555555555555"
 CLOSED = " (closed the shell left in w1:p1)"
+
+
+class HerdrFailed(AgentError):
+    """A refusal other than an untrusted folder, with a code of its own."""
+
+    code = "herdr_error"
 
 
 def entry(terminal_id: str = "t-old", **fields) -> SavedAgent:
@@ -64,7 +70,7 @@ def test_plan_imports_nothing_that_does_io() -> None:
     }
     assert imports(plan) <= pure | {
         "agent_bridge.agents.ledger",
-        "agent_bridge.api.errors",
+        "agent_bridge.agents.errors",
         "agent_bridge.restore.state",
     }
     # The view of the run it decides from is as plain.
@@ -150,12 +156,12 @@ def test_resume_args(
     ("error", "kind", "text"),
     [
         (
-            BridgeError(403, "folder_not_trusted", "Trust it first."),
+            FolderNotTrusted("Trust it first."),
             Forget,
             "webapp: not restored, and forgotten: Trust it first.",
         ),
         (
-            BridgeError(502, "herdr_error", "herdr failed."),
+            HerdrFailed("herdr failed."),
             KeepFailed,
             "webapp: not restored (herdr_error: herdr failed.), kept for the next restart",
         ),

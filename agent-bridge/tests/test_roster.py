@@ -3,10 +3,11 @@ from pathlib import Path
 
 import pytest
 
+from agent_bridge.agents.errors import AgentError
 from agent_bridge.agents.policy.access import Access
 from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.agents.roster import Roster
-from agent_bridge.api.errors import BridgeError
+from agent_bridge.api.errors import status_of
 from agent_bridge.app import build_services
 from agent_bridge.herdr import Herdr
 from agent_bridge.herdr.models import HerdrAgent
@@ -91,9 +92,9 @@ def test_controllable_reads_the_agent_once_and_refuses_outside_the_roots(
     assert runner.called("agent", "read") == []
 
     outside = FakeRunner({("agent", "get"): ok({"agent": agent("/elsewhere/work")})})
-    with pytest.raises(BridgeError) as error:
+    with pytest.raises(AgentError) as error:
         asyncio.run(roster_for(tmp_path, outside).controllable("w1:p1"))
-    assert error.value.status == 403
+    assert status_of(error.value) == 403
     assert error.value.code == "agent_not_allowed"
     assert str(error.value.message) == (
         "Agent w1:p1 works in /elsewhere/work, outside the allowed folders, so it can "

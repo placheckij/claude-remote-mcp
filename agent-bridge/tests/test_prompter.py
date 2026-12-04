@@ -1,8 +1,9 @@
 import asyncio
 from pathlib import Path
 
-from agent_bridge.agents.prompter import Delivery, Prompter
-from agent_bridge.api.schemas import AgentSummary, MessageType, Output, PromptResult
+from agent_bridge.agents.models import AgentSummary, Delivery, MessageType, Output
+from agent_bridge.agents.prompter import Prompter
+from agent_bridge.api.schemas import PromptResult
 from agent_bridge.app import build_services
 from agent_bridge.herdr import Herdr
 from agent_bridge.settings import Settings

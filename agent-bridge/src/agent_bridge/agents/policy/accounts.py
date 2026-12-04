@@ -4,7 +4,7 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from agent_bridge.api.errors import BridgeError
+from agent_bridge.agents.errors import UnknownAccount
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.settings import Account, Settings
 
@@ -58,9 +58,7 @@ class Accounts:
                     if accounts
                     else "No accounts are set up (AGENT_BRIDGE_ACCOUNTS)."
                 )
-                raise BridgeError(
-                    422,
-                    "unknown_account",
+                raise UnknownAccount(
                     f"There is no account named {asked!r}. {known}",
                 )
             return name, accounts[name].config_dir

@@ -3229,6 +3229,8 @@ def test_restore_reaches_agents_only_through_lifecycle_ledger_and_accounts() -> 
         "agent_bridge.agents.lifecycle",
         "agent_bridge.agents.ledger",
         "agent_bridge.agents.policy.accounts",
+        # What Lifecycle refuses a start with.
+        "agent_bridge.agents.errors",
     }
     found: set[str] = set()
     for source in Path(agents_json.__file__).parent.glob("*.py"):

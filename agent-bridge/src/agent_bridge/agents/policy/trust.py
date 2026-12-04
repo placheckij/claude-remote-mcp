@@ -20,7 +20,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from agent_bridge.api.errors import BridgeError
+from agent_bridge.agents.errors import TrustRefused
 from agent_bridge.claude_config import CONFIG_FILE, _is_inside, is_default_config
 from agent_bridge.infra.atomic import CLAUDE_SETTINGS, write_atomic
 
@@ -94,8 +94,8 @@ class Trust:
         )
 
     async def ensure(self, folder: Path, config_dir: Path | None) -> None:
-        """Trust `folder` in `config_dir` when it lies under the trust root; 409
-        trust_refused when that can't be done."""
+        """Trust `folder` in `config_dir` when it lies under the trust root; TrustRefused
+        when that can't be done."""
         if not self.trust_root or not self.in_root(folder):
             return
         # An account on Claude Code's default config (e.g. the user's own work login) is
@@ -106,7 +106,7 @@ class Trust:
         try:
             await asyncio.to_thread(trust_folder, config_dir, folder, self.trust_root)
         except TrustError as error:
-            raise BridgeError(409, "trust_refused", str(error)) from error
+            raise TrustRefused(str(error)) from error
 
     def untrusted_message(self, folder: Path, config_dir: Path | None) -> str:
         """Why Claude Code doesn't trust `folder`, and what would fix it."""

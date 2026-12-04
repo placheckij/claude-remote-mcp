@@ -1,11 +1,12 @@
 """Private HTTP API that mcp-gateway calls; every route maps onto herdr CLI calls.
 
-Layout: routes.py (HTTP surface) → agents/roster.py (listing, output), agents/prompter.py
-(prompts, waits, keys), agents/lifecycle.py (starts, renames, stops, with the StopLedger in
-agents/ledger.py) and agents/policy/ (the rules they apply) → herdr/ (the CLI).
-schemas.py, errors.py and auth.py hold the API's bodies, error envelope and token check.
-cli/ runs it as `agent-bridge serve` and enrolls it with a gateway (gateway.py), keeping
-what enrolling gives in the state file (state.py).
+Layout: api/ (routes, schemas, auth, errors) → agents/ (Roster, Prompter, Lifecycle) →
+herdr/ (the CLI). api/ is the HTTP surface: the bodies, the token check, and the error
+envelope with each domain error's status. agents/ holds the services, their answers
+(models.py), refusals (errors.py), the StopLedger (ledger.py) and the rules they apply
+(policy/); restore/ starts the saved agents again through Lifecycle. This module is the
+composition root that wires them. cli/ runs it as `agent-bridge serve` and enrolls it with
+a gateway (gateway.py), keeping what enrolling gives in the state file (state.py).
 """
 
 import asyncio
@@ -85,8 +86,22 @@ def create_app(
     state: State | None = None,
     state_path: Path | None = None,
 ) -> FastAPI:
+    """The app with everything it serves wired: the herdr client, the services, the
+    restore and its watcher, the token check, the error envelope and the routes."""
     cli = herdr or Herdr(binary=settings.herdr_bin)
+    bridge_id = state.bridge_id if state is not None else None
+    # Read once: the restore's store and, with restore off, the cleanup use the same file.
+    saved_path = agents_file()
+    # With restore off, agents.json is neither made nor kept: a stale one would bring back
+    # agents long gone once restore is on again.
+    store = SavedAgentsStore(saved_path) if settings.restore_agents else None
+    services = build_services(
+        settings, cli, bridge_id, saved_path=store.path if store else None
+    )
     watcher: Watcher | None = None
+    if store is not None:
+        restorer = Restorer(cli, services.lifecycle, services.accounts, store)
+        watcher = Watcher(cli, store, services.lifecycle.ledger, restorer.run)
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -99,7 +114,7 @@ def create_app(
             keep_saved = asyncio.create_task(watcher.run())
         else:
             # Also when restore was turned off in the env file rather than by setup.
-            await asyncio.to_thread(_drop_saved_agents)
+            await asyncio.to_thread(_drop_saved_agents, saved_path)
         yield
         for task in (report, keep_saved):
             if task is not None:
@@ -114,23 +129,13 @@ def create_app(
         openapi_url=None,
         lifespan=lifespan,
     )
-    bridge_id = state.bridge_id if state is not None else None
-    # With restore off, agents.json is neither made nor kept: a stale one would bring back
-    # agents long gone once restore is on again.
-    store = SavedAgentsStore(agents_file()) if settings.restore_agents else None
-    app.state.services = build_services(
-        settings, cli, bridge_id, saved_path=store.path if store else None
-    )
-    if store is not None:
-        services = app.state.services
-        restorer = Restorer(cli, services.lifecycle, services.accounts, store)
-        watcher = Watcher(cli, store, services.lifecycle.ledger, restorer.run)
+    app.state.services = services
     install_error_handlers(app)
     app.include_router(router)
     return app
 
 
-def _drop_saved_agents() -> None:
+def _drop_saved_agents(path: Path) -> None:
     """Remove agents.json and what a write or a lock left beside it."""
-    for file, error in SavedAgentsStore(agents_file()).remove():
+    for file, error in SavedAgentsStore(path).remove():
         log.warning("Restore is off, but %s couldn't be removed: %s", file, error)
