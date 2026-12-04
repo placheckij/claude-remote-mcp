@@ -193,7 +193,10 @@ def test_serve_runs_from_the_env_file_and_makes_the_state(
     assert run(capsys, "serve", run=serve)[0] == 0
     assert (served["host"], served["port"]) == ("192.168.1.20", 8765)
     state = load(state_path())
-    assert state is not None and served["app"].state.agents.bridge_id == state.bridge_id
+    assert (
+        state is not None
+        and served["app"].state.services.roster.bridge_id == state.bridge_id
+    )
 
 
 def test_serve_refuses_without_what_the_service_needs(capsys, settings: Path) -> None:
@@ -224,7 +227,9 @@ def test_serve_reads_the_env_file_as_utf8(
     assert (
         run(capsys, "serve", run=lambda app, **options: served.update(app=app))[0] == 0
     )
-    assert served["app"].state.agents.settings.allowed_roots == (root.resolve(),)
+    assert served["app"].state.services.agents.settings.allowed_roots == (
+        root.resolve(),
+    )
 
 
 def test_serve_logs_to_the_log_file_only_what_it_logs(

@@ -13,11 +13,10 @@ from pathlib import Path, PurePath
 from agent_bridge.agents.policy.access import Access
 from agent_bridge.agents.policy.accounts import Accounts, claude_env
 from agent_bridge.agents.policy.claude_args import has_remote_control, picks_session
-from agent_bridge.agents.policy.claude_process import claude_environ
 from agent_bridge.agents.policy.limit import check_agent_limit
 from agent_bridge.agents.policy.projects import Projects
 from agent_bridge.agents.policy.trust import Trust
-from agent_bridge.context.reader import read_context
+from agent_bridge.agents.roster import QUESTION_LINES, Roster
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import (
     REMOTE_CONTROL_BLOCKED_TEXT,
@@ -26,29 +25,24 @@ from agent_bridge.herdr import (
     start_agent,
 )
 from agent_bridge.herdr.models import (
-    FINISHED,
     AgentStatus,
     HerdrAgent,
     HerdrErrorCode,
     Started,
 )
-from agent_bridge.host import API_VERSION, BRIDGE_VERSION, host_name, platform_name
 from agent_bridge.names import herdr_name, is_project_name, project_of
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.schemas import (
     AgentSummary,
     Approval,
-    ContextUse,
-    HostInfo,
     MessageType,
     Output,
     PromptResult,
     StartedAgent,
     cap,
-    summarize,
 )
-from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question, read_approval
+from agent_bridge.screen import read_approval
 from agent_bridge.settings import Settings
 from agent_bridge.state import StateError
 
@@ -69,9 +63,6 @@ OWNER = "owner"
 # How long a wait with expect_change gives the agent to leave its old state; herdr's own
 # `agent prompt --wait` uses the same window.
 STATE_CHANGE_WINDOW_MS = 5000
-# Enough for the last message and what follows it. Kept within a screen: herdr reads the
-# screen at once but takes ~37 ms per line of history above it, for every listed agent.
-QUESTION_LINES = 60
 
 
 class AgentService:
@@ -88,7 +79,7 @@ class AgentService:
         self.accounts = Accounts.from_settings(settings)
         self.trust = Trust(settings.trust_root)
         self.herdr = herdr
-        self.bridge_id = bridge_id
+        self.roster = Roster(settings, herdr, self.access, self.accounts, bridge_id)
         # agents.json, which a stopped agent is taken out of so a restore doesn't bring it back.
         self.saved = SavedAgentsStore(saved_path) if saved_path else None
         # Terminal ids of agents stopped here, which the saving of running agents leaves out.
@@ -108,105 +99,8 @@ class AgentService:
         # interleave; they wait for each other rather than fail.
         self._send_locks: dict[str, asyncio.Lock] = {}
 
-    async def info(self) -> HostInfo:
-        try:
-            herdr_version = await self.herdr.version()
-        except HerdrError:
-            herdr_version = None
-        roots = [str(root) for root in self.settings.allowed_roots]
-        return HostInfo(
-            api_version=API_VERSION,
-            bridge_id=self.bridge_id,
-            name=self.settings.name or host_name(),
-            platform=platform_name(),
-            bridge_version=BRIDGE_VERSION,
-            herdr_version=herdr_version,
-            roots=roots,
-            accounts=self.accounts.names(),
-            max_agents=self.settings.max_agents,
-        )
-
     def find_project(self, name: str) -> Path | None:
         return self.projects.find(name)
-
-    def _summarize(self, agent: HerdrAgent) -> AgentSummary:
-        summary = summarize(agent)
-        return summary.model_copy(
-            update={"project": project_of(summary.cwd, self.settings.allowed_roots)}
-        )
-
-    async def list_agents(self) -> list[AgentSummary]:
-        agents = [self._summarize(agent) for agent in await self.herdr.list_agents()]
-        return list(await asyncio.gather(*(self._detailed(agent) for agent in agents)))
-
-    async def get_agent(self, agent_id: str) -> AgentSummary:
-        found = await self.herdr.get_agent(agent_id)
-        agent = await self._detailed(self._summarize(found))
-        use = await asyncio.to_thread(
-            read_context,
-            found.session_id(kind_checked=True),
-            self.accounts.configs(),
-        )
-        context = (
-            ContextUse(percent=use[0], tokens=use[1], window=use[2]) if use else None
-        )
-        return agent.model_copy(update={"context": context})
-
-    async def _detailed(self, agent: AgentSummary) -> AgentSummary:
-        question, account = await asyncio.gather(
-            self._question(agent), self._account_of(agent)
-        )
-        return agent.model_copy(update={"question": question, "account": account})
-
-    async def _question(self, agent: AgentSummary) -> str | None:
-        if agent.status not in FINISHED:
-            return None
-        try:
-            # Unwrapped, so a long question comes back whole.
-            snapshot = await self.herdr.read(
-                agent.id, QUESTION_LINES, "recent-unwrapped"
-            )
-        except HerdrError:
-            # The status is still right; only the question is missing.
-            return None
-        return last_question(snapshot)
-
-    async def _account_of(self, agent: AgentSummary) -> str | None:
-        """The account whose config the agent's Claude Code runs on, from its
-        CLAUDE_CONFIG_DIR: also right for an agent started by hand, or with another account
-        than its folder's. None when no account has that config or it can't be read."""
-        if not self.accounts.names():
-            return None
-        try:
-            info = await self.herdr.process_info(agent.id)
-        except HerdrError:
-            return None
-        # Off the event loop: reading another process's memory may block, on Windows above all.
-        environ = await asyncio.to_thread(claude_environ, info)
-        if environ is None:
-            return None
-        return self.accounts.of_environ(environ)
-
-    async def read_output(self, agent_id: str, lines: int, source: str) -> Output:
-        return cap(
-            await self._tail(agent_id, lines, source), self.settings.max_output_chars
-        )
-
-    async def _tail(self, agent_id: str, lines: int, source: str = "recent") -> str:
-        """The last `lines` meaningful lines. herdr reads the visible screen at once, but
-        each line of history above it costs ~37 ms (16 s for 500 lines), which claude.ai
-        doesn't wait for: so the screen comes first, and history only for what's missing."""
-        screen = await self.herdr.read(agent_id, SNAPSHOT_LINES, "visible")
-        tail = last_lines(screen, lines)
-        if source == "visible" or (
-            source == "recent" and len(tail.splitlines()) >= lines
-        ):
-            return tail
-        # The screen's rows plus the lines still wanted (some are padding and chrome).
-        rows = len(screen.splitlines()) + lines
-        return last_lines(
-            await self.herdr.read(agent_id, min(rows, SNAPSHOT_LINES), source), lines
-        )
 
     async def prompt(
         self,
@@ -228,7 +122,7 @@ class AgentService:
         if lock.locked() or self._locked(self._send_locks, agent_id):
             raise BridgeError(409, "agent_busy", BUSY_MESSAGE)
         async with lock:
-            status = (await self._controllable(agent_id)).status
+            status = (await self.roster.controllable(agent_id)).status
             # herdr types the text and presses Enter; on a pending question that Enter picks
             # the highlighted answer (often "Yes") and the text is lost. The agent could still
             # change state between this check and the prompt; that window is accepted.
@@ -252,7 +146,7 @@ class AgentService:
         Claude Code queues it and takes it in at its next step. `prefix` names the sender, so
         the agent knows who wrote and where to reply."""
         async with self._send_locks.setdefault(agent_id, asyncio.Lock()):
-            agent = await self._controllable(agent_id)
+            agent = await self.roster.controllable(agent_id)
             if agent.status == AgentStatus.BLOCKED:
                 raise await self._blocked(agent_id)
             busy = agent.status == AgentStatus.WORKING
@@ -290,7 +184,7 @@ class AgentService:
         # Shown as every reply shows an agent; looked up after typing, so the send isn't held up.
         update = {
             "project": project_of(agent.cwd, self.settings.allowed_roots),
-            "account": await self._account_of(agent),
+            "account": await self.roster.account_of(agent),
         }
         approval = None
         if started == AgentStatus.BLOCKED:
@@ -350,7 +244,7 @@ class AgentService:
         return await self._settle(agent_id, waiting, lines)
 
     async def send_keys(self, agent_id: str, keys: list[str]) -> None:
-        await self._controllable(agent_id)
+        await self.roster.controllable(agent_id)
         await self.herdr.send_keys(agent_id, keys)
 
     async def start_agent(
@@ -387,7 +281,7 @@ class AgentService:
                 name, folder, config_dir, args, notice
             )
         state = "blocked" if blocked else "on" if on else "off"
-        summary = self._summarize(agent).model_dump()
+        summary = self.roster.summary(agent).model_dump()
         return StartedAgent(**{**summary, "account": account, "remote_control": state})
 
     async def restart_agent(self, saved: SavedAgent, resume: list[str]) -> HerdrAgent:
@@ -451,13 +345,13 @@ class AgentService:
 
     async def rename_agent(self, agent_id: str, name: str) -> AgentSummary:
         """Give the agent and its workspace the same new name, as start_agent does."""
-        agent = await self._controllable(agent_id)
+        agent = await self.roster.controllable(agent_id)
         async with self._start_lock:
             running = await self.herdr.list_agents()
             name = herdr_name(name, {a.name for a in running if a.pane_id != agent_id})
             renamed = await self.herdr.rename_agent(agent_id, name)
             await self.herdr.rename_workspace(agent.workspace_id, name)
-        return await self._detailed(self._summarize(renamed))
+        return await self.roster.detailed(self.roster.summary(renamed))
 
     async def stop_agent(self, agent_id: str) -> None:
         # After any start under way: a restore's start whose pane closed under it would keep
@@ -466,7 +360,7 @@ class AgentService:
             # Looking the agent up first also refuses panes that aren't agents (a shell, a dev
             # server): herdr answers agent_not_found, a 404.
             found = await self.herdr.get_agent(agent_id)
-            self._check_controllable(agent_id, found)
+            self.roster.check_controllable(agent_id, found)
             terminal_id = found.terminal_id
             session_id = found.session_id(kind_checked=False)
             # The session this stop adds to stopped_sessions, if any.
@@ -510,15 +404,6 @@ class AgentService:
                 error,
             )
 
-    async def _controllable(self, agent_id: str) -> AgentSummary:
-        # Not get_agent: the question isn't needed here, and reading it costs a herdr call.
-        return self._check_controllable(agent_id, await self.herdr.get_agent(agent_id))
-
-    def _check_controllable(self, agent_id: str, found: HerdrAgent) -> AgentSummary:
-        agent = summarize(found)
-        self.access.check_controllable(agent_id, agent.cwd)
-        return agent
-
     def _timeout_ms(self, timeout_s: int | None) -> int:
         return timeout_s * 1000 if timeout_s else self.settings.prompt_timeout_ms
 
@@ -561,13 +446,13 @@ class AgentService:
             timed_out = error.code == HerdrErrorCode.TIMEOUT
             unconfirmed = error.code == HerdrErrorCode.AGENT_PROMPT_STALLED
             agent = await self.herdr.get_agent(agent_id)
-        output = await self._tail(agent_id, lines)
+        output = await self.roster.tail(agent_id, lines)
         if agent is None:
             # herdr's answer to the waited prompt named no agent: fails as it always did,
             # after the output was read.
             raise KeyError("pane_id")
         return PromptResult(
-            agent=await self._detailed(self._summarize(agent)),
+            agent=await self.roster.detailed(self.roster.summary(agent)),
             output=cap(output, self.settings.max_output_chars),
             timed_out=timed_out,
             unconfirmed=unconfirmed,
