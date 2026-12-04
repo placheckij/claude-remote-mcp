@@ -1,5 +1,6 @@
 """The MCP surface on its own: operations as tools, and the pipeline around each call."""
 
+import ast
 import asyncio
 import json
 import re
@@ -14,7 +15,7 @@ from pydantic import BaseModel, ValidationError
 import mcp_gateway
 from mcp_gateway.events import Deliverer, Registration, WebhookState
 from mcp_gateway.mcp.pipeline import ArgumentWording, Call, CallEvents, run
-from mcp_gateway.mcp.tools import HINTS, READ_ONLY, add_operation
+from mcp_gateway.mcp.tools import HINTS, READ_ONLY, add_operation, add_tools
 from mcp_gateway.operations import (
     AgentDetails,
     Effect,
@@ -147,6 +148,31 @@ def test_a_cancelled_call_sends_no_response_event(tmp_path: Path) -> None:
         return events
 
     assert [event["type"] for event in asyncio.run(call())] == ["request"]
+
+
+def test_every_tool_a_text_names_is_registered() -> None:
+    """Replies, descriptions and instructions send the caller to other tools by name
+    ("Check with wait_for_agent"); a renamed tool would leave them pointing nowhere. A word
+    shaped like a tool name (ending as one does, e.g. _agent or _prompt) in any string of
+    operations/ or mcp/ must be a registered tool."""
+    mcp = MCPServer("names")
+    add_tools(mcp, fleet=None)  # type: ignore[arg-type]
+    registered = {tool.name for tool in asyncio.run(mcp.list_tools())}
+    endings = sorted({name.rpartition("_")[2] for name in registered})
+    tool_shaped = re.compile(rf"\b[a-z]+(?:_[a-z]+)*_(?:{'|'.join(endings)})\b")
+    package = Path(mcp_gateway.__file__).parent
+    named: dict[str, set[str]] = {}
+    for folder in ("operations", "mcp"):
+        for source in (package / folder).glob("*.py"):
+            for node in ast.walk(ast.parse(source.read_text())):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    for name in tool_shaped.findall(node.value):
+                        named.setdefault(name, set()).add(f"{folder}/{source.name}")
+    assert "wait_for_agent" in named  # the scan finds the texts at all
+    unknown = {
+        name: sorted(where) for name, where in named.items() if name not in registered
+    }
+    assert not unknown, f"Texts name tools that aren't registered: {unknown}"
 
 
 def test_nothing_below_the_mcp_surface_imports_it() -> None:
