@@ -13,19 +13,10 @@ from agent_bridge.app import create_app
 from agent_bridge.cli.common import FAILED, OK, _Refused, _settings
 from agent_bridge.cli.logs import _open_log
 from agent_bridge.herdr import Herdr, HerdrError, spawn_server
-from agent_bridge.saved_agents import (
-    agents_file,
-    load as load_agents,
-    locked,
-    merge,
-    save as save_agents,
-    snapshot,
-)
-from agent_bridge.state import (
-    StateError,
-    load_or_create,
-    state_file,
-)
+from agent_bridge.saved.models import SavedAgent
+from agent_bridge.saved.snapshot import snapshot
+from agent_bridge.saved.store import SavedAgentsStore, agents_file
+from agent_bridge.state import HostStateStore, StateError, state_file
 
 # How long start-herdr waits for the server it started to answer: 30 looks, 0.5 s apart.
 HERDR_START_LOOKS, HERDR_START_POLL_S = 30, 0.5
@@ -43,7 +34,9 @@ def _serve(run: Callable[..., None], log_file: Path | None) -> int:
     try:
         settings = _settings()
         path = state_file()
-        app = create_app(settings, state=load_or_create(path), state_path=path)
+        app = create_app(
+            settings, state=HostStateStore(path).load_or_create(), state_path=path
+        )
         # uvicorn's loggers then reach the log file too, through the root logger.
         options = {"log_config": None} if handler else {}
         run(app, host=settings.host, port=settings.port, server_header=False, **options)
@@ -117,21 +110,22 @@ def _save_agents() -> int:
         )
         return OK
     herdr = Herdr(binary=settings.herdr_bin)
-    path = agents_file()
+    store = SavedAgentsStore(agents_file())
+    path = store.path
     try:
-        seen = asyncio.run(snapshot(herdr))
-        with locked(path):
+        found = asyncio.run(snapshot(herdr))
+
+        def seen() -> list[SavedAgent]:
             # An agent the service stopped during the snapshot was forgotten already, and the
             # service's own record of stops isn't here. stop_agent closes the pane before it
             # forgets, so keeping only terminals herdr still has, checked under the lock that
             # forget takes too, never writes a stopped agent back.
             live = {pane.terminal_id for pane in asyncio.run(herdr.list_panes())}
-            seen = [agent for agent in seen if agent.terminal_id in live]
-            saved = load_agents(path, for_writing=True)
-            # Counts no misses: herdr may have just restarted, and a miss would get an agent
-            # forgotten at the restore. Ageing entries is left to the service's saves.
-            kept = merge(saved.agents, seen, restarted=True)
-            save_agents(path, saved.model_copy(update={"agents": kept}))
+            return [agent for agent in found if agent.terminal_id in live]
+
+        # Counts no misses: herdr may have just restarted, and a miss would get an agent
+        # forgotten at the restore. Ageing entries is left to the service's saves.
+        kept = store.merge_and_write(seen, restarted=True)
     except (HerdrError, OSError, StateError) as error:
         raise _Refused(f"Couldn't save the agents: {error}") from None
     print(f"Saved {len(kept)} agents to {path}.")

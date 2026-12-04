@@ -24,7 +24,7 @@ from agent_bridge.install.common import (
     warn_about_settings_in_env,
 )
 from agent_bridge.install.flow.model import Installed, Options, Plan, Service, System
-from agent_bridge.state import Gateway, StateError, load
+from agent_bridge.state import Gateway, HostStateStore, StateError
 
 DEFAULT_PORT = 8765
 
@@ -183,7 +183,7 @@ def _installed(service: Service) -> Installed:
 
 def _enrolled(service: Service) -> Gateway | None:
     try:
-        state = load(service.state_file)
+        state = HostStateStore(service.state_file).load()
     except StateError as error:
         raise Refused(str(error)) from None
     return state.gateway if state is not None else None

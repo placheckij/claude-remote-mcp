@@ -17,19 +17,20 @@ import httpx
 import pytest
 
 from agent_bridge import cli, gateway
-from agent_bridge.cli import check, enrollment, logs, platforms, services
+from agent_bridge.cli import check, logs, platforms, services
 from agent_bridge.config import Settings
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrPane, ServerStatus
-from agent_bridge.saved_agents import (
-    SavedAgent,
-    SavedAgents,
-    agents_file,
-    load as load_agents,
-    save as save_agents,
-)
-from agent_bridge.state import Gateway, State, StateError, load, save
+from agent_bridge.saved.models import SavedAgent, SavedAgents
+from agent_bridge.saved.store import agents_file
+from agent_bridge.state import Gateway, HostStateStore, State, StateError
 from fakes import FakeRunner, ok
+from stores import (
+    load_agents,
+    load_state as load,
+    save_agents,
+    save_state as save,
+)
 
 TOKEN = "t" * 32
 STRING = "crm1@192.168.1.10:8766#" + "a" * 24
@@ -547,12 +548,14 @@ def test_enroll_exits_5_with_how_to_retry_when_the_state_cant_be_saved(
         200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 2}
     )
 
-    def full(path: Path, state: State) -> None:
-        if state.gateway is not None:
-            raise StateError(f"Can't write {path} (No space left on device).")
-        save(path, state)
+    real_save = HostStateStore.save
 
-    monkeypatch.setattr(enrollment, "save", full)
+    def full(self: HostStateStore, state: State) -> None:
+        if state.gateway is not None:
+            raise StateError(f"Can't write {self.path} (No space left on device).")
+        real_save(self, state)
+
+    monkeypatch.setattr(HostStateStore, "save", full)
 
     code, _, err = run(capsys, "enroll", STRING)
 
@@ -743,10 +746,10 @@ def test_rename_exits_5_when_the_gateway_renamed_it_but_the_state_cant_be_saved(
         200, json={"name": "studio", **JOINED}
     )
 
-    def full(path: Path, gateway: Gateway, name: str) -> None:
-        raise StateError(f"Can't write {path} (No space left on device).")
+    def full(self: HostStateStore, gateway: Gateway, name: str) -> None:
+        raise StateError(f"Can't write {self.path} (No space left on device).")
 
-    monkeypatch.setattr(enrollment, "rename", full)
+    monkeypatch.setattr(HostStateStore, "rename", full)
 
     code, _, err = run(capsys, "rename", "studio")
 

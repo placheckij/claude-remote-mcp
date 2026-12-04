@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 
 from agent_bridge.config import Settings
-from agent_bridge.state import State, StateError, rename
+from agent_bridge.state import HostStateStore, State, StateError
 
 log = logging.getLogger(__name__)
 
@@ -141,7 +141,7 @@ async def keep_address(
         )
         if path is not None:
             try:
-                rename(path, gateway, name)
+                HostStateStore(path).rename(gateway, name)
             except StateError as error:
                 log.warning("%s", error)
         return

@@ -10,16 +10,18 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
-from agent_bridge import saved_agents
 from agent_bridge.agents import AgentService
 from agent_bridge.app import create_app
 from agent_bridge.config import Settings
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrPane
 from agent_bridge.restore import agents_json, probe, restore, watch, watcher
-from agent_bridge.saved_agents import SavedAgent, SavedAgents, agents_file, load, save
+from agent_bridge.saved.models import SavedAgent, SavedAgents
+from agent_bridge.saved.snapshot import snapshot
+from agent_bridge.saved.store import SavedAgentsStore, agents_file
 from agent_bridge.state import StateError
 from fakes import FakeRunner, err, ok
+from stores import load_agents as load, save_agents as save
 
 TOKEN = "t" * 32
 UUID = "11111111-2222-3333-4444-555555555555"
@@ -1260,8 +1262,6 @@ def test_a_pane_stopped_while_the_restore_decides_to_keep_its_agent_doesnt_bring
 def test_a_restore_kept_entry_for_a_stopped_conversation_goes_even_if_the_stops_forget_failed(
     path: Path, folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_bridge import agents as agents_module
-
     resumed = pane("w2:p1", "t-r", session=UUID, cwd=str(folder))
     kept = entry(
         folder,
@@ -1283,7 +1283,7 @@ def test_a_restore_kept_entry_for_a_stopped_conversation_goes_even_if_the_stops_
     def held(*args, **kwargs):
         raise TimeoutError("agents.json.lock is held by another process.")
 
-    monkeypatch.setattr(agents_module, "forget", held)
+    monkeypatch.setattr(SavedAgentsStore, "forget", held)
     service = AgentService(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)),
         Herdr(runner=runner_for([resumed])),
@@ -2077,25 +2077,31 @@ def test_agents_json_is_read_under_its_lock_off_the_event_loop(
     # may be waited for, which mustn't hold up the event loop.
     held: list[bool] = []
     reads: list[tuple[bool, bool]] = []
-    real_locked, real_load = agents_json.locked, agents_json.load
+    real_locked = SavedAgentsStore.locked
+    real_strict = SavedAgentsStore.load_strict
+    real_for_writing = SavedAgentsStore.load_for_writing
 
     @contextlib.contextmanager
-    def recording(locked_path: Path):
-        with real_locked(locked_path):
+    def recording(self: SavedAgentsStore):
+        with real_locked(self):
             held.append(True)
             try:
                 yield
             finally:
                 held.pop()
 
-    def checked(read_path: Path, **kwargs: bool):
-        reads.append(
-            (bool(held), threading.current_thread() is threading.main_thread())
-        )
-        return real_load(read_path, **kwargs)
+    def checked(real):
+        def read(self: SavedAgentsStore):
+            reads.append(
+                (bool(held), threading.current_thread() is threading.main_thread())
+            )
+            return real(self)
 
-    monkeypatch.setattr(agents_json, "locked", recording)
-    monkeypatch.setattr(agents_json, "load", checked)
+        return read
+
+    monkeypatch.setattr(SavedAgentsStore, "locked", recording)
+    monkeypatch.setattr(SavedAgentsStore, "load_strict", checked(real_strict))
+    monkeypatch.setattr(SavedAgentsStore, "load_for_writing", checked(real_for_writing))
     run(runner_for([]), path, [entry(folder, session_id=UUID)], tmp_path)
     asyncio.run(watcher._restarted(Herdr(runner=runner_for([])), path, True))
 
@@ -2108,16 +2114,16 @@ def test_the_watcher_leaves_out_an_agent_stopped_while_it_waited_for_the_file(
 ) -> None:
     gone = entry(folder, terminal_id="t-gone")
     rounds = Rounds(monkeypatch, path, [[], [gone]], [])
-    real_locked = agents_json.locked
+    real_locked = SavedAgentsStore.locked
 
     @contextlib.contextmanager
-    def stopped_meanwhile(locked_path: Path):
+    def stopped_meanwhile(self: SavedAgentsStore):
         # stop_agent marks the agent stopped and forgets it just before the watcher gets the lock.
         rounds.service.stopped.add("t-gone")
-        with real_locked(locked_path):
+        with real_locked(self):
             yield
 
-    monkeypatch.setattr(agents_json, "locked", stopped_meanwhile)
+    monkeypatch.setattr(SavedAgentsStore, "locked", stopped_meanwhile)
     rounds.watch(1)
     assert rounds.files == [[]]
 
@@ -2562,7 +2568,7 @@ def test_the_watcher_takes_a_bad_answer_as_one_failed_round(
     runner = FakeRunner({("agent", "list"): ok({"agents": [{"agent": "claude"}]})})
     rounds = Rounds(monkeypatch, path, [], [])
     rounds.rounds = 2
-    monkeypatch.setattr(watcher, "snapshot", saved_agents.snapshot)
+    monkeypatch.setattr(watcher, "snapshot", snapshot)
 
     async def watch_bad_answers() -> None:
         await watch(rounds.service, Herdr(runner=runner), path, sleep=rounds.sleep)
@@ -2968,16 +2974,16 @@ def test_a_restore_that_couldnt_read_agents_json_runs_again_next_round(
 
 def lock_held_for_forget(monkeypatch: pytest.MonkeyPatch) -> None:
     """The restore's first forget times out on agents.json's lock."""
-    real_forget = agents_json.forget
+    real_forget = SavedAgentsStore.forget
     calls = [0]
 
-    def flaky(forget_path: Path, terminal_id: str) -> None:
+    def flaky(self: SavedAgentsStore, terminal_id: str) -> None:
         calls[0] += 1
         if calls[0] == 1:
             raise TimeoutError("agents.json.lock is held by another process.")
-        real_forget(forget_path, terminal_id)
+        real_forget(self, terminal_id)
 
-    monkeypatch.setattr(agents_json, "forget", flaky)
+    monkeypatch.setattr(SavedAgentsStore, "forget", flaky)
 
 
 def test_an_entry_whose_forget_failed_doesnt_set_off_another_restore(

@@ -27,11 +27,8 @@ from agent_bridge.gateway import (
 from agent_bridge.host import API_VERSION
 from agent_bridge.state import (
     Gateway,
+    HostStateStore,
     StateError,
-    load,
-    load_or_create,
-    rename,
-    save,
     state_file,
 )
 
@@ -42,8 +39,8 @@ def _enroll(string: str) -> int:
     except ValueError as error:
         raise _Refused(str(error)) from None
     settings = _settings()
-    path = state_file()
-    state = load_or_create(path)
+    store = HostStateStore(state_file())
+    state = store.load_or_create()
     try:
         reply = asyncio.run(enroll(gateway_url, secret, state, settings))
     except GatewayUnreachable as error:
@@ -57,7 +54,7 @@ def _enroll(string: str) -> int:
         url=gateway_url, gateway_id=reply["gateway_id"], name=reply["name"]
     )
     try:
-        save(path, state.model_copy(update={"gateway": gateway}))
+        store.save(state.model_copy(update={"gateway": gateway}))
     except StateError as error:
         # The gateway has it already; enrolling again replaces that record.
         print(
@@ -81,8 +78,8 @@ def _rename(name: str) -> int:
     file's AGENT_BRIDGE_NAME is the setups' to write."""
     if _format(check_name_format, name, "The name") != OK:
         return INVALID
-    path = state_file()
-    state = load(path)
+    store = HostStateStore(state_file())
+    state = store.load()
     gateway = state.gateway if state else None
     if state is None or gateway is None:
         print(
@@ -113,7 +110,7 @@ def _rename(name: str) -> int:
         print(f"The gateway refused: {error}\n{by_hand}", file=sys.stderr)
         return FAILED
     try:
-        rename(path, gateway, reply["name"])
+        store.rename(gateway, reply["name"])
     except StateError as error:
         # The gateway has the new name already, so its command for the old one would fail.
         print(
@@ -127,8 +124,8 @@ def _rename(name: str) -> int:
 
 
 def _unenroll() -> int:
-    path = state_file()
-    state = load(path)
+    store = HostStateStore(state_file())
+    state = store.load()
     gateway = state.gateway if state else None
     if state is None or gateway is None:
         print("Not enrolled with a gateway.")
@@ -149,7 +146,7 @@ def _unenroll() -> int:
         if error.code != "not_enrolled":
             print(f"The gateway refused: {error}\n{by_hand}", file=sys.stderr)
             return OK
-    save(path, state.model_copy(update={"gateway": None}))
+    store.save(state.model_copy(update={"gateway": None}))
     print(
         f"Left the gateway at {gateway.url}; {gateway.name} is no longer one of its hosts."
     )

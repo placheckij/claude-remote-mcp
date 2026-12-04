@@ -16,12 +16,7 @@ from agent_bridge.gateway import (
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import ServerStatus
 from agent_bridge.install.herdr_config import default_claude_config, has_claude_hook
-from agent_bridge.state import (
-    env_file,
-    load,
-    rename,
-    state_file,
-)
+from agent_bridge.state import HostStateStore, env_file, state_file
 
 
 def _check() -> int:
@@ -57,7 +52,7 @@ def _check() -> int:
         # Only a note: agents started there by hand still come back, as their folder's latest
         # conversation, and setup leaves your own config to you.
         print("--    herdr's Claude hook isn't in the default Claude config")
-    state = load(state_file())
+    state = HostStateStore(state_file()).load()
     try:
         info = httpx.get(
             f"{settings.url}/info",
@@ -81,7 +76,7 @@ def _check() -> int:
                 "name"
             ]
             report(True, f"the gateway at {state.gateway.url} has this host as {name}")
-            rename(state_file(), state.gateway, name)
+            HostStateStore(state_file()).rename(state.gateway, name)
         except GatewayError as error:
             hint = f" {ENROLL_AGAIN}" if error.code in NOT_KNOWN else ""
             report(
