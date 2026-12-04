@@ -39,10 +39,14 @@ AGENT = {
     "status": "idle",
     "cwd": "/home/me/projects/webapp",
     "workspace_id": "w1",
+    "question": None,
     "project": "webapp",
+    "account": None,
+    "context": None,
 }
 INFO = {
     "api_version": 2,
+    "bridge_id": None,
     "name": "mac",
     "platform": "darwin",
     "bridge_version": "0.1.0",
@@ -447,6 +451,9 @@ def test_send_prompt_says_the_agents_account(
             "agent": {**AGENT, "status": "done", "account": "work"},
             "output": {"text": "⏺ PONG", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     text = call_tool(
@@ -454,16 +461,6 @@ def test_send_prompt_says_the_agents_account(
     )[1]
     assert text.startswith(
         "Agent is done.\nw1:p1 · webapp · done · webapp · work account\n---\n"
-    )
-
-
-def test_list_agents_by_account_says_an_old_host_cant_tell(
-    client: TestClient, fake: FakeAgentBridge
-) -> None:
-    fake.routes[("GET", "/agents")] = httpx.Response(200, json=[AGENT])
-    assert call_tool(client, "list_agents", account="work") == (
-        False,
-        "No agents on the work account.\nmac can't tell agents' accounts: update its agent-bridge.",
     )
 
 
@@ -498,7 +495,7 @@ def test_an_agent_that_asked_something_is_waiting_for_an_answer(
     )
     assert call_tool(client, "agent_details", agent_id="w1:p1") == (
         False,
-        f"{expected}\n  context unknown (its agent-bridge is too old to tell)",
+        f"{expected}\n  context unknown",
     )
 
 
@@ -554,6 +551,9 @@ def test_a_prompt_that_ends_in_a_question_says_to_relay_it(
             "agent": ASKING,
             "output": {"text": "⏺ Fixed.", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -575,6 +575,9 @@ def test_send_prompt_reports_status_and_output(
             "agent": {**AGENT, "status": "done"},
             "output": {"text": "⏺ PONG", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -606,6 +609,9 @@ def test_send_prompt_flags_blocked_and_timed_out(
             "agent": {**AGENT, "status": "blocked"},
             "output": output,
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     assert (
@@ -620,6 +626,9 @@ def test_send_prompt_flags_blocked_and_timed_out(
             "agent": {**AGENT, "status": "working"},
             "output": output,
             "timed_out": True,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     text = call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="x")[
@@ -638,6 +647,9 @@ def test_wait_for_agent_reports_how_it_ended(
             "agent": {**AGENT, "status": "done"},
             "output": {"text": "Tests pass", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -689,6 +701,9 @@ def test_answer_agent_can_wait_for_the_result(
             "agent": {**AGENT, "status": "idle"},
             "output": {"text": "Removed.", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -810,6 +825,9 @@ def test_the_longest_wait_ends_before_claude_gives_up(
             "agent": AGENT,
             "output": {"text": "", "truncated": False},
             "timed_out": True,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     call_tool(client, tool, agent_id="w1:p1", wait_seconds=20, **arguments)
@@ -829,6 +847,9 @@ def test_waits_default_to_the_longest_one_that_comes_back(
             "agent": {**AGENT, "status": "working"},
             "output": {"text": "", "truncated": False},
             "timed_out": True,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -871,7 +892,7 @@ def test_start_agent_leaves_the_project_to_the_agent_host(
     # agent-bridge resolves names, checks paths and names the agent after the folder; the
     # gateway never reads a path, so a Windows host's paths pass as they are.
     fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
+        201, json={**AGENT, "id": "w9:p1", "remote_control": "on"}
     )
     is_error, text = call_tool(client, "start_agent", project=project)
     assert not is_error and text.startswith("Started w9:p1")
@@ -913,7 +934,7 @@ def test_a_start_ends_before_claude_gives_up(
 ) -> None:
     # It used to wait 120 s for agent-bridge, long after voice mode had dropped the call.
     fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
+        201, json={**AGENT, "id": "w9:p1", "remote_control": "on"}
     )
     call_tool(client, "start_agent", project="webapp")
     assert fake.requests[-1].extensions["timeout"]["read"] <= CLIENT_PATIENCE_S
@@ -932,7 +953,7 @@ def test_asking_the_host_about_itself_counts_against_the_start(
 
     fake.routes[("GET", "/info")] = slow_info
     fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
+        201, json={**AGENT, "id": "w9:p1", "remote_control": "on"}
     )
     call_tool(client, "start_agent", project="webapp")
     info, start = (request.extensions["timeout"]["read"] for request in fake.requests)
@@ -998,7 +1019,6 @@ def test_start_agent_leaves_remote_control_off_when_asked(
             "blocked",
             "Remote Control is off: the account's organization doesn't allow it.",
         ),
-        (True, None, "Remote Control is off: update mac's agent-bridge to turn it on."),
         (
             False,
             "on",
@@ -1007,13 +1027,9 @@ def test_start_agent_leaves_remote_control_off_when_asked(
     ],
 )
 def test_start_agent_says_when_remote_control_is_not_as_asked(
-    client: TestClient, fake: FakeAgentBridge, asked: bool, state: str | None, note: str
+    client: TestClient, fake: FakeAgentBridge, asked: bool, state: str, note: str
 ) -> None:
-    answer = (
-        {**AGENT, "id": "w9:p1"}
-        if state is None
-        else {**AGENT, "id": "w9:p1", "remote_control": state}
-    )
+    answer = {**AGENT, "id": "w9:p1", "remote_control": state}
     fake.routes[("POST", "/agents")] = httpx.Response(201, json=answer)
     is_error, text = call_tool(
         client, "start_agent", project="webapp", remote_control=asked
@@ -1024,11 +1040,36 @@ def test_start_agent_says_when_remote_control_is_not_as_asked(
     )
 
 
+def test_a_start_answer_without_a_field_is_refused(
+    client: TestClient, fake: FakeAgentBridge
+) -> None:
+    # A current agent-bridge always says whether Remote Control is on.
+    fake.routes[("POST", "/agents")] = httpx.Response(
+        201, json={**AGENT, "id": "w9:p1"}
+    )
+    is_error, text = call_tool(client, "start_agent", project="webapp")
+    assert is_error and text.endswith(
+        "The agent host's answer couldn't be used; update its agent-bridge."
+    )
+
+
+def test_agent_details_without_the_context_is_refused(
+    client: TestClient, fake: FakeAgentBridge
+) -> None:
+    without_context = {key: value for key, value in AGENT.items() if key != "context"}
+    fake.routes[("GET", "/agents/w1:p1")] = httpx.Response(200, json=without_context)
+    is_error, text = call_tool(client, "agent_details", agent_id="w1:p1")
+    assert is_error and text.endswith(
+        "The agent host's answer couldn't be used; update its agent-bridge."
+    )
+
+
 def test_start_agent_leaves_the_account_to_the_agent_host(
     client: TestClient, fake: FakeAgentBridge
 ) -> None:
     fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1", "account": "personal"}
+        201,
+        json={**AGENT, "id": "w9:p1", "account": "personal", "remote_control": "on"},
     )
     _, text = call_tool(client, "start_agent", project="webapp")
     assert text.startswith("Started on the personal account: w9:p1")
@@ -1063,7 +1104,7 @@ def test_start_agent_turns_spoken_names_into_slugs(
     client: TestClient, fake: FakeAgentBridge, name: str, slug: str
 ) -> None:
     fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
+        201, json={**AGENT, "id": "w9:p1", "remote_control": "on"}
     )
     response = rpc(
         client,
@@ -1470,6 +1511,9 @@ def test_a_sleeping_agent_host_is_reported_within_seconds(
             "agent": AGENT,
             "output": {"text": "", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     fake.routes[("GET", "/agents")] = httpx.Response(200, json=[])
@@ -1518,6 +1562,8 @@ def test_an_unconfirmed_prompt_tells_the_model_not_to_send_it_again(
             "output": {"text": "> hi", "truncated": False},
             "timed_out": False,
             "unconfirmed": True,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -1572,6 +1618,9 @@ def test_prompt_text_is_capped_at_20000_characters(
             "agent": AGENT,
             "output": {"text": "", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     assert not call_tool(

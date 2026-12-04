@@ -6,7 +6,6 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
-from mcp_gateway.bridge import BridgeError
 from mcp_gateway.hosts import NO_HOSTS, Host, Hosts, gather_hosts, version_problem
 from mcp_gateway.registry import NAME_PATTERN
 from mcp_gateway.replies import context_line, count, with_truncation_note
@@ -33,25 +32,14 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
             if problem:
                 raise _Outdated(problem)
             agents = await host.bridge.list_agents()
-            if not isinstance(agents, list):
-                raise BridgeError(
-                    "The agent host answered /agents with something other than a list of agents."
-                )
             note = None
             if wanted.account is not None:
-                # A bridge before accounts leaves the key out; None is an agent on no account.
-                if any("account" not in agent for agent in agents):
-                    note = f"{host.name} can't tell agents' accounts: update its agent-bridge."
-                elif wanted.account not in [
-                    name.lower() for name in info.get("accounts", [])
-                ]:
+                if wanted.account not in [name.lower() for name in info["accounts"]]:
                     note = f"{host.name} has no {wanted.account} account."
                 # None is an unnamed config or one that couldn't be read: such an agent may be
                 # on this account, so it is counted rather than left out without a word.
                 elif unknown := sum(
-                    1
-                    for a in agents
-                    if a.get("account") is None and wanted.in_project(a)
+                    1 for a in agents if a["account"] is None and wanted.in_project(a)
                 ):
                     note = f"{host.name} has {count(unknown, 'agent')} not known to be on any account."
             lines = [shown(host, agent) for agent in agents if wanted.matches(agent)]
@@ -119,14 +107,8 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
         answers = await gather_hosts(
             asked, agents_on(wanted), None if only_one else LIST_TIMEOUT_S
         )
-        unsure: list[str] = []
         if platform is not None:
-            # Answered without saying (an agent-bridge too old to say): left out, and named.
-            unsure = [
-                f"{one.name} can't say which system it runs: update its agent-bridge."
-                for one, answer in zip(asked, answers, strict=True)
-                if _platform(one) is None and not isinstance(answer, BaseException)
-            ]
+            # A host that answered has said its platform; one that never has is named as down.
             kept = [
                 (one, answer)
                 for one, answer in zip(asked, answers, strict=True)
@@ -134,7 +116,7 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
                 or (_platform(one) is None and isinstance(answer, BaseException))
             ]
             if not kept:
-                return "\n".join(unsure) if unsure else runs_none
+                return runs_none
             asked, answers = [one for one, _ in kept], [answer for _, answer in kept]
         # A host down fails the call only when it was the one asked; among several it is named.
         if len(asked) == 1 and (only_one or not isinstance(answers[0], BaseException)):
@@ -151,8 +133,8 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
                 head = f"No agents{where}." if where else "No agents are running."
             else:
                 head = f"{count(len(listed.lines), 'agent')}{where}:"
-            return "\n".join([head, *listed.lines, *_notes(answers), *unsure])
-        return "\n".join([_by_host(asked, answers, wanted), *unsure])
+            return "\n".join([head, *listed.lines, *_notes(answers)])
+        return _by_host(asked, answers, wanted)
 
     @mcp.tool(annotations=READ_ONLY)
     async def agent_details(agent_id: AgentId, sender: AnySender = None) -> str:
@@ -181,7 +163,8 @@ PLATFORM_NAMES = {"macos": "macOS", "linux": "Linux", "windows": "Windows"}
 
 
 def _platform(host: Host) -> str | None:
-    """What the host last said it runs; None before it said (or from an agent-bridge too old to say)."""
+    """What the host last said it runs; None before it first answered. Read with .get: the
+    registry checks only a saved answer's api_version, and asking the host replaces it."""
     return (host.record.info or {}).get("platform")
 
 

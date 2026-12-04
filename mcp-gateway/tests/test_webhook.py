@@ -706,6 +706,7 @@ BRIDGE_TOKEN = "b" * 32
 BRIDGE_URL = "http://mac.lan:8765"
 INFO = {
     "api_version": 2,
+    "bridge_id": None,
     "name": "mac",
     "platform": "darwin",
     "bridge_version": "0.1.0",
@@ -722,7 +723,10 @@ AGENT = {
     "status": "idle",
     "cwd": "/home/me/projects/webapp",
     "workspace_id": "w1",
+    "question": None,
     "project": "webapp",
+    "account": None,
+    "context": None,
 }
 OTHER_URL = "http://192.168.1.21:9000/events"
 OTHER_SECRET = "o" * 32

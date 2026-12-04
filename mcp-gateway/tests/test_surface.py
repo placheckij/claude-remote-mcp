@@ -29,6 +29,7 @@ HOST = "mcp.example.com"
 BRIDGE_URL = "http://agents.lan:8765"
 INFO = {
     "api_version": 2,
+    "bridge_id": None,
     "name": "mac",
     "platform": "darwin",
     "bridge_version": "0.1.0",

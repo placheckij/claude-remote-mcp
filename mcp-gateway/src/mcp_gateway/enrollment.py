@@ -196,8 +196,8 @@ def enrollment_routes(
             "Enrolled %s at %s (%s, agent-bridge %s), from %s.",
             record.name,
             url,
-            info.get("platform"),
-            info.get("bridge_version"),
+            info["platform"],
+            info["bridge_version"],
             address,
         )
         return _joined(record.name)
@@ -262,7 +262,7 @@ def enrollment_routes(
             ) from None
         finally:
             await bridge.aclose()
-        if info.get("bridge_id") != bridge_id:
+        if info["bridge_id"] != bridge_id:
             raise Refused(
                 422,
                 "bridge_mismatch",

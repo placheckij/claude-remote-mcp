@@ -8,13 +8,13 @@ from typing import Any
 
 
 def describe(agent: dict) -> str:
-    label = agent.get("name") or agent.get("title") or "unnamed"
+    label = agent["name"] or agent["title"] or "unnamed"
     # agent-bridge finds the question an idle or done agent ended its turn with; herdr's
     # status alone would make it sound finished.
-    question = agent.get("question")
+    question = agent["question"]
     status = "waiting for an answer" if question else agent["status"]
     line = f"{agent['id']} · {label} · {status} · {folder(agent)}"
-    if agent.get("account"):
+    if agent["account"]:
         line += f" · {agent['account']} account"
     return f"{line}\n  Asked: {question}" if question else line
 
@@ -22,9 +22,7 @@ def describe(agent: dict) -> str:
 def context_line(agent: dict) -> str:
     """How full the agent's context window is, e.g. "  context 34% (340k/1M)". Leaders parse it
     (fleet-deputy's succession rule), so keep its shape: "  context unknown" when the host
-    can't tell, with a reason in brackets when its agent-bridge is too old to."""
-    if "context" not in agent:
-        return "  context unknown (its agent-bridge is too old to tell)"
+    can't tell."""
     use = agent["context"]
     if not use:
         return "  context unknown"
@@ -45,7 +43,7 @@ def tokens(n: int) -> str:
 def folder(agent: dict) -> str:
     """Where the agent works: its project, as the user said it to start_agent ("webapp"),
     not the whole path; outside every project, its full path."""
-    return agent.get("project") or agent.get("cwd") or "?"
+    return agent["project"] or agent["cwd"] or "?"
 
 
 def count(n: int, noun: str) -> str:
@@ -55,7 +53,7 @@ def count(n: int, noun: str) -> str:
 def report(result: dict, wait_seconds: int) -> str:
     """Status headline, the agent line, then its latest output."""
     agent = result["agent"]
-    if result.get("unconfirmed"):
+    if result["unconfirmed"]:
         head = (
             "The prompt was typed, but the agent hasn't started on it yet. Check with "
             "wait_for_agent; don't send it again."
@@ -66,7 +64,7 @@ def report(result: dict, wait_seconds: int) -> str:
         head = (
             "The agent is waiting for an approval. Ask the user, then use answer_agent."
         )
-    elif agent.get("question"):
+    elif agent["question"]:
         head = "The agent asked a question. Tell the user, then send their answer with send_prompt."
     else:
         head = f"Agent is {agent['status']}."
@@ -95,10 +93,10 @@ def not_sent_blocked(approval: dict | None) -> str:
 
 def handed_over(result: dict, agent: dict) -> str:
     """An agent's prompt, sent without waiting: how it went, and the agent."""
-    if result.get("unconfirmed"):
+    if result["unconfirmed"]:
         head = "Typed, but the agent hasn't started on it yet. Don't send it again: check later with wait_for_agent."
     elif agent["status"] == "blocked":
-        approval = result.get("approval")
+        approval = result["approval"]
         head = "Sent, and the agent now waits for an approval"
         head = (
             f"{head}.\n{approval_text(approval)}"
@@ -109,7 +107,7 @@ def handed_over(result: dict, agent: dict) -> str:
         head = "Queued: the agent is busy and takes the message in at its next step."
     else:
         head = "Sent: the agent was idle and is starting on it."
-    if not result.get("unconfirmed") and agent["status"] != "blocked":
+    if not result["unconfirmed"] and agent["status"] != "blocked":
         head += " Not waited for: use wait_for_agent to see its answer."
     return f"{head}\n{describe(agent)}"
 
