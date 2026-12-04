@@ -3,7 +3,7 @@ restarts: each in a workspace of its own, on its account, with its arguments and
 can, its conversation. A restored agent is never sent a prompt.
 """
 
-from agent_bridge.restore.run import restore
-from agent_bridge.restore.watcher import watch
+from agent_bridge.restore.run import Restorer
+from agent_bridge.restore.watcher import Watcher
 
-__all__ = ["restore", "watch"]
+__all__ = ["Restorer", "Watcher"]

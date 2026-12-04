@@ -28,7 +28,7 @@ from agent_bridge.auth import require_token
 from agent_bridge.errors import install_error_handlers
 from agent_bridge.gateway import keep_address
 from agent_bridge.herdr import Herdr
-from agent_bridge.restore import watch
+from agent_bridge.restore import Restorer, Watcher
 from agent_bridge.routes import router
 from agent_bridge.saved.store import SavedAgentsStore, agents_file
 from agent_bridge.settings import Settings
@@ -86,6 +86,7 @@ def create_app(
     state_path: Path | None = None,
 ) -> FastAPI:
     cli = herdr or Herdr(binary=settings.herdr_bin)
+    watcher: Watcher | None = None
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -94,10 +95,8 @@ def create_app(
         if state is not None and state.gateway is not None and settings.url is not None:
             report = asyncio.create_task(keep_address(state, settings, state_path))
         keep_saved = None
-        if settings.restore_agents:
-            keep_saved = asyncio.create_task(
-                watch(app.state.services.lifecycle, cli, agents_file())
-            )
+        if watcher is not None:
+            keep_saved = asyncio.create_task(watcher.run())
         else:
             # Also when restore was turned off in the env file rather than by setup.
             await asyncio.to_thread(_drop_saved_agents)
@@ -118,8 +117,14 @@ def create_app(
     bridge_id = state.bridge_id if state is not None else None
     # With restore off, agents.json is neither made nor kept: a stale one would bring back
     # agents long gone once restore is on again.
-    saved_path = agents_file() if settings.restore_agents else None
-    app.state.services = build_services(settings, cli, bridge_id, saved_path=saved_path)
+    store = SavedAgentsStore(agents_file()) if settings.restore_agents else None
+    app.state.services = build_services(
+        settings, cli, bridge_id, saved_path=store.path if store else None
+    )
+    if store is not None:
+        services = app.state.services
+        restorer = Restorer(cli, services.lifecycle, services.accounts, store)
+        watcher = Watcher(cli, store, services.lifecycle.ledger, restorer.run)
     install_error_handlers(app)
     app.include_router(router)
     return app
