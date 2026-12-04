@@ -1,32 +1,10 @@
-"""The tools' hints and argument types: what claude.ai may pass, checked before a tool
-runs."""
+"""The tools' argument types: what claude.ai may pass, checked before a tool runs."""
 
 from typing import Annotated, Any
 
-from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import AfterValidator, Field
 
 from mcp_gateway.state.registry import NAME_PATTERN
-
-
-# Every tool sets all four hints: some directories (OpenAI's) reject a tool missing any.
-# Idempotent means a repeated call changes nothing more, so a client may retry it.
-def _hints(read_only: bool, destructive: bool, idempotent: bool) -> ToolAnnotations:
-    return ToolAnnotations(
-        read_only_hint=read_only,
-        destructive_hint=destructive,
-        idempotent_hint=idempotent,
-        open_world_hint=False,
-    )
-
-
-READ_ONLY = _hints(read_only=True, destructive=False, idempotent=True)
-ACTION = _hints(read_only=False, destructive=False, idempotent=False)
-# The agent's own name doesn't count as taken, so renaming it again gives the same name.
-RENAME = _hints(read_only=False, destructive=False, idempotent=True)
-DESTRUCTIVE = _hints(read_only=False, destructive=True, idempotent=False)
-# herdr never reuses a closed pane's id, so stopping again can't close another agent.
-STOP = _hints(read_only=False, destructive=True, idempotent=True)
 
 # Checked here so nothing else (paths, query strings, options) ends up in the bridge's URL.
 AgentId = Annotated[
@@ -90,3 +68,14 @@ def _no_nul(value: str) -> str:
     if "\x00" in value:
         raise ValueError("must not contain NUL characters")
     return value
+
+
+PromptText = Annotated[
+    str,
+    Field(
+        min_length=1,
+        max_length=MAX_PROMPT_CHARS,
+        description="The prompt, as the user said it.",
+    ),
+    AfterValidator(_no_nul),
+]

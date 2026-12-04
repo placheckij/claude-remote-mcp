@@ -12,15 +12,10 @@ from pydantic import AfterValidator, Field
 
 from mcp_gateway.bridge import WAIT_MARGIN_S, BridgeError, BridgeTimeout, Info
 from mcp_gateway.fleet import Answered, Fleet, Host, NoHosts
-from mcp_gateway.replies import count, handed_over, not_sent_blocked
-from mcp_gateway.state.registry import NAME_PATTERN
-from mcp_gateway.tools.inputs import (
-    ACTION,
-    DESTRUCTIVE,
+from mcp_gateway.operations.params import (
     MAX_PROMPT_CHARS,
     MAX_WAIT_SECONDS,
     OWNER,
-    READ_ONLY,
     AgentId,
     AnySender,
     Lines,
@@ -28,7 +23,10 @@ from mcp_gateway.tools.inputs import (
     WaitSeconds,
     _no_nul,
 )
-from mcp_gateway.tools.shared import LIST_TIMEOUT_S, _and, _Wanted, helpers
+from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _and, _Wanted, helpers
+from mcp_gateway.replies import count, handed_over, not_sent_blocked
+from mcp_gateway.state.registry import NAME_PATTERN
+from mcp_gateway.tools.adapter import ACTION, DESTRUCTIVE, READ_ONLY
 
 log = logging.getLogger(__name__)
 

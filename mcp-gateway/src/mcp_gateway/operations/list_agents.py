@@ -1,9 +1,7 @@
-"""list_agents, agent_details and read_output: what runs where, and what it shows."""
+"""list_agents: what runs where."""
 
 from typing import Annotated, Literal
 
-from mcp.server.mcpserver import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from mcp_gateway.bridge import Info
@@ -16,18 +14,24 @@ from mcp_gateway.fleet import (
     HostOutdated,
     NoHosts,
     Outdated,
+    Refusal,
 )
-from mcp_gateway.replies import context_line, count, with_truncation_note
+from mcp_gateway.operations.operation import Effect, Reply
+from mcp_gateway.operations.params import AnySender
+from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _and, _Wanted, helpers
+from mcp_gateway.replies import count
 from mcp_gateway.state.registry import NAME_PATTERN
-from mcp_gateway.tools.inputs import MAX_LINES, READ_ONLY, AgentId, AnySender
-from mcp_gateway.tools.shared import LIST_TIMEOUT_S, _and, _Wanted, helpers
 
 
-def register(mcp: MCPServer, fleet: Fleet) -> None:
-    """Add list_agents, agent_details and read_output to `mcp`."""
-    call, shown, _ = helpers(fleet)
+class ListAgents:
+    name = "list_agents"
+    effect = Effect.READ_ONLY
 
-    def agents_on(wanted: _Wanted):
+    def __init__(self, fleet: Fleet):
+        self.fleet = fleet
+        _, self._shown, _ = helpers(fleet)
+
+    def _agents_on(self, wanted: _Wanted):
         async def agents_on(host: Host, info: Info) -> _Listed:
             """The host's wanted agents, one line each. Described here, inside ask_each,
             so one host's odd answer fails that host only, not the whole list."""
@@ -42,13 +46,15 @@ def register(mcp: MCPServer, fleet: Fleet) -> None:
                     1 for a in agents if a.account is None and wanted.in_project(a)
                 ):
                     note = f"{host.name} has {count(unknown, 'agent')} not known to be on any account."
-            lines = [shown(host, agent) for agent in agents if wanted.matches(agent)]
+            lines = [
+                self._shown(host, agent) for agent in agents if wanted.matches(agent)
+            ]
             return _Listed(lines, note)
 
         return agents_on
 
-    @mcp.tool(annotations=READ_ONLY)
-    async def list_agents(
+    async def run(
+        self,
         host: Annotated[
             str | None,
             Field(
@@ -80,10 +86,11 @@ def register(mcp: MCPServer, fleet: Fleet) -> None:
             ),
         ] = None,
         sender: AnySender = None,
-    ) -> str:
+    ) -> Reply:
         """List the Claude Code agents on every agent host with id, name, status, folder and
         account. Give host, platform, project or account only when the user asks for those
         agents. A host that doesn't answer is named, and the others are still listed."""
+        fleet = self.fleet
         everywhere = fleet.all()
         if not everywhere:
             raise NoHosts()
@@ -99,13 +106,13 @@ def register(mcp: MCPServer, fleet: Fleet) -> None:
                 one for one in asked if _platform(one) in (None, PLATFORMS[platform])
             ]
             if not asked:
-                return runs_none
+                return Reply(runs_none)
         wanted = _Wanted(project, account)
         # One host waits as long as before there were several: there is nothing else to list.
         # Named, or the only host set up; one a platform filter left among several is not.
         only_one = host is not None or len(everywhere) == 1
         answers = await fleet.ask_each(
-            asked, agents_on(wanted), None if only_one else LIST_TIMEOUT_S
+            asked, self._agents_on(wanted), None if only_one else LIST_TIMEOUT_S
         )
         if platform is not None:
             # A host that answered has said its platform; one that never has is named as down.
@@ -116,14 +123,14 @@ def register(mcp: MCPServer, fleet: Fleet) -> None:
                 or (_platform(answer.host) is None and not isinstance(answer, Answered))
             ]
             if not answers:
-                return runs_none
+                return Reply(runs_none)
         # A host down fails the call only when it was the one asked; among several it is named.
         if len(answers) == 1 and (only_one or isinstance(answers[0], Answered)):
             (one,) = answers
             if isinstance(one, Outdated):
                 raise HostOutdated(one.problem)
             if isinstance(one, Failed):
-                raise ToolError(str(one.error)) from one.error
+                raise Refusal(str(one.error)) from one.error
             listed = one.answer
             # Picked by host or platform: say which, as other hosts may have agents.
             where = (
@@ -135,28 +142,8 @@ def register(mcp: MCPServer, fleet: Fleet) -> None:
                 head = f"No agents{where}." if where else "No agents are running."
             else:
                 head = f"{count(len(listed.lines), 'agent')}{where}:"
-            return "\n".join([head, *listed.lines, *_notes(answers)])
-        return _by_host(answers, wanted)
-
-    @mcp.tool(annotations=READ_ONLY)
-    async def agent_details(agent_id: AgentId, sender: AnySender = None) -> str:
-        """Show one agent's name, status, folder and how full its context window is."""
-        host, bare = await fleet.route(agent_id)
-        agent = await call(host.bridge.get_agent(bare))
-        return f"{shown(host, agent)}\n{context_line(agent)}"
-
-    @mcp.tool(annotations=READ_ONLY)
-    async def read_output(
-        agent_id: AgentId,
-        lines: Annotated[
-            int, Field(ge=1, le=MAX_LINES, description="How many recent lines.")
-        ] = 20,
-        sender: AnySender = None,
-    ) -> str:
-        """Read the latest lines of an agent's terminal (its recent answer or question)."""
-        host, bare = await fleet.route(agent_id)
-        output = await call(host.bridge.read_output(bare, lines))
-        return with_truncation_note(output)
+            return Reply("\n".join([head, *listed.lines, *_notes(answers)]))
+        return Reply(_by_host(answers, wanted))
 
 
 # list_agents' platforms, as agent-bridge's /info names them and as they are read aloud.

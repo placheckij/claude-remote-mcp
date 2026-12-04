@@ -10,8 +10,10 @@ from starlette.responses import PlainTextResponse
 
 from mcp_gateway.fleet import Fleet, Refusal
 from mcp_gateway.oauth import LOGIN_PATH, GatewayOAuth
+from mcp_gateway.operations import AgentDetails, ListAgents, ReadOutput
 from mcp_gateway.replies import invalid
-from mcp_gateway.tools import lifecycle, listing, prompting
+from mcp_gateway.tools import lifecycle, prompting
+from mcp_gateway.tools.adapter import add_operation
 from mcp_gateway.tools.instructions import INSTRUCTIONS
 from mcp_gateway.webhook import Deliverer
 
@@ -32,7 +34,8 @@ def build_server(
     )
     mcp.custom_route(LOGIN_PATH, methods=["GET", "POST"])(oauth.login)
     # tools/list gives the tools in the order they're registered.
-    listing.register(mcp, fleet)
+    for operation in (ListAgents(fleet), AgentDetails(fleet), ReadOutput(fleet)):
+        add_operation(mcp, operation)
     prompting.register(mcp, fleet)
     lifecycle.register(mcp, fleet)
 
