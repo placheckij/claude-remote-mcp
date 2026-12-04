@@ -3,8 +3,8 @@ agent-bridge, each with its own token.
 
 `mcp-gateway bridges` (cli.py) changes the file while the gateway runs. So every change
 takes bridges.lock and starts from the file as it is on disk, and the gateway reloads the
-file when it sees it changed (reload()). Enrolled bridges (enrollment.py) change their own
-records by their bridge_id.
+file when it sees it changed (reload()). Enrolled bridges (lan/enrollment.py) change
+their own records by their bridge_id.
 """
 
 import logging

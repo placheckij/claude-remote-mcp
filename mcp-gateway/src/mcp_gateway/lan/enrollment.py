@@ -7,11 +7,7 @@ bridge, and adds it. The bridge reports its address on every start (PUT
 /bridges/{id}/address; its /info there is recorded, and a new one is checked the same
 way), renames itself (PUT
 /bridges/{id}/name) and removes itself on uninstall (DELETE /bridges/{id}), all with its
-own token. Other LAN routes (the webhook's) can be handed in to be served the same way.
-
-The routes share the listener with /mcp but serve the LAN only: the tunnel doesn't
-publish them, and they answer 404 to anything it forwarded or that comes from elsewhere.
-Everything else answers 404 to all but loopback, where cloudflared calls from.
+own token. The LAN router (router.py) serves these routes to the LAN only.
 """
 
 import hmac
@@ -19,22 +15,20 @@ import logging
 import secrets
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.routing import Route, Router
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.routing import Route
 
 from mcp_gateway.bridge import AgentBridge, BridgeError, Info
 from mcp_gateway.fleet import API_VERSION
 from mcp_gateway.infra import network
 from mcp_gateway.infra.json_state import InvalidState, JsonState
-from mcp_gateway.infra.network import is_lan, is_loopback
 from mcp_gateway.infra.secrets import check_token, hash_secret
-from mcp_gateway.infra.wording import invalid
+from mcp_gateway.lan.router import Refused, peer, read_body
 from mcp_gateway.state.registry import (
     NameTaken,
     Registry,
@@ -52,17 +46,6 @@ SECRET_BYTES = 12  # 96 bits
 # Wrong secrets in one window: from one address, then from all, which closes it.
 MAX_FAILURES_PER_ADDRESS = 3
 MAX_FAILURES = 10
-# An enrollment is a few hundred bytes.
-MAX_BODY_BYTES = 16 * 1024
-# Cloudflare adds both to every request the tunnel forwards.
-TUNNEL_HEADERS = (b"cf-connecting-ip", b"cf-ray")
-
-
-class Refused(Exception):
-    def __init__(self, status: int, code: str, message: str):
-        super().__init__(message)
-        self.status = status
-        self.code = code
 
 
 class _Window(BaseModel):
@@ -168,17 +151,15 @@ class _NameRequest(BaseModel):
 
 
 def enrollment_routes(
-    app: ASGIApp,
     registry: Registry,
     enrollment: Enrollment,
     connect: Callable[[str, str], AgentBridge],
-    lan_routes: Sequence[Route] = (),
-) -> ASGIApp:
-    """`app` with the enrollment routes, and `lan_routes` beside them, in front of it."""
+) -> list[Route]:
+    """Enroll, and a bridge's own address, name and unenroll, for the LAN router."""
 
     async def enroll(request: Request) -> Response:
-        body = await _body(request, _EnrollRequest)
-        address = _peer(request)
+        body = await read_body(request, _EnrollRequest)
+        address = peer(request)
         enrollment.check(body.secret, address)
         url = _lan_url(body.url)
         _check(check_name_format, body.name, "name")
@@ -202,7 +183,7 @@ def enrollment_routes(
 
     async def update_address(request: Request) -> Response:
         bridge_id = _authorized(request)
-        url = _lan_url((await _body(request, _AddressRequest)).url)
+        url = _lan_url((await read_body(request, _AddressRequest)).url)
         before = registry.find_id(bridge_id)
         info = None
         if before is not None:
@@ -230,7 +211,7 @@ def enrollment_routes(
     async def rename(request: Request) -> Response:
         # As at enrollment, only to a name no other host has; logged, as hosts are named by it.
         bridge_id = _authorized(request)
-        name = (await _body(request, _NameRequest)).name
+        name = (await read_body(request, _NameRequest)).name
         _check(check_name_format, name, "name")
         before = registry.find_id(bridge_id)
         try:
@@ -299,75 +280,37 @@ def enrollment_routes(
             }
         )
 
-    def handled(endpoint):
-        async def handle(request: Request) -> Response:
-            try:
-                return await endpoint(request)
-            except Refused as error:
-                return _error(error.status, error.code, str(error))
-            except UnknownBridge as error:
-                return _error(404, "not_enrolled", str(error))
-            except RegistryError as error:
-                return _error(409, "conflict", str(error))
-            except OSError as error:
-                log.error("Can't save the agent hosts (%s).", error)
-                return _error(
-                    500,
-                    "state_unwritable",
-                    "The gateway couldn't save its agent hosts; see its log.",
-                )
+    return [
+        Route("/enroll", _refusing(enroll), methods=["POST"]),
+        Route(
+            "/bridges/{bridge_id}/address", _refusing(update_address), methods=["PUT"]
+        ),
+        Route("/bridges/{bridge_id}/name", _refusing(rename), methods=["PUT"]),
+        Route("/bridges/{bridge_id}", _refusing(unenroll), methods=["DELETE"]),
+    ]
 
-        return handle
 
-    router = Router(
-        routes=[
-            Route("/enroll", handled(enroll), methods=["POST"]),
-            Route(
-                "/bridges/{bridge_id}/address", handled(update_address), methods=["PUT"]
-            ),
-            Route("/bridges/{bridge_id}/name", handled(rename), methods=["PUT"]),
-            Route("/bridges/{bridge_id}", handled(unenroll), methods=["DELETE"]),
-            *lan_routes,
-        ]
-    )
-    lan_paths = {route.path for route in lan_routes}
+def _refusing(
+    endpoint: Callable[[Request], Awaitable[Response]],
+) -> Callable[[Request], Awaitable[Response]]:
+    """`endpoint`, refusing what the agent hosts' file doesn't allow or can't save."""
 
-    told = False
+    async def handle(request: Request) -> Response:
+        try:
+            return await endpoint(request)
+        except UnknownBridge as error:
+            raise Refused(404, "not_enrolled", str(error)) from None
+        except RegistryError as error:
+            raise Refused(409, "conflict", str(error)) from None
+        except OSError as error:
+            log.error("Can't save the agent hosts (%s).", error)
+            raise Refused(
+                500,
+                "state_unwritable",
+                "The gateway couldn't save its agent hosts; see its log.",
+            ) from None
 
-    async def routes(scope: Scope, receive: Receive, send: Send) -> None:
-        nonlocal told
-        # Only these paths: a Router would also take the lifespan events, which `app` needs.
-        if scope["type"] == "http" and (
-            scope["path"] == "/enroll"
-            or scope["path"].startswith("/bridges/")
-            or scope["path"] in lan_paths
-        ):
-            # Before routing: the Router's 405 for a wrong method, or plain-text 404 for a
-            # wrong path, would tell outsiders which routes exist.
-            if (reason := _outside(Request(scope))) is not None:
-                log.warning("404 %s %s: %s.", scope["method"], scope["path"], reason)
-                await JSONResponse({"error": "not found"}, status_code=404)(
-                    scope, receive, send
-                )
-            else:
-                await router(scope, receive, send)
-        elif scope["type"] != "lifespan" and not _is_loopback(scope):
-            # The rest is for the tunnel, whose cloudflared calls from this host: from the
-            # LAN it would get past the tunnel's path rules.
-            if not told and _forwarded_from_outside(scope):
-                told = True
-                log.error(
-                    "Refusing what the tunnel forwards: uvicorn gave its caller as %s, from X-Forwarded-For, "
-                    "instead of 127.0.0.1. Start it with --no-proxy-headers.",
-                    scope["client"][0],
-                )
-            await JSONResponse({"error": "not found"}, status_code=404)(
-                scope, receive, send
-            )
-        else:
-            await app(scope, receive, send)
-
-    return routes
+    return handle
 
 
 def _lan_url(value: str) -> str:
@@ -379,61 +322,8 @@ def _lan_url(value: str) -> str:
         raise Refused(422, "url_not_private", str(error)) from None
 
 
-def _outside(request: Request) -> str | None:
-    """Why a caller may not use the enrollment routes, or None if it may."""
-    if any(name in TUNNEL_HEADERS for name, _ in request.scope["headers"]):
-        return "forwarded by the tunnel"
-    if not is_lan(_peer(request)):
-        return f"{_peer(request)} isn't on the LAN"
-    return None
-
-
-def _forwarded_from_outside(scope: Scope) -> bool:
-    """A tunnel request whose caller isn't on the LAN: only uvicorn's proxy headers make
-    one, by taking the caller from X-Forwarded-For."""
-    client = scope.get("client")
-    if not client:
-        return False
-    return not is_lan(client[0]) and any(
-        name in TUNNEL_HEADERS for name, _ in scope["headers"]
-    )
-
-
-def _is_loopback(scope: Scope) -> bool:
-    client = scope.get("client")
-    if not client:
-        return False
-    return is_loopback(client[0])
-
-
-def _peer(request: Request) -> str:
-    return request.client.host if request.client else "?"
-
-
-async def _body(request: Request, model: type[BaseModel]):
-    body = b""
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > MAX_BODY_BYTES:
-            raise Refused(413, "too_large", "The request is too large.")
-    try:
-        return model.model_validate_json(body)
-    except ValidationError as error:
-        # Without the input: it may hold the secret or the token.
-        problems = error.errors(include_input=False, include_url=False)
-        raise Refused(
-            422, "invalid_request", f"Invalid request: {invalid(problems)}"
-        ) from None
-
-
 def _check(check: Callable[[str], str], value: str, field: str) -> None:
     try:
         check(value)
     except ValueError as error:
         raise Refused(422, "invalid_request", f"The {field} {error}.") from None
-
-
-def _error(status: int, code: str, message: str) -> Response:
-    return JSONResponse(
-        {"error": {"code": code, "message": message}}, status_code=status
-    )

@@ -20,7 +20,7 @@ OK, FAILED, INVALID, NAME_TAKEN, UNREACHABLE, SAVE_FAILED, OUTDATED = (
 )
 
 
-# The gateway's codes for a host it has no record of with this token (enrollment.py).
+# The gateway's codes for a host it has no record of with this token (lan/enrollment.py).
 NOT_KNOWN = ("not_enrolled", "unauthorized")
 
 

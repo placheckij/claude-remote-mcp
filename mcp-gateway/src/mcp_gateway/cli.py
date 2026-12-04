@@ -1,6 +1,6 @@
 """`mcp-gateway bridges …` adds, lists, renames and removes agent hosts in bridges.json;
-`mcp-gateway enroll` opens a window for agent-bridges to add themselves (enrollment.py);
-`mcp-gateway webhook key` makes the key a webhook service registers with (webhook.py);
+`mcp-gateway enroll` opens a window for agent-bridges to add themselves (lan/enrollment.py);
+`mcp-gateway webhook key` makes the key a webhook service registers with (lan/webhook.py);
 `mcp-gateway setup` installs this version as the service (deploy/setup.sh).
 
 The running gateway takes changes in before its next request. On the gateway host the
@@ -28,11 +28,11 @@ from pydantic import ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from mcp_gateway.bridge import AgentBridge, BridgeError, Info
-from mcp_gateway.enrollment import PREFIX, WINDOW_S, Enrollment
 from mcp_gateway.events import WebhookState
 from mcp_gateway.fleet import Fleet, Host, version_problem
 from mcp_gateway.infra.network import is_lan
 from mcp_gateway.infra.settings import ENV_FILE
+from mcp_gateway.lan.enrollment import PREFIX, WINDOW_S, Enrollment
 from mcp_gateway.state.registry import NAME_PATTERN, Registry, RegistryError
 
 EXAMPLE_URL = "http://192.168.1.20:8765"

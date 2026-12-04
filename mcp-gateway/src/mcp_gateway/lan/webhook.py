@@ -6,7 +6,7 @@ A service sends it to register: its URL, a secret to sign with, and the tools it
 events for. The latest registration is the only one, and is kept in webhook.json too.
 
 KeyCheck (here) checks that key, counting the wrong ones per address. webhook_routes is
-POST/GET /webhook, the LAN-only way to register and to read it back.
+POST/GET /webhook, the LAN-only way (router.py) to register and to read it back.
 """
 
 import hmac
@@ -18,10 +18,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from mcp_gateway.enrollment import Refused, _body, _error, _peer
 from mcp_gateway.events import Deliverer, Registration, WebhookState
 from mcp_gateway.infra.network import BadUrl, check_private_url
 from mcp_gateway.infra.secrets import hash_secret
+from mcp_gateway.lan.router import Refused, peer, read_body
 
 log = logging.getLogger(__name__)
 
@@ -76,15 +76,15 @@ def webhook_routes(
     deliverer: Deliverer,
     tool_names: Callable[[], Awaitable[set[str]]],
 ) -> list[Route]:
-    """POST and GET /webhook, for enrollment_routes to serve to the LAN only."""
+    """POST and GET /webhook, for the LAN router."""
     keys = KeyCheck(state)
 
     def masked(registration: Registration) -> Response:
         return JSONResponse(registration.model_dump() | {"secret": "********"})
 
     async def register(request: Request) -> Response:
-        keys.check(_bearer(request), _peer(request))
-        registration = await _body(request, Registration)
+        keys.check(_bearer(request), peer(request))
+        registration = await read_body(request, Registration)
         try:
             check_private_url(registration.url)
         except BadUrl as error:
@@ -105,32 +105,35 @@ def webhook_routes(
         return masked(registration)
 
     async def show(request: Request) -> Response:
-        keys.check(_bearer(request), _peer(request))
+        keys.check(_bearer(request), peer(request))
         registration = state.registration()
         if registration is None:
             raise Refused(404, "not_registered", "No webhook is registered.")
         return masked(registration)
 
-    def handled(endpoint):
-        async def handle(request: Request) -> Response:
-            try:
-                return await endpoint(request)
-            except Refused as error:
-                return _error(error.status, error.code, str(error))
-            except OSError as error:
-                log.error("Can't save the webhook (%s).", error)
-                return _error(
-                    500,
-                    "state_unwritable",
-                    "The gateway couldn't save the webhook; see its log.",
-                )
-
-        return handle
-
     return [
-        Route(WEBHOOK_PATH, handled(register), methods=["POST"]),
-        Route(WEBHOOK_PATH, handled(show), methods=["GET"]),
+        Route(WEBHOOK_PATH, _refusing(register), methods=["POST"]),
+        Route(WEBHOOK_PATH, _refusing(show), methods=["GET"]),
     ]
+
+
+def _refusing(
+    endpoint: Callable[[Request], Awaitable[Response]],
+) -> Callable[[Request], Awaitable[Response]]:
+    """`endpoint`, refusing what webhook.json can't save."""
+
+    async def handle(request: Request) -> Response:
+        try:
+            return await endpoint(request)
+        except OSError as error:
+            log.error("Can't save the webhook (%s).", error)
+            raise Refused(
+                500,
+                "state_unwritable",
+                "The gateway couldn't save the webhook; see its log.",
+            ) from None
+
+    return handle
 
 
 def _bearer(request: Request) -> str:
