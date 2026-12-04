@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from agent_bridge import host
 from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.agents.service import AgentService
-from agent_bridge.app import create_app
+from agent_bridge.app import build_services, create_app
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import Herdr, HerdrError, subprocess_runner
 from agent_bridge.host import host_name, platform_name
@@ -2017,7 +2017,7 @@ def test_a_second_prompt_while_one_runs_is_refused(root: Path) -> None:
     settings = Settings(
         token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none"
     )
-    service = AgentService(settings, Herdr(runner=runner))
+    service = build_services(settings, Herdr(runner=runner)).prompter
 
     async def scenario() -> None:
         first = asyncio.create_task(service.prompt("w1:p1", "one", 30, 5))
@@ -2205,7 +2205,7 @@ def test_two_agents_prompts_to_one_agent_are_typed_one_after_the_other(
     settings = Settings(
         token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none"
     )
-    service = AgentService(settings, Herdr(runner=runner))
+    service = build_services(settings, Herdr(runner=runner)).prompter
 
     async def scenario() -> None:
         first = asyncio.create_task(
@@ -2336,7 +2336,7 @@ def test_an_owners_prompt_while_an_agents_prompt_is_typed_is_refused(
     settings = Settings(
         token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none"
     )
-    service = AgentService(settings, Herdr(runner=runner))
+    service = build_services(settings, Herdr(runner=runner)).prompter
 
     async def scenario() -> None:
         sending = asyncio.create_task(
@@ -2383,7 +2383,7 @@ def test_an_agents_prompt_after_the_owners_turn_ended_is_sent_not_queued(
     settings = Settings(
         token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none"
     )
-    service = AgentService(settings, Herdr(runner=runner))
+    service = build_services(settings, Herdr(runner=runner)).prompter
 
     async def scenario() -> None:
         owners = asyncio.create_task(service.prompt("w1:p1", "one", 30, 5))
@@ -2429,7 +2429,7 @@ def test_an_agents_prompt_is_refused_when_the_owners_prompt_blocks_the_agent(
     settings = Settings(
         token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none"
     )
-    service = AgentService(settings, Herdr(runner=runner))
+    service = build_services(settings, Herdr(runner=runner)).prompter
 
     async def scenario() -> None:
         owners = asyncio.create_task(service.prompt("w1:p1", "one", 30, 5))
@@ -2476,7 +2476,7 @@ def test_an_agents_prompt_waits_for_the_owners_prompt_to_start_before_typing(
     settings = Settings(
         token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none"
     )
-    service = AgentService(settings, Herdr(runner=runner))
+    service = build_services(settings, Herdr(runner=runner)).prompter
 
     async def scenario() -> None:
         owners = asyncio.create_task(service.prompt("w1:p1", "one", 30, 5))
@@ -2576,7 +2576,7 @@ def test_a_prompt_from_an_agent_while_the_owners_prompt_runs_is_queued(
     settings = Settings(
         token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none"
     )
-    service = AgentService(settings, Herdr(runner=runner))
+    service = build_services(settings, Herdr(runner=runner)).prompter
 
     async def scenario() -> None:
         owners = asyncio.create_task(service.prompt("w1:p1", "one", 30, 5))
