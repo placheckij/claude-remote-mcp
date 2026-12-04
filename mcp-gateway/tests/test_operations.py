@@ -3,12 +3,13 @@
 import asyncio
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from mcp_gateway import operations
 from mcp_gateway.bridge import BridgeError, BridgeTimeout, Output
-from mcp_gateway.fleet import NoHosts
+from mcp_gateway.fleet import API_VERSION, NoHosts
 from mcp_gateway.operations import (
     AgentDetails,
     AnswerAgent,
@@ -17,8 +18,11 @@ from mcp_gateway.operations import (
     ListAgents,
     ReadOutput,
     Refusal,
+    RenameAgent,
     Reply,
     SendPrompt,
+    StartAgent,
+    StopAgent,
     Unconfirmed,
     WaitForAgent,
 )
@@ -36,10 +40,12 @@ class _Bridge:
             raise self.output
         return self.output
 
-    read_output = prompt = send_keys = _answer
+    read_output = prompt = send_keys = start_agent = stop_agent = _answer
 
 
 class _Host:
+    name = "mac"
+
     def __init__(self, bridge: _Bridge):
         self.bridge = bridge
 
@@ -52,6 +58,9 @@ class _Fleet:
 
     def all(self) -> list[_Host]:
         return [self.host] if self.host else []
+
+    async def info(self, host: _Host) -> SimpleNamespace:
+        return SimpleNamespace(api_version=API_VERSION)
 
     async def route(self, agent_id: str) -> tuple[_Host, str]:
         assert self.host is not None
@@ -133,6 +142,47 @@ def test_prompting_operations_keep_their_effects() -> None:
     assert EmergencyBroadcast.effect is Effect.ACTION
     assert WaitForAgent.effect is Effect.READ_ONLY
     assert AnswerAgent.effect is Effect.DESTRUCTIVE
+
+
+def test_a_start_that_timed_out_is_unconfirmed_not_refused() -> None:
+    timeout = BridgeTimeout("The agent host didn't answer in time.")
+    start_agent = StartAgent(_Fleet(_Host(_Bridge(timeout))))
+    outcome = asyncio.run(start_agent.run("webapp"))
+    assert isinstance(outcome, Unconfirmed)
+    assert outcome == (
+        "The agent host didn't answer in time; the agent may still be starting. Check with "
+        "list_agents before starting it again."
+    )
+
+
+def test_a_stop_that_timed_out_is_unconfirmed_not_refused() -> None:
+    timeout = BridgeTimeout("The agent host didn't answer in time.")
+    stop_agent = StopAgent(_Fleet(_Host(_Bridge(timeout))))
+    outcome = asyncio.run(stop_agent.run("w1:p1"))
+    assert isinstance(outcome, Unconfirmed)
+    assert outcome == (
+        "The agent host didn't answer in time; w1:p1 may still stop. Check with list_agents "
+        "before stopping it again."
+    )
+
+
+def test_an_absolute_path_on_several_hosts_is_refused_with_which_to_name() -> None:
+    class _TwoHosts(_Fleet):
+        registry = SimpleNamespace(names=lambda: ["mac", "pc"])
+
+        def all(self) -> list[_Host]:
+            return [self.host, self.host] if self.host else []
+
+    two_hosts = _TwoHosts(_Host(_Bridge(Output(text="", truncated=False))))
+    with pytest.raises(Refusal) as raised:
+        asyncio.run(StartAgent(two_hosts).run("/srv/app"))
+    assert str(raised.value) == "Say which host has /srv/app: hosts mac and pc."
+
+
+def test_lifecycle_operations_keep_their_effects() -> None:
+    assert StartAgent.effect is Effect.ACTION
+    assert RenameAgent.effect is Effect.RENAME
+    assert StopAgent.effect is Effect.STOP
 
 
 def test_operations_import_nothing_from_mcp_or_tools() -> None:

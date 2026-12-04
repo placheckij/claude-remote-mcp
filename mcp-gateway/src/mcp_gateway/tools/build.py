@@ -16,11 +16,13 @@ from mcp_gateway.operations import (
     EmergencyBroadcast,
     ListAgents,
     ReadOutput,
+    RenameAgent,
     SendPrompt,
+    StartAgent,
+    StopAgent,
     WaitForAgent,
 )
 from mcp_gateway.replies import invalid
-from mcp_gateway.tools import lifecycle
 from mcp_gateway.tools.adapter import add_operation
 from mcp_gateway.tools.instructions import INSTRUCTIONS
 from mcp_gateway.webhook import Deliverer
@@ -50,9 +52,11 @@ def build_server(
         EmergencyBroadcast(fleet),
         WaitForAgent(fleet),
         AnswerAgent(fleet),
+        StartAgent(fleet),
+        RenameAgent(fleet),
+        StopAgent(fleet),
     ):
         add_operation(mcp, operation)
-    lifecycle.register(mcp, fleet)
 
     @mcp.custom_route("/healthz", methods=["GET"])
     async def healthz(_: Request) -> PlainTextResponse:

@@ -13,7 +13,10 @@ from mcp_gateway.operations.operation import (
     Unconfirmed,
 )
 from mcp_gateway.operations.read_output import ReadOutput
+from mcp_gateway.operations.rename_agent import RenameAgent
 from mcp_gateway.operations.send_prompt import SendPrompt
+from mcp_gateway.operations.start_agent import StartAgent
+from mcp_gateway.operations.stop_agent import StopAgent
 from mcp_gateway.operations.wait_for_agent import WaitForAgent
 
 __all__ = [
@@ -26,8 +29,11 @@ __all__ = [
     "Outcome",
     "ReadOutput",
     "Refusal",
+    "RenameAgent",
     "Reply",
     "SendPrompt",
+    "StartAgent",
+    "StopAgent",
     "Unconfirmed",
     "WaitForAgent",
 ]
