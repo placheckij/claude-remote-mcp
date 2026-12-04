@@ -18,6 +18,7 @@ from dotenv import dotenv_values
 
 from agent_bridge import cli
 from agent_bridge.cli import commands
+from agent_bridge.infra.platform import NO_WINDOW
 from agent_bridge.install import common, herdr_config, windows
 from agent_bridge.install.common import Refused
 from agent_bridge.install.flow import InstallConfig, Plan, ServiceFacts
@@ -1483,7 +1484,7 @@ def test_windows_own_programs_run_by_their_full_path(
         return type("Result", (), {"returncode": 0, "stdout": b""})()
 
     monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(machine, "_oem", lambda: "ascii")
+    monkeypatch.setattr(machine.shell, "_oem", lambda: "ascii")
     system = windows.WindowsSystem()
 
     system.user()
@@ -1501,6 +1502,125 @@ def test_windows_own_programs_run_by_their_full_path(
             "schtasks.exe",
         )
     ]
+
+
+def _protocol_members(protocol: type) -> set[str]:
+    names: set[str] = set()
+    for base in protocol.__mro__:
+        if base.__module__ in ("typing", "builtins"):
+            continue
+        names |= set(vars(base)) | set(getattr(base, "__annotations__", {}))
+    return {name for name in names if not name.startswith("_")}
+
+
+def test_the_windows_system_keeps_every_method() -> None:
+    from agent_bridge.install import flow
+
+    system = windows.WindowsSystem()
+    for protocol in (windows.System, flow.System):
+        assert _protocol_members(protocol)
+        for name in _protocol_members(protocol):
+            assert hasattr(system, name), name
+    assert [base.__name__ for base in windows.WindowsSystem.__mro__] == [
+        "WindowsSystem",
+        "_Firewall",
+        "_Shell",
+        "_Processes",
+        "_Sessions",
+        "_Tasks",
+        "_Registry",
+        "object",
+    ]
+    owners = {
+        "powershell": "_Shell",
+        "elevated": "_Shell",
+        "user": "_Sessions",
+        "desktop_owner": "_Sessions",
+        "me": "_Sessions",
+        "is_root": "_Sessions",
+        "in_checkout": "_Sessions",
+        "in_uv_cache": "_Sessions",
+        "hostname": "_Sessions",
+        "command": "_Sessions",
+        "service_command": "_Sessions",
+        "lasting_settings": "_Registry",
+        "listeners": "_Processes",
+        "processes": "_Processes",
+        "stop": "_Processes",
+        "port_holder": "_Processes",
+        "serves": "_Processes",
+        "excluded_ranges": "_Processes",
+        "console_programs": "_Processes",
+        "herdr_running": "_Processes",
+        "find_herdr": "_Processes",
+        "bridge": "_Processes",
+        "herdr_integration": "_Processes",
+        "sleep": "_Processes",
+        "schtasks": "_Tasks",
+        "task": "_Tasks",
+        "register": "_Tasks",
+        "lan_address": "_Firewall",
+        "has_address": "_Firewall",
+        "network": "_Firewall",
+        "firewall_rule": "_Firewall",
+        "blocked": "_Firewall",
+        "__init__": "WindowsSystem",
+    }
+    resolved = {
+        name: next(
+            base.__name__
+            for base in windows.WindowsSystem.__mro__
+            if name in vars(base)
+        )
+        for name in owners
+    }
+    assert resolved == owners
+
+
+def test_windows_programs_run_without_a_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ran: list[dict[str, object]] = []
+
+    def run(argv: list[str], **options: object) -> object:
+        ran.append({"argv": argv, **options})
+        return type("Result", (), {"returncode": 3, "stdout": b"\xe9\xff"})()
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(machine.shell, "_oem", lambda: "cp1252")
+    system = windows.WindowsSystem()
+
+    assert system.powershell("1") == (3, "\ufffd\ufffd")
+    assert system.schtasks("/End") == 3
+    assert system.task() is None
+    for call in ran:
+        assert call["creationflags"] == NO_WINDOW
+        assert call["capture_output"] is True
+
+    ran.clear()
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda argv, **options: type(
+            "Result", (), {"returncode": 0, "stdout": b"\xe9<Task/>"}
+        )(),
+    )
+    assert system.task() == "\xe9<Task/>"
+    assert system.powershell("1") == (0, "\ufffd<Task/>")
+
+
+def test_a_task_that_isnt_there_reads_as_none_whatever_it_printed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda argv, **_: type(
+            "Result", (), {"returncode": 1, "stdout": b"\xff\xfe\x00"}
+        )(),
+    )
+    monkeypatch.setattr(machine.shell, "_oem", lambda: "ascii")
+    assert windows.WindowsSystem().task() is None
 
 
 @pytest.mark.parametrize(
@@ -1577,7 +1697,7 @@ def test_herdr_running_is_read_from_its_status(
 def test_a_firewall_rule_that_isnt_there_reads_as_not_there(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(machine, "RULE", "agent-bridge-test-no-such-rule")
+    monkeypatch.setattr(machine.firewall, "RULE", "agent-bridge-test-no-such-rule")
     assert windows.WindowsSystem().firewall_rule() is None
 
 
