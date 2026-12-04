@@ -128,7 +128,8 @@ class Run:
         herdr = self.tmp / "herdr"
         shutil.copy(HERE / "fake_herdr.py", herdr)
         herdr.chmod(0o755)
-        self.bridge_url = f"http://127.0.0.1:{free_port()}"
+        port = free_port()
+        self.bridge_url = f"http://127.0.0.1:{port}"
         env = {
             "AGENT_BRIDGE_TOKEN": BRIDGE_TOKEN,
             "AGENT_BRIDGE_ALLOWED_ROOTS": str(self.root),
@@ -138,11 +139,15 @@ class Run:
             # Not the user's own files at the platform's default paths (older bridges ignore these).
             "AGENT_BRIDGE_ENV_FILE": str(self.tmp / "bridge-env"),
             "AGENT_BRIDGE_STATE_FILE": str(self.tmp / "bridge-state.json"),
+            # What `agent-bridge serve` needs from the env file, as installs have it.
+            "AGENT_BRIDGE_HOST": "127.0.0.1",
+            "AGENT_BRIDGE_PORT": str(port),
+            "AGENT_BRIDGE_NAME": "compat",
         }
         self.bridge_env = env
-        process = self.serve(
-            "bridge", self.bridge_dir, "agent_bridge.app:main", self.bridge_url, env
-        )
+        # As installs run it, not through uvicorn.
+        command = [str(self.bridge_dir / ".venv" / "bin" / "agent-bridge"), "serve"]
+        process = self.run_server("bridge", command, env)
         self.wait_until_up("bridge", process, f"{self.bridge_url}/info", BRIDGE_TOKEN)
 
     def start_gateway(self) -> None:
@@ -169,17 +174,21 @@ class Run:
     ) -> subprocess.Popen:
         uvicorn = checkout / ".venv" / "bin" / "uvicorn"
         port = url.rsplit(":", 1)[1]
+        command = [
+            str(uvicorn),
+            factory,
+            "--factory",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            port,
+        ]
+        return self.run_server(name, command, env)
+
+    def run_server(self, name: str, command: list[str], env: dict) -> subprocess.Popen:
         with open(self.tmp / f"{name}.out", "w") as output:
             process = subprocess.Popen(
-                [
-                    str(uvicorn),
-                    factory,
-                    "--factory",
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    port,
-                ],
+                command,
                 cwd=self.tmp,
                 env=self.environment(env),
                 stdout=output,
@@ -366,13 +375,7 @@ class Run:
                 f"mcp-gateway enroll printed no enrollment string\n      got: {opened.stdout}{opened.stderr}"
             )
             return
-        bridge_port = self.bridge_url.rsplit(":", 1)[1]
-        env = {
-            **self.bridge_env,
-            "AGENT_BRIDGE_HOST": "127.0.0.1",
-            "AGENT_BRIDGE_PORT": bridge_port,
-            "AGENT_BRIDGE_NAME": "compat",
-        }
+        env = self.bridge_env
         enrolled = self.command(
             self.bridge_dir, "agent-bridge", ["enroll", string], env
         )

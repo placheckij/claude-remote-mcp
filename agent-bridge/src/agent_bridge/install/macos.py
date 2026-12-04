@@ -19,7 +19,6 @@ from typing import Protocol
 from agent_bridge.install import flow
 from agent_bridge.install.common import PREFIX, Read, Refused, write_file
 from agent_bridge.install.flow import (
-    Installed,
     Options,
     Plan,
     PosixSystem,
@@ -182,31 +181,6 @@ class MacService:
 
     def abandon(self) -> None:
         pass
-
-    def legacy(self) -> Installed | None:
-        """Versions before the env file had the settings in the plist."""
-        try:
-            with self.plist.open("rb") as file:
-                plist = plistlib.load(file)
-        except Exception:  # noqa: BLE001 - a plist that can't be read has no settings
-            plist = {}
-        environment = (
-            plist.get("EnvironmentVariables") if isinstance(plist, dict) else None
-        )
-        if not isinstance(environment, dict) or not environment.get(f"{PREFIX}TOKEN"):
-            return None
-        values: dict[str, str | None] = {
-            str(key): str(value) for key, value in environment.items()
-        }
-        arguments = plist.get("ProgramArguments", [])
-        # It ran uvicorn with --host HOST --port PORT, and had the rest in its environment.
-        if len(arguments) > 6:
-            values[f"{PREFIX}HOST"], values[f"{PREFIX}PORT"] = (
-                str(arguments[4]),
-                str(arguments[6]),
-            )
-        print(f"\n==> Moving the settings from {self.plist} to {self.env_file}")
-        return Installed("plist", values)
 
     def install(self, plan: Plan) -> None:
         write_file(

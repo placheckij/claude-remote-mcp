@@ -27,7 +27,6 @@ from agent_bridge.install.common import (
     write_file,
 )
 from agent_bridge.install.flow import (
-    Installed,
     Options,
     Plan,
     PosixSystem,
@@ -132,8 +131,7 @@ class LinuxService:
         return self.system.home / ".config" / "systemd" / "user"
 
     def check(self, plan: Plan, options: Options) -> None:
-        # Kept as installed unless passed: a host set up without it (HERDR_SERVICE=0 with
-        # setup.sh) stays so, and a new one gets it.
+        # Kept as installed unless passed: a host set up without it stays so, and a new one gets it.
         if options.herdr_service is not None:
             self.herdr_service = options.herdr_service
         elif (self.unit_dir / UNIT).exists():
@@ -172,10 +170,6 @@ class LinuxService:
 
     def abandon(self) -> None:
         pass
-
-    def legacy(self) -> Installed | None:
-        # setup.sh wrote the same env file.
-        return None
 
     def install(self, plan: Plan) -> None:
         herdr = plan.values[f"{flow.PREFIX}HERDR_BIN"]

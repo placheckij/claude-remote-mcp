@@ -2,7 +2,6 @@
 as flow's setup and uninstall drive them."""
 
 import contextlib
-import shutil
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -12,7 +11,7 @@ from dotenv import dotenv_values
 
 from agent_bridge.install import flow
 from agent_bridge.install.common import PREFIX, Read, Refused, ask
-from agent_bridge.install.flow import Installed, Options, Plan
+from agent_bridge.install.flow import Options, Plan
 from agent_bridge.install.windows.firewall import (
     firewall_rule_commands,
     remove_rule_command,
@@ -164,10 +163,6 @@ class WindowsService:
                 file=sys.stderr,
             )
 
-    def legacy(self) -> Installed | None:
-        # setup.ps1 wrote the same env file.
-        return None
-
     def install(self, plan: Plan) -> None:
         self._firewall()
         if self.herdr_service:
@@ -310,12 +305,6 @@ class WindowsService:
         self.previous = xml
         with contextlib.suppress(OSError):
             self.paths.disabled_marker.unlink()
-        # What setup.ps1 used and the package's setup doesn't; only now, as the task it had,
-        # which abandon() would put back, may run run.cmd.
-        for path in self.paths.leftovers():
-            with contextlib.suppress(OSError):
-                path.unlink(missing_ok=True)
-        shutil.rmtree(self.paths.check_folder(), ignore_errors=True)
 
     def _stop(self, ports: Iterable[int]) -> None:
         """Stops the task and the bridge it runs, and any agent-bridge still holding one of
@@ -351,26 +340,14 @@ class WindowsService:
             if command := Task.parse(xml).command:
                 known |= {command, str(Path(command).with_name("agent-bridge.exe"))}
         # Ending the task ends the agent-bridgew.exe it runs, which takes its python.exe along.
-        # Not so for a bridge started by hand, or by setup.ps1's older task, which ran run.cmd
-        # under cmd.exe, leaving everything below it running.
-        run_file = str(self.paths.state / "run.cmd").lower()
+        # Not so for a bridge started by hand.
         known_lower = [path.lower() for path in known]
         self.system.stop(
             [
                 process.pid
                 for process in self.system.processes()
-                if (
-                    (
-                        process.name.lower() == "cmd.exe"
-                        and run_file in process.command_line.lower()
-                    )
-                    or (
-                        is_bridge(process.command_line, known)
-                        and any(
-                            path in process.command_line.lower() for path in known_lower
-                        )
-                    )
-                )
+                if is_bridge(process.command_line, known)
+                and any(path in process.command_line.lower() for path in known_lower)
             ]
         )
         for port in {port for port in ports if port}:
@@ -464,10 +441,8 @@ class WindowsService:
             self.paths.no_herdr_task,
             self.paths.state / "task-before-setup.xml",
             self.paths.disabled_marker,
-            *self.paths.leftovers(),
         ):
             self._remove(path)
-        shutil.rmtree(self.paths.check_folder(), ignore_errors=True)
 
     def _remove(self, path: Path) -> None:
         # A process that has only just exited may still hold the log for a moment.

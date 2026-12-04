@@ -1,6 +1,6 @@
 """`agent-bridge setup` and `uninstall` on Windows, against a fake system: the scheduled task, the
-firewall rule, stopping the bridge being replaced, and taking over a host set up with
-setup.ps1. What every platform does the same way (questions, re-runs, renames, rotation) is
+firewall rule, stopping the bridge being replaced, and taking over a host set up from a checkout.
+What every platform does the same way (questions, re-runs, renames, rotation) is
 flow's, tested in test_install_macos.py. Never touches Task Scheduler, the firewall, real
 processes, ports or a gateway, so it runs on any platform."""
 
@@ -226,7 +226,7 @@ class FakeWindows:
                 return 1
             self.task_on = args[-1] == "/ENABLE"
         elif args[0] == "/End":
-            # Ends the task's own processes; what a run.cmd started under cmd.exe runs on.
+            # Ends the task's own processes.
             self.stop([LAUNCHER, SERVER])
         elif args[0] == "/Delete":
             if self.delete_fails:
@@ -406,27 +406,25 @@ def setup(
     return Run(code, out + err, [line.rsplit("\n", 1)[-1] for line in asked])
 
 
-def installed_by_setup_ps1(host: FakeWindows, checkout: Path) -> str:
-    """A host as agent-bridge/deploy/windows/setup.ps1 left it: its env file, its files, the
-    firewall rule, its task running the checkout's agent-bridgew.exe, and an enrollment.
+def installed_from_checkout(host: FakeWindows, checkout: Path) -> str:
+    """A host set up from a checkout: its env file, the firewall rule, its task running the checkout's agent-bridgew.exe, and an enrollment.
     Returns the token."""
     token = "t" * 64
     host.env_file.parent.mkdir(parents=True)
     host.env_file.write_text(
-        "# agent-bridge settings, written by agent-bridge\\deploy\\windows\\setup.ps1. Lines it\n"
+        "# agent-bridge settings\n"
         f"AGENT_BRIDGE_TOKEN={token}\n"
         f"AGENT_BRIDGE_ALLOWED_ROOTS={host.home / 'Projects'}\n"
         "AGENT_BRIDGE_HOST=192.168.1.20\n"
         "AGENT_BRIDGE_PORT=8765\n"
         "AGENT_BRIDGE_NAME=windows\n"
         f"AGENT_BRIDGE_HERDR_BIN={host.herdr}\n"
+        "AGENT_BRIDGE_CLAUDE_CONFIG_DIR=\n"
+        "AGENT_BRIDGE_TRUST_ROOT=\n"
         "AGENT_BRIDGE_LOG_LEVEL=debug\n",
         encoding="utf-8",
     )
     host.paths.state.mkdir(parents=True)
-    for leftover in host.paths.leftovers():
-        leftover.write_text(f"{checkout}\\.venv\\Scripts\\agent-bridge.exe\n")
-    host.paths.check_folder().mkdir()
     old = f"{checkout}\\.venv\\Scripts\\agent-bridgew.exe"
     host.task_xml = windows.task_xml(SID, old, host.paths.log, host.paths.state)
     line = f'"{old}" serve --log-file "{host.paths.log}"'
@@ -644,7 +642,7 @@ def test_a_hook_that_wont_install_says_how_to_rerun_it_in_powershell(
 def test_a_host_set_up_before_the_herdr_task_gets_it(
     host: FakeWindows, capsys, tmp_path: Path
 ) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
 
     run = setup(host, capsys)
 
@@ -695,7 +693,7 @@ def test_a_herdr_path_task_scheduler_would_expand_is_refused_before_anything(
 def test_a_herdr_task_that_cant_be_registered_puts_the_bridge_task_back(
     host: FakeWindows, capsys, tmp_path: Path
 ) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
     host.herdr_register_fails = True
 
     run = setup(host, capsys)
@@ -932,7 +930,7 @@ def test_a_rule_that_blocks_python_is_said_at_the_end(
     )
 
 
-# --- Re-runs and taking over setup.ps1's install ----------------------------------------
+# --- Re-runs and taking over a checkout's install ----------------------------------------
 
 
 def test_a_rerun_asks_nothing_keeps_the_token_and_restarts_the_task(
@@ -959,19 +957,11 @@ def test_a_rerun_asks_nothing_keeps_the_token_and_restarts_the_task(
     assert "enrolled with the gateway at http://10.0.0.1:8766 as windows" in run.out
 
 
-def test_a_setup_ps1_install_is_taken_over_without_questions(
+def test_a_checkout_install_is_taken_over_without_questions(
     host: FakeWindows, capsys, tmp_path: Path
 ) -> None:
     checkout = tmp_path / "claude-remote-mcp"
-    token = installed_by_setup_ps1(host, checkout)
-    # setup.ps1's older task ran run.cmd under cmd.exe, which ending the task left running.
-    run_cmd = Listener(
-        31,
-        "cmd.exe",
-        f'cmd.exe /c "{host.paths.state / "run.cmd"}"',
-        r"C:\Windows\cmd.exe",
-    )
-    host.processes_.append((run_cmd, 0))
+    token = installed_from_checkout(host, checkout)
 
     run = setup(host, capsys)
 
@@ -986,26 +976,9 @@ def test_a_setup_ps1_install_is_taken_over_without_questions(
     assert all(
         str(checkout) not in process.command_line for process, _ in host.processes_
     )
-    assert 31 not in host.pids()
-    for leftover in (*host.paths.leftovers(), host.paths.check_folder()):
-        assert not leftover.exists()
     assert host.ran("elevated") == []
     assert ("enroll", ENROLLMENT) not in host.ran("agent-bridge")
     assert "enrolled with the gateway at http://10.0.0.1:8766 as windows" in run.out
-
-
-def test_a_setup_ps1_host_given_a_config_folder_is_asked_for_the_trust_root(
-    host: FakeWindows, capsys, tmp_path: Path
-) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
-    config = host.home / ".claude-agents"
-
-    run = setup(host, capsys, "--claude-config-dir", str(config), answers=("",))
-
-    assert run.code == 0, run.out
-    assert any("Trust agents' folders under" in question for question in run.asked)
-    assert host.env("CLAUDE_CONFIG_DIR") == str(config)
-    assert host.env("TRUST_ROOT") == str(host.home / "Projects")
 
 
 def test_a_bridge_started_by_hand_on_the_port_is_stopped(
@@ -1013,9 +986,9 @@ def test_a_bridge_started_by_hand_on_the_port_is_stopped(
 ) -> None:
     by_hand = Listener(
         77,
-        "python.exe",
-        r"C:\Python\python.exe -m agent_bridge.cli serve",
-        r"C:\Python\python.exe",
+        "agent-bridge.exe",
+        r"C:\Python\Scripts\agent-bridge.exe serve",
+        r"C:\Python\Scripts\agent-bridge.exe",
     )
     host.processes_ = [(by_hand, 8765)]
 
@@ -1030,7 +1003,7 @@ def test_a_bridge_started_by_hand_on_the_port_is_stopped(
 def test_a_task_that_cant_be_registered_puts_the_old_one_back(
     host: FakeWindows, capsys, tmp_path: Path
 ) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
     before = host.task_xml
     host.register_fails = True
 
@@ -1045,7 +1018,7 @@ def test_a_task_that_cant_be_registered_puts_the_old_one_back(
 def test_a_setup_stopped_after_the_bridge_puts_the_task_back_on(
     host: FakeWindows, capsys, tmp_path: Path
 ) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
     before = host.task_xml
     tries = iter([False, True])
     real = host.register
@@ -1071,9 +1044,9 @@ def test_a_setup_stopped_after_the_bridge_puts_the_task_back_on(
 
 
 def killed_with_the_task_disabled(host: FakeWindows, tmp_path: Path) -> None:
-    """A setup.ps1 host after a setup was killed once it had disabled the task and stopped the
+    """A checkout host after a setup was killed once it had disabled the task and stopped the
     bridge: the marker says the task is setup's to bring back."""
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
     host.task_on = False
     host.processes_ = []
     host.paths.disabled_marker.write_text("setup\n")
@@ -1116,23 +1089,10 @@ def test_after_a_killed_setup_one_refused_early_puts_the_task_back_on(
     assert not host.paths.disabled_marker.exists()
 
 
-def test_a_setup_ps1_task_put_back_still_has_its_files(
-    host: FakeWindows, capsys, tmp_path: Path
-) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
-    host.register_fails = True
-
-    assert setup(host, capsys).code == 1
-
-    # Its task may run run.cmd: removed only once the new task is registered.
-    for leftover in host.paths.leftovers():
-        assert leftover.exists()
-
-
 def test_a_task_that_cant_be_disabled_stops_setup_with_nothing_stopped(
     host: FakeWindows, capsys, tmp_path: Path
 ) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
     host.disable_fails = True
 
     run = setup(host, capsys)
@@ -1164,7 +1124,7 @@ def test_a_console_pythonw_is_refused_before_anything(
 def test_setup_stopped_by_ctrl_c_puts_the_task_back_on(
     host: FakeWindows, capsys, tmp_path: Path
 ) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
     before = host.task_xml
     real = host.register
 
@@ -1188,7 +1148,7 @@ def test_setup_stopped_by_ctrl_c_puts_the_task_back_on(
 def test_a_failed_restart_after_the_takeover_puts_back_the_new_task(
     host: FakeWindows, capsys, tmp_path: Path
 ) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
     # The gateway has another host by that name; the restart with the new one fails.
     host.enroll_codes = [3]
     registered = iter([True, False, True])
@@ -1207,7 +1167,7 @@ def test_a_failed_restart_after_the_takeover_puts_back_the_new_task(
     run = setup(host, capsys, "--enrollment", ENROLLMENT, answers=("windows2",))
 
     assert run.code == 1
-    # The package's task, not setup.ps1's, whose files are gone.
+    # The package's task, not the checkout's.
     assert windows.Task.parse(host.task_xml).command == host.service_command()
     assert host.task_on
     assert SERVER in host.pids()
@@ -1240,7 +1200,7 @@ def test_a_path_with_a_space_says_how_to_run_it_in_powershell(
 def test_a_restore_that_cant_write_its_file_warns_once_and_keeps_the_marker(
     host: FakeWindows, capsys, tmp_path: Path
 ) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
 
     real = host.register
 
@@ -1282,7 +1242,7 @@ def test_a_rotation_the_gateway_didnt_take_restarts_the_task_with_the_installed_
 def test_a_task_you_turned_off_stays_off_when_setup_stops(
     host: FakeWindows, capsys, tmp_path: Path
 ) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
     host.task_on = False
     host.register_fails = True
 
@@ -1358,10 +1318,10 @@ def test_uninstall_says_when_the_herdr_task_cant_be_removed(
     assert not host.env_file.exists()
 
 
-def test_uninstall_takes_a_setup_ps1_install_away_too(
+def test_uninstall_takes_a_checkout_install_away_too(
     host: FakeWindows, capsys, tmp_path: Path
 ) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
 
     assert windows.uninstall(host) == 0
 
@@ -1636,7 +1596,7 @@ def test_putting_back_a_task_unregistered_since_only_drops_the_marker(
 def test_a_marker_that_cant_be_written_stops_before_the_task_is_disabled(
     host: FakeWindows, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    installed_by_setup_ps1(host, tmp_path / "claude-remote-mcp")
+    installed_from_checkout(host, tmp_path / "claude-remote-mcp")
     write_text = Path.write_text
 
     def full_disk(path: Path, *args: object, **kwargs: object) -> int:
@@ -1683,11 +1643,11 @@ def test_a_task_that_cannot_be_read_has_no_command() -> None:
             True,
         ),
         (r"C:\repo\.venv\Scripts\agent-bridge.exe serve", (), True),
-        (r"C:\Python\python.exe -m agent_bridge.cli serve", (), True),
+        (r"C:\Python\python.exe -m agent_bridge.cli serve", (), False),
         (
             r"C:\repo\.venv\Scripts\uvicorn.exe agent_bridge.app:main --host 1.2.3.4",
             (),
-            True,
+            False,
         ),
         (r"C:\tools\bridge.exe serve", (r"C:\tools\bridge.exe",), True),
         (r"C:\tools\bridge.exe check", (r"C:\tools\bridge.exe",), False),

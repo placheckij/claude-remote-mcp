@@ -1130,33 +1130,6 @@ def installed(
     return settings
 
 
-def old_plist(mac: FakeMac, **environment: str) -> None:
-    """A plist from before the env file, with the settings in it, running uvicorn."""
-    mac.plist.parent.mkdir(parents=True)
-    mac.plist.write_bytes(
-        plistlib.dumps(
-            {
-                "Label": LABEL,
-                "ProgramArguments": [
-                    "/Users/me/claude-remote-mcp/.venv/bin/uvicorn",
-                    "agent_bridge.app:main",
-                    "--factory",
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    "8770",
-                ],
-                "EnvironmentVariables": {
-                    "AGENT_BRIDGE_TOKEN": TOKEN,
-                    "AGENT_BRIDGE_ALLOWED_ROOTS": str(mac.home / "Projects"),
-                    "AGENT_BRIDGE_HERDR_BIN": str(mac.herdr),
-                    **environment,
-                },
-            }
-        )
-    )
-
-
 def test_a_rerun_asks_nothing_and_keeps_the_settings_and_the_enrollment(
     mac: FakeMac, capsys
 ) -> None:
@@ -1371,54 +1344,6 @@ def test_an_installed_token_that_wont_do_is_refused(mac: FakeMac, capsys) -> Non
 
     assert run.code == 1
     assert "run again with --rotate-token" in run.out
-
-
-# --- Upgrading an install from before the env file ------------------------------------
-
-
-def test_an_upgrade_moves_the_plist_settings_into_the_env_file(
-    mac: FakeMac, capsys
-) -> None:
-    accounts = '{"work": {"config_dir": null, "folders": ["/Users/me/work"]}}'
-    old_plist(
-        mac,
-        AGENT_BRIDGE_CLAUDE_CONFIG_DIR=str(mac.home / ".claude-agents"),
-        AGENT_BRIDGE_TRUST_ROOT=str(mac.home / "Projects"),
-        AGENT_BRIDGE_ACCOUNTS=accounts,
-        AGENT_BRIDGE_MAX_AGENTS="3",
-        PATH="/usr/bin",
-    )
-    mac.addresses = ("127.0.0.1",)
-
-    run = setup(mac, capsys, "--name", "studio", "--enrollment", ENROLLMENT)
-
-    assert run.code == 0, run.out
-    assert run.asked == []
-    assert f"Moving the settings from {mac.plist} to {mac.env_file}" in run.out
-    settings = env(mac)
-    assert settings["AGENT_BRIDGE_TOKEN"] == TOKEN
-    assert settings["AGENT_BRIDGE_HOST"] == "127.0.0.1"
-    assert settings["AGENT_BRIDGE_PORT"] == "8770"
-    assert settings["AGENT_BRIDGE_TRUST_ROOT"] == str(mac.home / "Projects")
-    assert settings["AGENT_BRIDGE_ACCOUNTS"] == accounts
-    assert settings["AGENT_BRIDGE_MAX_AGENTS"] == "3"
-    assert "PATH" not in settings
-    assert plistlib.loads(mac.plist.read_bytes()) == macos.launch_agent(
-        COMMAND, mac.home / "Library/Logs/agent-bridge.log"
-    )
-    assert "as studio" in run.out
-
-
-def test_an_upgrade_without_folder_trust_doesnt_ask_for_it(
-    mac: FakeMac, capsys
-) -> None:
-    old_plist(mac)
-    mac.addresses = ("127.0.0.1",)
-
-    run = setup(mac, capsys, "--name", "studio", "--enrollment", ENROLLMENT)
-
-    assert run.asked == []
-    assert env(mac)["AGENT_BRIDGE_CLAUDE_CONFIG_DIR"] == ""
 
 
 # --- The gateway's record on a re-run --------------------------------------------------
