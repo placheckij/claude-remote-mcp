@@ -20,8 +20,9 @@ from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.app import build_services, create_app
 from agent_bridge.herdr import Herdr, HerdrError, subprocess_runner
 from agent_bridge.host import host_name, platform_name
+from agent_bridge.infra.paths import agents_file
 from agent_bridge.saved.models import SavedAgent, SavedAgents
-from agent_bridge.saved.store import SavedAgentsStore, agents_file
+from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.settings import Settings
 from agent_bridge.state import State, StateError
 from fakes import FakeRunner, err, ok

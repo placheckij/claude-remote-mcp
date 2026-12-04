@@ -19,6 +19,7 @@ from agent_bridge.herdr import (
     HerdrError,
     client as herdr,
     command_line_length,
+    server_running,
     start_agent,
     subprocess_runner,
 )
@@ -268,3 +269,26 @@ def test_a_server_status_without_what_the_bridge_reads_is_bad_output() -> None:
 
     assert raised.value.code == "bad_output"
     assert raised.value.message.startswith("herdr's answer to status server lacks")
+
+
+@pytest.mark.parametrize(
+    ("stdout", "running"),
+    [
+        ('{"running": true}', True),
+        (b'{"running": true, "pid": 4}', True),
+        ('{"running": false}', False),
+        ('{"running": 1}', True),
+        ('{"running": ""}', False),
+        ("{}", False),
+        ('[{"running": true}]', False),
+        ('"running"', False),
+        ("true", False),
+        ("null", False),
+        ("", False),
+        ("not json", False),
+        (b"\xff\xfe{", False),
+    ],
+)
+def test_server_running_reads_setups_rule(stdout: str | bytes, running: bool) -> None:
+    """An object whose `running` is truthy; anything else, invalid JSON included, is not."""
+    assert server_running(stdout) is running

@@ -46,7 +46,13 @@ class Paths:
 
     @property
     def agents_file(self) -> Path:
-        return self.state_file.with_name("agents.json")
+        return self.agents_beside(self.state_file)
+
+    @staticmethod
+    def agents_beside(state_file: Path) -> Path:
+        """agents.json sits beside the state file, wherever that is: for a caller that has
+        the state file but no Paths, such as setup's service."""
+        return state_file.with_name("agents.json")
 
     @classmethod
     def defaults(
@@ -64,26 +70,22 @@ class Paths:
         )
 
 
-# One at a time, each looking up the home folder only when its answer needs it: where home
-# can't be found, an override still works.
+# One at a time, for a caller that holds no Paths: each looks up the home folder only when
+# its answer needs it, so where home can't be found, an override still works.
 def env_file(environ: Mapping[str, str] | None = None) -> Path:
-    environ = os.environ if environ is None else environ
-    if override := environ.get("AGENT_BRIDGE_ENV_FILE"):
-        return Path(override)
-    return _env_default(current(), Path.home, environ)
+    return Paths.from_environment(environ).env_file
 
 
 def state_file(environ: Mapping[str, str] | None = None) -> Path:
-    environ = os.environ if environ is None else environ
-    if override := environ.get("AGENT_BRIDGE_STATE_FILE"):
-        return Path(override)
-    return _state_default(current(), Path.home, environ)
+    return Paths.from_environment(environ).state_file
+
+
+def agents_file(environ: Mapping[str, str] | None = None) -> Path:
+    return Paths.from_environment(environ).agents_file
 
 
 def herdr_configs(environ: Mapping[str, str] | None = None) -> tuple[Path, ...]:
-    return _herdr_configs(
-        current(), Path.home, os.environ if environ is None else environ
-    )
+    return Paths.from_environment(environ).herdr_configs
 
 
 def _env_default(os: Os | None, home: Home, environ: Mapping[str, str]) -> Path:

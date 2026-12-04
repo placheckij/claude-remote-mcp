@@ -26,7 +26,7 @@ from agent_bridge.herdr.models import (
     Started,
     WorkspaceCreated,
 )
-from agent_bridge.herdr.server import spawn_server
+from agent_bridge.herdr.server import server_running, spawn_server
 from agent_bridge.herdr.starting import REMOTE_CONTROL_BLOCKED_TEXT, start_agent
 
 __all__ = [
@@ -52,6 +52,7 @@ __all__ = [
     "Started",
     "WorkspaceCreated",
     "command_line_length",
+    "server_running",
     "spawn_server",
     "start_agent",
     "subprocess_runner",

@@ -41,9 +41,17 @@ class AgentSummary(BaseModel):
     context: ContextUse | None = None
 
 
+class RemoteControl(StrEnum):
+    """Whether a started session has Claude Code's Remote Control; the values are the wire's."""
+
+    ON = "on"
+    OFF = "off"
+    # It was asked for, but Claude Code said the account's organization turns it off.
+    BLOCKED = "blocked"
+
+
 class StartedAgent(AgentSummary):
-    # Whether the session has Claude Code's Remote Control. "blocked": it was asked for, but
-    # Claude Code said the account's organization turns it off.
+    # A RemoteControl value; spelled out, so the API's schema stays as it is.
     remote_control: Literal["on", "off", "blocked"]
 
 

@@ -1,6 +1,8 @@
 from pathlib import Path
+from typing import get_args
 
 from agent_bridge.agents.ledger import StopLedger, StopMark
+from agent_bridge.agents.models import RemoteControl, StartedAgent
 from agent_bridge.app import build_services
 from agent_bridge.herdr import Herdr
 from agent_bridge.saved.models import SavedAgent
@@ -140,3 +142,9 @@ def test_services_share_one_roster_policy_and_ledger(tmp_path: Path) -> None:
     assert (
         lifecycle.ledger.unforgotten_sessions is lifecycle.ledger.unforgotten_sessions
     )
+
+
+def test_remote_control_values_are_the_wires() -> None:
+    wire = StartedAgent.model_fields["remote_control"].annotation
+
+    assert [state.value for state in RemoteControl] == list(get_args(wire))

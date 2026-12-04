@@ -22,7 +22,7 @@ class Listener:
 
 @dataclass(frozen=True)
 class Paths:
-    """Where the settings and state are, as agent_bridge/state.py has them on Windows."""
+    """Where the settings and state are, as infra/paths.py has them on Windows."""
 
     appdata: Path
     local: Path

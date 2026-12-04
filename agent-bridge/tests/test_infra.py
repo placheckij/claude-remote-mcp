@@ -467,7 +467,7 @@ def test_paths_defaults_ignore_the_overrides_and_from_environment_applies_them(
 
 
 def test_an_override_needs_no_home_folder(monkeypatch: pytest.MonkeyPatch) -> None:
-    from agent_bridge import state
+    from agent_bridge.infra import paths
     from agent_bridge.install import herdr_config
 
     def no_home() -> Path:
@@ -478,8 +478,8 @@ def test_an_override_needs_no_home_folder(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("AGENT_BRIDGE_STATE_FILE", "/o/state.json")
     monkeypatch.setenv("HERDR_CONFIG_PATH", "/o/herdr.toml")
 
-    assert state.env_file() == Path("/o/env")
-    assert state.state_file() == Path("/o/state.json")
+    assert paths.env_file() == Path("/o/env")
+    assert paths.state_file() == Path("/o/state.json")
     assert herdr_config.herdr_config_paths() == [Path("/o/herdr.toml")]
 
     monkeypatch.delenv("HERDR_CONFIG_PATH")
@@ -488,4 +488,4 @@ def test_an_override_needs_no_home_folder(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     assert herdr_config.herdr_config_paths() == [Path("/o/roaming/herdr/config.toml")]
     monkeypatch.delenv("AGENT_BRIDGE_ENV_FILE")
-    assert state.env_file() == Path("/o/roaming/agent-bridge/env")
+    assert paths.env_file() == Path("/o/roaming/agent-bridge/env")

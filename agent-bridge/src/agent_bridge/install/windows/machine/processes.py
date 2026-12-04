@@ -1,7 +1,6 @@
 """The host's processes and ports: who listens, ending them, herdr, and the installed bridge."""
 
 import contextlib
-import json
 import os
 import shutil
 import subprocess
@@ -9,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 
+from agent_bridge.herdr.server import server_running
 from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.infra.platform import NO_WINDOW
 from agent_bridge.infra.process import bridge_env, run
@@ -100,7 +100,7 @@ class _Processes(_Sessions):
                 timeout=30,
                 creationflags=NO_WINDOW,
             )
-            return bool(json.loads(result.stdout).get("running"))
+            return server_running(result.stdout)
         except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
             return False
 

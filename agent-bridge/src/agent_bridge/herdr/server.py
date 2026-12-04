@@ -1,5 +1,6 @@
-"""Starting herdr's server."""
+"""herdr's server: starting it, and reading whether it runs."""
 
+import json
 import subprocess
 
 from agent_bridge.infra.platform import BREAKAWAY_FROM_JOB, NO_WINDOW, Os, current
@@ -33,3 +34,14 @@ def spawn_server(binary: str, cwd: str) -> None:
     except PermissionError:
         # A job that doesn't allow breakaway: then it starts in the job.
         start(creationflags=NO_WINDOW)
+
+
+def server_running(stdout: str | bytes) -> bool:
+    """Whether `herdr status server --json` printed `stdout` for a running server: an object
+    whose `running` is truthy. Anything else, output that isn't JSON included, is not. Setup's
+    rule, kept apart from ServerStatus, which refuses an answer with a field of another type."""
+    try:
+        status = json.loads(stdout)
+    except ValueError:
+        return False
+    return isinstance(status, dict) and bool(status.get("running"))

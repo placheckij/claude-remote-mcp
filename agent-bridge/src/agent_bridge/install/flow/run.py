@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from agent_bridge.infra.atomic import remove_with_leftovers
 from agent_bridge.infra.exit_codes import ExitCode
+from agent_bridge.infra.paths import Paths
 from agent_bridge.install.common import (
     Read,
     Refused,
@@ -206,7 +207,7 @@ def uninstall(system: System, service: Service) -> int:
     for path in (
         service.env_file,
         service.state_file,
-        service.state_file.with_name("agents.json"),
+        Paths.agents_beside(service.state_file),
     ):
         # With what an interrupted write left beside it, which for the env file holds the token.
         remove_with_temporary(path)
@@ -251,7 +252,7 @@ def _drop_saved_agents(config: InstallConfig, service: Service) -> None:
     """With restore off, agents.json goes: kept, it would bring back agents long gone once
     restore is on again. Once the service has restarted, so the old one can't write it again."""
     if not config.restore_agents:
-        remove_with_temporary(service.state_file.with_name("agents.json"))
+        remove_with_temporary(Paths.agents_beside(service.state_file))
 
 
 def _summary(
