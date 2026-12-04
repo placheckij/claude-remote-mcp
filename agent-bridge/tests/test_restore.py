@@ -2690,7 +2690,7 @@ def test_a_failed_restart_check_on_herdrs_first_round_is_made_again_next_round(
     rounds = Rounds(monkeypatch, path, [[], [], []], [])
     answers: list = [HerdrError("timeout", "slow"), [], []]
 
-    async def list_panes(_herdr: object = None) -> list[dict]:
+    async def list_panes(_herdr: object = None) -> list[HerdrPane]:
         answer = answers.pop(0)
         if isinstance(answer, Exception):
             raise answer

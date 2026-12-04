@@ -11,6 +11,7 @@ from agent_bridge.herdr.models import (
     HerdrAgent,
     HerdrErrorCode,
     HerdrPane,
+    Process,
     ProcessInfo,
     ProcessInfoAnswer,
 )
@@ -87,3 +88,11 @@ def test_enums_equal_herdrs_strings() -> None:
     assert HerdrErrorCode.AGENT_NOT_FOUND == "agent_not_found"
     assert HerdrErrorCode("server_not_running") is HerdrErrorCode.SERVER_NOT_RUNNING
     assert SERVER_NOT_RUNNING is HerdrErrorCode.SERVER_NOT_RUNNING
+
+
+@pytest.mark.parametrize("pid", [True, "12", 1.5])
+def test_a_pid_that_is_not_an_integer_is_refused(pid: object) -> None:
+    with pytest.raises(ValidationError):
+        Process.model_validate({"pid": pid})
+    with pytest.raises(ValidationError):
+        ProcessInfo.model_validate({"shell_pid": pid})

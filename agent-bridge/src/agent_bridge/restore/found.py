@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent_bridge.herdr import Herdr, HerdrError
-from agent_bridge.herdr.models import FINISHED, HerdrErrorCode, HerdrPane, ProcessInfo
+from agent_bridge.herdr.models import FINISHED, HerdrPane, ProcessInfo
 from agent_bridge.restore.probe import (
     _hook_session,
     _names_conversation,
@@ -50,9 +50,7 @@ class _Found:
 def _terminal(pane: HerdrPane) -> str:
     """The terminal of a pane the restore takes as a saved agent's: herdr gives every one."""
     if pane.terminal_id is None:
-        raise HerdrError(
-            HerdrErrorCode.BAD_OUTPUT, f"herdr gave {pane.pane_id} no terminal"
-        )
+        raise KeyError("terminal_id")
     return pane.terminal_id
 
 

@@ -115,7 +115,11 @@ class Herdr:
     async def _answer(self, model: type[Answer], *args: str) -> Answer:
         """herdr's answer to `args`, as `model`. One that doesn't fit it raises a
         ValidationError."""
-        return model.model_validate(await self._json(*args))
+        return self._validate(model, await self._json(*args))
+
+    @staticmethod
+    def _validate(model: type[Answer], answer: object) -> Answer:
+        return model.model_validate(answer)
 
     async def _json(self, *args: str) -> dict:
         stdout = await self._run(*args)
@@ -153,7 +157,7 @@ class Herdr:
                 HerdrErrorCode.BAD_OUTPUT,
                 f"herdr's server status isn't a JSON object: {stdout.strip()[:200]}",
             )
-        return ServerStatus.model_validate(status)
+        return self._validate(ServerStatus, status)
 
     async def list_agents(self) -> list[HerdrAgent]:
         return (await self._answer(AgentList, "agent", "list")).agents
@@ -214,9 +218,6 @@ class Herdr:
                     "emoji count twice. "
                     "Send it in shorter parts.",
                 )
-        if timeout_ms is not None:
-            return (await self._answer(AgentAnswer, *args)).agent
-        # Only submitted, herdr's answer may be empty.
         return (await self._answer(PromptAnswer, *args)).agent
 
     async def wait(

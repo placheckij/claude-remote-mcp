@@ -5,7 +5,7 @@ herdr adds later are ignored."""
 from enum import StrEnum
 from typing import Annotated, NamedTuple
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict
+from pydantic import BaseModel, BeforeValidator, ConfigDict, StrictInt
 
 
 class AgentStatus(StrEnum):
@@ -88,7 +88,7 @@ class HerdrAgent(HerdrPane):
 
 
 class Process(_Answer):
-    pid: int | None = None
+    pid: StrictInt | None = None
     name: str | None = None
     argv0: str | None = None
     cwd: str | None = None
@@ -106,7 +106,7 @@ def _object_or_none(value: object) -> object:
 
 class ProcessInfo(_Answer):
     foreground_process_group_id: int | None = None
-    shell_pid: int | None = None
+    shell_pid: StrictInt | None = None
     # Newest first.
     foreground_processes: Annotated[list[Process], BeforeValidator(_none_as_empty)] = []
 

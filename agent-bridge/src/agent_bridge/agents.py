@@ -645,8 +645,11 @@ class AgentService:
             timed_out = error.code == HerdrErrorCode.TIMEOUT
             unconfirmed = error.code == HerdrErrorCode.AGENT_PROMPT_STALLED
             agent = await self.herdr.get_agent(agent_id)
-        assert agent is not None  # a prompt that is waited for answers with its agent
         output = await self._tail(agent_id, lines)
+        if agent is None:
+            # herdr's answer to the waited prompt named no agent: fails as it always did,
+            # after the output was read.
+            raise KeyError("pane_id")
         return PromptResult(
             agent=await self._detailed(self._summarize(agent)),
             output=cap(output, self.settings.max_output_chars),
