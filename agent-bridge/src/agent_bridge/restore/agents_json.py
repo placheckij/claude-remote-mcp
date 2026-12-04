@@ -6,7 +6,8 @@ import logging
 from collections.abc import Collection
 from pathlib import Path
 
-from agent_bridge.restore.found import _Found
+from agent_bridge.herdr.models import HerdrPane
+from agent_bridge.restore.found import _Found, _terminal
 from agent_bridge.saved_agents import (
     SavedAgent,
     forget,
@@ -21,17 +22,18 @@ log = logging.getLogger(__name__)
 
 
 async def _adopt(
-    path: Path, entry: SavedAgent, resumed: dict, found: _Found, stopped: set[str]
+    path: Path, entry: SavedAgent, resumed: HerdrPane, found: _Found, stopped: set[str]
 ) -> None:
     """Take `resumed`, which runs `entry`'s conversation, as the agent's own pane from now on."""
     # First: a write that fails mustn't let a later entry close the pane.
-    found.claimed.add(resumed["terminal_id"])
+    terminal_id = _terminal(resumed)
+    found.claimed.add(terminal_id)
     if entry.session_id:  # Always: `resumed` was found by it.
         found.sessions.add(entry.session_id)
     kept = entry.model_copy(
         update={
-            "pane_id": resumed["pane_id"],
-            "terminal_id": resumed["terminal_id"],
+            "pane_id": resumed.pane_id,
+            "terminal_id": terminal_id,
             "misses": 0,
             "restore_failed": False,
         }

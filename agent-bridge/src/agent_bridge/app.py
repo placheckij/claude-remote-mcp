@@ -1,6 +1,6 @@
 """Private HTTP API that mcp-gateway calls; every route maps onto herdr CLI calls.
 
-Layout: routes.py (HTTP surface) → agents.py (what each call does) → herdr.py (the CLI).
+Layout: routes.py (HTTP surface) → agents.py (what each call does) → herdr/ (the CLI).
 schemas.py, errors.py and auth.py hold the API's bodies, error envelope and token check.
 cli/ runs it as `agent-bridge serve` and enrolls it with a gateway (gateway.py), keeping
 what enrolling gives in the state file (state.py).

@@ -5,9 +5,10 @@ import asyncio
 import logging
 from pathlib import Path
 
-from agent_bridge.agents import FINISHED, AgentService
+from agent_bridge.agents import AgentService
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import Herdr, HerdrError
+from agent_bridge.herdr.models import FINISHED, HerdrPane
 from agent_bridge.restore import agents_json, probe
 from agent_bridge.restore.agents_json import _adopt, _forget, _keep_failed, _saved
 from agent_bridge.restore.found import (
@@ -15,6 +16,7 @@ from agent_bridge.restore.found import (
     _Found,
     _resumed_since,
     _session_in,
+    _terminal,
     _unclassified,
 )
 from agent_bridge.restore.probe import (
@@ -36,7 +38,7 @@ async def restore(service: AgentService, herdr: Herdr, path: Path) -> list[str]:
     panes or agents propagates: herdr isn't up."""
     entries = await asyncio.to_thread(_saved, path)
     panes = await herdr.list_panes()
-    terminals = {pane.get("terminal_id") for pane in panes}
+    terminals = {pane.terminal_id for pane in panes}
     found = _Found(
         panes=panes,
         live={agent.pane_id: agent for agent in await snapshot(herdr)},
@@ -87,9 +89,9 @@ async def _restore_one(
             False,
         )
     for pane in found.panes:
-        if pane.get("terminal_id") == entry.terminal_id:
-            return f"{label}: still running in {pane['pane_id']}, left as it is", False
-    open_panes = [pane for pane in found.panes if pane["pane_id"] not in found.closed]
+        if pane.terminal_id == entry.terminal_id:
+            return f"{label}: still running in {pane.pane_id}, left as it is", False
+    open_panes = [pane for pane in found.panes if pane.pane_id not in found.closed]
     # herdr brings an agent's pane back under its pane id, in its folder. The folder matters
     # too: a herdr server that lost its session numbers panes afresh, and a pane of the
     # user's elsewhere can have the saved id.
@@ -101,17 +103,13 @@ async def _restore_one(
         else [
             pane
             for pane in found.panes
-            if pane["pane_id"] == entry.pane_id
-            and pane.get("cwd")
-            and Path(pane["cwd"]) == Path(entry.cwd)
+            if pane.pane_id == entry.pane_id
+            and pane.cwd
+            and Path(pane.cwd) == Path(entry.cwd)
         ]
     )
     shell = next(
-        (
-            pane
-            for pane in back
-            if pane["pane_id"] not in found.closed and not pane.get("agent")
-        ),
+        (pane for pane in back if pane.pane_id not in found.closed and not pane.agent),
         None,
     )
     # A Claude Code stopped with ctrl-Z in the shell herdr brought back: it may run the
@@ -148,8 +146,8 @@ async def _restore_one(
             pane
             for pane in open_panes
             if entry.session_id
-            and pane.get("agent")
-            and pane.get("terminal_id") not in found.claimed
+            and pane.agent
+            and pane.terminal_id not in found.claimed
             and _session_in(pane, found) == entry.session_id
         ),
         None,
@@ -163,7 +161,7 @@ async def _restore_one(
             _, note = await _close(herdr, shell, found)
             await _keep_failed(path, entry, found)
             return (
-                f"{label}: not restored, kept for the next restart: {unsure['pane_id']}, a Claude agent "
+                f"{label}: not restored, kept for the next restart: {unsure.pane_id}, a Claude agent "
                 f"in its folder whose process couldn't be read, may run its conversation{note}"
             ), True
     if resumed is not None:
@@ -175,7 +173,7 @@ async def _restore_one(
         # A second copy would answer as the first, once it's brought back with fg.
         await _keep_failed(path, entry, found)
         return (
-            f"{label}: not restored, kept for the next restart: {stopped_claude['pane_id']}, where it "
+            f"{label}: not restored, kept for the next restart: {stopped_claude.pane_id}, where it "
             "was, has a Claude Code stopped with ctrl-Z, which may run its conversation, left as it is"
         ), True
     else:
@@ -213,7 +211,7 @@ async def _restore_one(
         # to be replaced: it ran there, so the start goes ahead.
         await _keep_failed(path, entry, found)
         return (
-            f"{label}: not restored, kept for the next restart: {unsure['pane_id']}, a Claude agent "
+            f"{label}: not restored, kept for the next restart: {unsure.pane_id}, a Claude agent "
             f"in its folder whose process couldn't be read, may run its conversation{note}"
         ), True
     if late is not None:
@@ -248,13 +246,14 @@ async def _restore_one(
         await _keep_failed(path, entry, found)
         return f"{label}: not restored ({error}), kept for the next restart{note}", True
 
-    found.claimed.add(agent["terminal_id"])
+    terminal_id = _terminal(agent)
+    found.claimed.add(terminal_id)
     if entry.session_id:
         found.sessions.add(entry.session_id)
     restarted = entry.model_copy(
         update={
-            "pane_id": agent["pane_id"],
-            "terminal_id": agent["terminal_id"],
+            "pane_id": agent.pane_id,
+            "terminal_id": terminal_id,
             "misses": 0,
             "restore_failed": False,
         }
@@ -269,10 +268,10 @@ async def _restore_one(
         # a herdr restart, and saves the new agent from its snapshot.
         service.stopped.add(entry.terminal_id)
         return (
-            f"{label}: restored in {agent['pane_id']}, {how}{note}, but agents.json not updated: {error}",
+            f"{label}: restored in {agent.pane_id}, {how}{note}, but agents.json not updated: {error}",
             True,
         )
-    return f"{label}: restored in {agent['pane_id']}, {how}{note}", False
+    return f"{label}: restored in {agent.pane_id}, {how}{note}", False
 
 
 async def _take_resumed(
@@ -280,8 +279,8 @@ async def _take_resumed(
     herdr: Herdr,
     path: Path,
     entry: SavedAgent,
-    resumed: dict,
-    shell: dict | None,
+    resumed: HerdrPane,
+    shell: HerdrPane | None,
     found: _Found,
 ) -> tuple[str, bool] | str:
     """Keep `resumed`, which runs `entry`'s conversation, as the agent's pane, or close it so
@@ -289,15 +288,15 @@ async def _take_resumed(
     settled, else a note for the start's line. `shell` is what herdr left where the
     agent was, closed when the start is held off."""
     label = entry.name or entry.cwd
-    if resumed.get("terminal_id") in service.stopped:
+    if resumed.terminal_id in service.stopped:
         # Stopped through the bridge since the panes were listed.
         await _forget(path, entry, service.stopped)
         return (
-            f"{label}: not restored, and forgotten: {resumed['pane_id']}, which ran its conversation, "
+            f"{label}: not restored, and forgotten: {resumed.pane_id}, which ran its conversation, "
             "was stopped through the bridge"
         ), False
-    running = found.live.get(resumed["pane_id"])
-    reread_failed = resumed["pane_id"] in found.unread
+    running = found.live.get(resumed.pane_id)
+    reread_failed = resumed.pane_id in found.unread
     # By the config each starts on (for a saved agent whose account couldn't be read, its
     # folder's). The running one's own account is never guessed.
     as_it_was = (
@@ -311,7 +310,7 @@ async def _take_resumed(
     # approval), likely by hand, since setup turns herdr's own resume off. Closing it
     # would end that turn. Whatever herdr doesn't know to be idle counts: "unknown" may
     # be mid-turn too.
-    busy = resumed.get("agent_status") not in FINISHED
+    busy = resumed.agent_status not in FINISHED
     # Its process couldn't be read, so whether it runs as it was can't be told: left, as
     # a shell that can't be read is. So is one with the agent's arguments whose
     # environment, so its account, couldn't be read.
@@ -335,32 +334,32 @@ async def _take_resumed(
         _, note = await _close(herdr, shell, found)
         if entry.terminal_id in found.replaced:
             # Its conversation ran in the pane just closed to be replaced: started all the same.
-            return f"{note} ({resumed['pane_id']}, whose process couldn't be read, left as it is)"
+            return f"{note} ({resumed.pane_id}, whose process couldn't be read, left as it is)"
         await _keep_failed(path, entry, found)
         return (
-            f"{label}: not restored, kept for the next restart: {resumed['pane_id']} shows its "
+            f"{label}: not restored, kept for the next restart: {resumed.pane_id} shows its "
             f"conversation but its process couldn't be read, left as it is{note}"
         ), True
     if not exited and (as_it_was or busy or unreadable):
         await _adopt(path, entry, resumed, found, service.stopped)
         if as_it_was:
             return (
-                f"{label}: herdr resumed it in {resumed['pane_id']} as it was, left as it is",
+                f"{label}: herdr resumed it in {resumed.pane_id} as it was, left as it is",
                 False,
             )
-        if not resumed.get("agent"):
+        if not resumed.agent:
             return (
-                f"{label}: {resumed['pane_id']} runs its conversation, though herdr doesn't know it "
+                f"{label}: {resumed.pane_id} runs its conversation, though herdr doesn't know it "
                 "as an agent yet, left as it is"
             ), False
         if busy:
             return (
-                f"{label}: busy in {resumed['pane_id']}, which runs its conversation, left as it is",
+                f"{label}: busy in {resumed.pane_id}, which runs its conversation, left as it is",
                 False,
             )
         what = "process" if running is None or reread_failed else "account"
         return (
-            f"{label}: {resumed['pane_id']} runs its conversation but its {what} couldn't be read, "
+            f"{label}: {resumed.pane_id} runs its conversation but its {what} couldn't be read, "
             "left as it is"
         ), False
     # herdr's own resume runs plain `claude --resume <id>`: without the account's
@@ -383,11 +382,11 @@ async def _take_resumed(
         )
         if entry.terminal_id in found.replaced:
             # Its conversation ran in the pane just closed to be replaced: started all the same.
-            return f"{note} ({resumed['pane_id']}, where Claude Code no longer runs but {why}, left as it is)"
+            return f"{note} ({resumed.pane_id}, where Claude Code no longer runs but {why}, left as it is)"
         await _keep_failed(path, entry, found)
         return (
             f"{label}: not restored, kept for the next restart: Claude Code no longer runs in "
-            f"{resumed['pane_id']}, which ran its conversation, but {why}, left as it is{note}"
+            f"{resumed.pane_id}, which ran its conversation, but {why}, left as it is{note}"
         ), True
     if status == _NO_AGENT:
         # Claude Code in it has exited since the panes were listed (herdr's own resume
@@ -402,11 +401,11 @@ async def _take_resumed(
             _, note = await _close(herdr, shell, found)
             if entry.terminal_id in found.replaced:
                 # Its conversation ran in the pane just closed to be replaced.
-                return f"{note} ({resumed['pane_id']}, no longer an agent nor known to be an idle shell, left as it is)"
+                return f"{note} ({resumed.pane_id}, no longer an agent nor known to be an idle shell, left as it is)"
             await _keep_failed(path, entry, found)
             return (
                 f"{label}: not restored, kept for the next restart: herdr no longer shows an agent in "
-                f"{resumed['pane_id']}, which ran its conversation, and it isn't known to be an idle "
+                f"{resumed.pane_id}, which ran its conversation, and it isn't known to be an idle "
                 f"shell, left as it is{note}"
             ), True
         else:
@@ -415,13 +414,13 @@ async def _take_resumed(
         if status is not None and status not in FINISHED:
             await _adopt(path, entry, resumed, found, service.stopped)
             return (
-                f"{label}: busy in {resumed['pane_id']}, which runs its conversation, left as it is",
+                f"{label}: busy in {resumed.pane_id}, which runs its conversation, left as it is",
                 False,
             )
         if status is None:
             closed, note = (
                 False,
-                f" (the status of herdr's own resume in {resumed['pane_id']} couldn't be "
+                f" (the status of herdr's own resume in {resumed.pane_id} couldn't be "
                 "read again)",
             )
         else:
@@ -433,30 +432,30 @@ async def _take_resumed(
             await _adopt(path, entry, resumed, found, service.stopped)
             what = "couldn't be closed" if status is not None else "wasn't closed"
             return (
-                f"{label}: {resumed['pane_id']} runs its conversation but {what}{note}, left as it is",
+                f"{label}: {resumed.pane_id} runs its conversation but {what}{note}, left as it is",
                 True,
             )
-    if not closed and resumed.get("terminal_id") in service.stopped:
+    if not closed and resumed.terminal_id in service.stopped:
         # Gone because it was stopped through the bridge meanwhile, which made the read
         # or the close fail.
         await _forget(path, entry, service.stopped)
         return (
-            f"{label}: not restored, and forgotten: {resumed['pane_id']}, which ran its conversation, "
+            f"{label}: not restored, and forgotten: {resumed.pane_id}, which ran its conversation, "
             "was stopped through the bridge"
         ), False
     return note
 
 
 async def _close(
-    herdr: Herdr, pane: dict | None, found: _Found, what: str = "the shell left"
+    herdr: Herdr, pane: HerdrPane | None, found: _Found, what: str = "the shell left"
 ) -> tuple[bool, str]:
     """Close what herdr left of an agent, if anything: whether it's gone (True when there was
     none), and a note for the log line either way, so the log says which pane went and why."""
     if pane is None:
         return True, ""
-    found.closed.add(pane["pane_id"])
+    found.closed.add(pane.pane_id)
     try:
-        await herdr.close_pane(pane["pane_id"])
+        await herdr.close_pane(pane.pane_id)
     except HerdrError as error:
-        return False, f" (couldn't close {what} in {pane['pane_id']}: {error})"
-    return True, f" (closed {what} in {pane['pane_id']})"
+        return False, f" (couldn't close {what} in {pane.pane_id}: {error})"
+    return True, f" (closed {what} in {pane.pane_id})"

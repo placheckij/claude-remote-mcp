@@ -3,17 +3,17 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from agent_bridge.herdr import HerdrError
+from agent_bridge.herdr import HerdrError, HerdrErrorCode
 from agent_bridge.schemas import Approval
 
 # herdr error codes that are the caller's doing; any other herdr failure is a 502.
-HERDR_STATUS = {
-    "agent_not_found": 404,
-    "pane_not_found": 404,
-    "folder_not_trusted": 409,
-    "prompt_too_long": 422,
-    "command_too_long": 422,
-    "timeout": 504,
+HERDR_STATUS: dict[HerdrErrorCode | str, int] = {
+    HerdrErrorCode.AGENT_NOT_FOUND: 404,
+    HerdrErrorCode.PANE_NOT_FOUND: 404,
+    HerdrErrorCode.FOLDER_NOT_TRUSTED: 409,
+    HerdrErrorCode.PROMPT_TOO_LONG: 422,
+    HerdrErrorCode.COMMAND_TOO_LONG: 422,
+    HerdrErrorCode.TIMEOUT: 504,
 }
 
 
