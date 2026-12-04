@@ -10,8 +10,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agent_bridge.cli import FAILED
+from agent_bridge.infra.process import bridge_env, run
 from agent_bridge.install.common import (
-    PREFIX,
     Refused,
 )
 from agent_bridge.install.flow.questions import executable
@@ -90,11 +90,7 @@ class PosixSystem:
         return None
 
     def bridge(self, *args: str, capture: bool = False) -> tuple[int, str]:
-        environment = {
-            name: value
-            for name, value in os.environ.items()
-            if not name.startswith(PREFIX)
-        }
+        environment = bridge_env(ignore_case=False)
         # What was printed so far goes first: piped, Python holds it while the child writes.
         sys.stdout.flush()
         sys.stderr.flush()
@@ -135,6 +131,6 @@ class PosixSystem:
 
 def output(*argv: str) -> str:
     try:
-        return subprocess.run(argv, capture_output=True, text=True).stdout
+        return run(argv).stdout
     except OSError:
         return ""

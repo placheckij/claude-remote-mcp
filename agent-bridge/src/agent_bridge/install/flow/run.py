@@ -1,10 +1,10 @@
 """setup and uninstall: the steps in order, and what they say at the end."""
 
-import contextlib
 import sys
 from pathlib import Path
 
 from agent_bridge.cli import FAILED, NAME_TAKEN, OK, SAVE_FAILED
+from agent_bridge.infra.atomic import remove_with_leftovers
 from agent_bridge.install.common import (
     PREFIX,
     Read,
@@ -147,13 +147,7 @@ def uninstall(system: System, service: Service) -> int:
 def remove_with_temporary(path: Path) -> None:
     """Removes `path`, the temporary file write_file leaves beside it when interrupted, and a
     lock left beside it (saved_agents.locked)."""
-    for file in (
-        path,
-        path.with_name(f"{path.name}.tmp"),
-        path.with_name(f"{path.name}.lock"),
-    ):
-        with contextlib.suppress(OSError):
-            file.unlink(missing_ok=True)
+    remove_with_leftovers(path)
 
 
 def _rename(plan: Plan, system: System) -> None:

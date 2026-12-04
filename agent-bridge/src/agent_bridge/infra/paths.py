@@ -1,0 +1,112 @@
+"""Where agent-bridge's files are, and where herdr's config is."""
+
+import os
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from agent_bridge.infra.platform import Os, current
+
+APP = "agent-bridge"
+
+
+Home = Callable[[], Path]
+
+
+@dataclass(frozen=True)
+class Paths:
+    env_file: Path
+    state_file: Path
+    # The config files herdr may read, the first one it reads first.
+    herdr_configs: tuple[Path, ...]
+
+    @property
+    def agents_file(self) -> Path:
+        return self.state_file.with_name("agents.json")
+
+    @classmethod
+    def defaults(cls, os: Os | None, home: Path, environ: Mapping[str, str]) -> "Paths":
+        """Where setup puts the files: no AGENT_BRIDGE_* override applies. `os` None is any OS
+        but the three, which keep their files as Linux does."""
+        return cls(
+            _env_default(os, lambda: home, environ),
+            _state_default(os, lambda: home, environ),
+            _herdr_configs(os, lambda: home, environ),
+        )
+
+    @classmethod
+    def from_environment(cls, environ: Mapping[str, str] | None = None) -> "Paths":
+        """Where this process finds the files: the defaults of this OS and user, unless
+        AGENT_BRIDGE_ENV_FILE or AGENT_BRIDGE_STATE_FILE says otherwise."""
+        return cls(env_file(environ), state_file(environ), herdr_configs(environ))
+
+
+# One at a time, each looking up the home folder only when its answer needs it: where home
+# can't be found, an override still works.
+def env_file(environ: Mapping[str, str] | None = None) -> Path:
+    environ = os.environ if environ is None else environ
+    if override := environ.get("AGENT_BRIDGE_ENV_FILE"):
+        return Path(override)
+    return _env_default(current(), Path.home, environ)
+
+
+def state_file(environ: Mapping[str, str] | None = None) -> Path:
+    environ = os.environ if environ is None else environ
+    if override := environ.get("AGENT_BRIDGE_STATE_FILE"):
+        return Path(override)
+    return _state_default(current(), Path.home, environ)
+
+
+def herdr_configs(environ: Mapping[str, str] | None = None) -> tuple[Path, ...]:
+    return _herdr_configs(
+        current(), Path.home, os.environ if environ is None else environ
+    )
+
+
+def _env_default(os: Os | None, home: Home, environ: Mapping[str, str]) -> Path:
+    if os is Os.MACOS:
+        return home() / "Library" / "Application Support" / APP / "env"
+    if os is Os.WINDOWS:
+        return _windows_folder(environ, home, "APPDATA", "Roaming") / APP / "env"
+    return home() / ".config" / APP / "env"
+
+
+def _state_default(os: Os | None, home: Home, environ: Mapping[str, str]) -> Path:
+    if os is Os.MACOS:
+        return home() / "Library" / "Application Support" / APP / "state.json"
+    if os is Os.WINDOWS:
+        folder = _windows_folder(environ, home, "LOCALAPPDATA", "Local")
+        return folder / APP / "state.json"
+    return home() / ".local" / "state" / APP / "state.json"
+
+
+def _windows_folder(
+    environ: Mapping[str, str], home: Home, variable: str, below_app_data: str
+) -> Path:
+    value = environ.get(variable)
+    return Path(value) if value else home() / "AppData" / below_app_data
+
+
+def _herdr_configs(
+    os: Os | None, home: Home, environ: Mapping[str, str]
+) -> tuple[Path, ...]:
+    """HERDR_CONFIG_PATH, else $XDG_CONFIG_HOME/herdr/config.toml, else
+    ~/.config/herdr/config.toml (%APPDATA%\\herdr\\config.toml on Windows, which honours
+    XDG_CONFIG_HOME too). herdr's server reads the one its own environment points at, e.g. a
+    launch agent's, systemd unit's or scheduled task's without XDG_CONFIG_HOME, which setup
+    can't see: with XDG_CONFIG_HOME set elsewhere, both."""
+    if path := environ.get("HERDR_CONFIG_PATH"):
+        return (Path(path),)
+    if os is Os.WINDOWS:
+        default = Path(environ.get("APPDATA") or home() / "AppData" / "Roaming")
+    else:
+        default = home() / ".config"
+    candidates = [default / "herdr" / "config.toml"]
+    # The XDG spec ignores a relative one.
+    if (xdg := environ.get("XDG_CONFIG_HOME")) and Path(xdg).is_absolute():
+        candidates.insert(0, Path(xdg) / "herdr" / "config.toml")
+    paths: list[Path] = []
+    for candidate in candidates:
+        if not any(candidate.resolve() == other.resolve() for other in paths):
+            paths.append(candidate)
+    return tuple(paths)

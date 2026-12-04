@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from agent_bridge import state
 from agent_bridge.state import (
     Gateway,
     State,
@@ -109,7 +108,7 @@ def test_a_failed_write_keeps_the_old_state(
     def fail(*args) -> None:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(state.os, "replace", fail)
+    monkeypatch.setattr(os, "replace", fail)
     with pytest.raises(StateError, match="No space left"):
         save(
             path,

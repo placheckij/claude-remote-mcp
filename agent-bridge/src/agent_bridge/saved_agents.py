@@ -8,27 +8,24 @@ it, so a pane herdr failed to list once isn't forgotten.
 import asyncio
 import contextlib
 import logging
-import os
-import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from agent_bridge import state
 from agent_bridge.claude_args import clean_args, session_id_in
 from agent_bridge.claude_process import claude_environ, claude_process
 from agent_bridge.herdr import Herdr, HerdrError
-from agent_bridge.state import StateError, state_file
+from agent_bridge.infra import paths
+from agent_bridge.infra.file_lock import FileLock
+from agent_bridge.infra.json_file import InvalidFile, JsonFile
+from agent_bridge.state import StateError
 
 log = logging.getLogger(__name__)
 
 # An entry unseen in this many snapshots in a row is dropped.
 MAX_MISSES = 2
-LOCK_WAIT_SECONDS = 10
-LOCK_RETRY_SECONDS = 0.1
-# A lock older than this was left by a process that died.
-STALE_LOCK_SECONDS = 30
 
 
 class SavedAgent(BaseModel):
@@ -56,7 +53,7 @@ class SavedAgents(BaseModel):
 
 
 def agents_file() -> Path:
-    return state_file().with_name("agents.json")
+    return paths.state_file().with_name("agents.json")
 
 
 def load(path: Path, for_writing: bool = False, must_read: bool = False) -> SavedAgents:
@@ -70,9 +67,7 @@ def load(path: Path, for_writing: bool = False, must_read: bool = False) -> Save
     `must_read`: a file that couldn't be read (a passing error, such as a sharing violation
     on Windows) raises StateError too, rather than read as no saved agents."""
     try:
-        data = path.read_bytes()
-    except FileNotFoundError:
-        return SavedAgents()
+        saved = JsonFile(path, SavedAgents).read()
     except OSError as error:
         if for_writing:
             raise StateError(
@@ -86,12 +81,12 @@ def load(path: Path, for_writing: bool = False, must_read: bool = False) -> Save
             error.strerror,
         )
         return SavedAgents()
-    try:
-        saved = SavedAgents.model_validate_json(data)
-    except ValidationError:
+    except InvalidFile:
         log.warning(
             "%s isn't a list of saved agents; no agents will be restored from it.", path
         )
+        return SavedAgents()
+    if saved is None:
         return SavedAgents()
     if saved.version > SavedAgents().version:
         if for_writing:
@@ -113,28 +108,8 @@ def save(path: Path, saved: SavedAgents) -> None:
 def locked(path: Path) -> Iterator[None]:
     """Holds `<path>.lock`, so the bridge and a restore from the command line don't write
     the file over each other."""
-    lock = path.with_name(f"{path.name}.lock")
-    lock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    deadline = time.monotonic() + LOCK_WAIT_SECONDS
-    while True:
-        try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-            break
-        except FileExistsError:
-            pass
-        try:
-            if time.time() - lock.stat().st_mtime > STALE_LOCK_SECONDS:
-                lock.unlink(missing_ok=True)
-                continue
-        except FileNotFoundError:
-            continue
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"{lock} is held by another process.")
-        time.sleep(LOCK_RETRY_SECONDS)
-    try:
+    with FileLock(path):
         yield
-    finally:
-        lock.unlink(missing_ok=True)
 
 
 async def snapshot(herdr: Herdr) -> list[SavedAgent]:

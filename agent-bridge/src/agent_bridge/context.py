@@ -19,9 +19,11 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from collections.abc import Iterable, Sequence
 from pathlib import Path
+
+from agent_bridge.infra import atomic
+from agent_bridge.infra.platform import Os, current
 
 RELAY = "agent-bridge-statusline"
 # The relay's option that carries the status line it wraps, base64 so no shell quoting applies.
@@ -68,21 +70,13 @@ def save(data: bytes, config: Path) -> None:
         "context_window": status.get("context_window"),
         "model": (status.get("model") or {}).get("id"),
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as file:
-            json.dump(saved, file)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    atomic.write_atomic(path, json.dumps(saved).encode("utf-8"), atomic.RELAY)
 
 
 def shell(command: str) -> list[str]:
     """How Claude Code would run `command`: Git Bash on Windows when it is installed, else
     PowerShell; a POSIX shell elsewhere."""
-    if sys.platform != "win32":
+    if current() is not Os.WINDOWS:
         return [shutil.which("bash") or "/bin/sh", "-c", command]
     bash = os.environ.get("CLAUDE_CODE_GIT_BASH_PATH")
     if not bash and (git := shutil.which("git")):
