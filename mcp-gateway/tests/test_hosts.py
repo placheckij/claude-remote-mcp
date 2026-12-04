@@ -12,10 +12,9 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 
-from mcp_gateway import tools
 from mcp_gateway.bridge import WAIT_MARGIN_S, AgentBridge, BridgeError
 from mcp_gateway.infra.settings import Settings
-from mcp_gateway.operations import list_agents as listing
+from mcp_gateway.operations import list_agents as listing, params
 from mcp_gateway.server import create_app
 from mcp_gateway.state.registry import Registry
 from oauth_seed import seed_access_token
@@ -860,7 +859,7 @@ def test_an_agents_prompt_gets_the_longest_wait_whatever_it_asks(make) -> None:
     gateway.call(
         "send_prompt", agent_id="w1:p1", text="hi", sender="w2:p1", wait_seconds=5
     )
-    assert prompt_bodies(gateway, "mac")[0]["timeout_s"] == tools.MAX_WAIT_SECONDS
+    assert prompt_bodies(gateway, "mac")[0]["timeout_s"] == params.MAX_WAIT_SECONDS
 
 
 def test_send_prompt_tells_agents_how_to_name_themselves(make) -> None:
@@ -1322,7 +1321,7 @@ def test_emergency_broadcast_reaches_every_agent(make) -> None:
         # Each request may take WAIT_MARGIN_S beyond it, all within the call's time.
         assert (
             body["timeout_s"] >= 1
-            and body["timeout_s"] + WAIT_MARGIN_S <= tools.MAX_WAIT_SECONDS
+            and body["timeout_s"] + WAIT_MARGIN_S <= params.MAX_WAIT_SECONDS
         )
 
 

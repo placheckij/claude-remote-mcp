@@ -1,12 +1,28 @@
-"""The tools' hints, and an operation registered as an MCP tool."""
+"""The gateway's tools: each operation registered as an MCP tool, with its hints."""
 
 import inspect
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from mcp_gateway.operations import Effect, Operation
+from mcp_gateway.fleet import Fleet
+from mcp_gateway.operations import (
+    AgentDetails,
+    AnswerAgent,
+    Effect,
+    EmergencyBroadcast,
+    ListAgents,
+    Operation,
+    ReadOutput,
+    Refusal,
+    RenameAgent,
+    SendPrompt,
+    StartAgent,
+    StopAgent,
+    WaitForAgent,
+)
 
 
 # Every tool sets all four hints: some directories (OpenAI's) reject a tool missing any.
@@ -37,13 +53,36 @@ HINTS = {
 }
 
 
+def add_tools(mcp: MCPServer, fleet: Fleet) -> None:
+    """Every operation over `fleet` as a tool of `mcp`."""
+    # tools/list gives the tools in the order they're registered.
+    for operation in (
+        ListAgents(fleet),
+        AgentDetails(fleet),
+        ReadOutput(fleet),
+        SendPrompt(fleet),
+        EmergencyBroadcast(fleet),
+        WaitForAgent(fleet),
+        AnswerAgent(fleet),
+        StartAgent(fleet),
+        RenameAgent(fleet),
+        StopAgent(fleet),
+    ):
+        add_operation(mcp, operation)
+
+
 def add_operation(mcp: MCPServer, operation: Operation) -> None:
     """Add `operation` to `mcp` as the tool of its name: `run`'s parameters are the tool's
     arguments, its docstring the description, its effect the hints, and its outcome the
-    reply text. A Refusal it raises is worded by the server's call_tool."""
+    reply text. A Refusal it raises is a ToolError, which the SDK words as
+    "Error executing tool <name>: <refusal>"; anything else it takes for a crash and
+    hides its text."""
 
     async def tool(**arguments: Any) -> str:
-        return str(await operation.run(**arguments))
+        try:
+            return str(await operation.run(**arguments))
+        except Refusal as refusal:
+            raise ToolError(str(refusal)) from refusal
 
     # The SDK builds the schema from the signature, and names it (e.g. "list_agentsArguments")
     # after the function.

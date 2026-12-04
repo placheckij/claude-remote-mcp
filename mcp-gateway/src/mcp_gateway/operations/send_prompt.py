@@ -13,7 +13,7 @@ from mcp_gateway.operations.params import (
     WaitSeconds,
 )
 from mcp_gateway.operations.shared import helpers
-from mcp_gateway.replies import handed_over, not_sent_blocked
+from mcp_gateway.operations.speech import handed_over, not_sent_blocked
 
 
 class SendPrompt:
