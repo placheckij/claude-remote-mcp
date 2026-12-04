@@ -1,0 +1,1685 @@
+{
+  "cli": {
+    "actions": [
+      {
+        "choices": null,
+        "default": "==SUPPRESS==",
+        "dest": "help",
+        "help": "show this help message and exit",
+        "metavar": null,
+        "nargs": 0,
+        "option_strings": [
+          "-h",
+          "--help"
+        ],
+        "required": false
+      },
+      {
+        "choices": null,
+        "default": "==SUPPRESS==",
+        "dest": "version",
+        "help": "show program's version number and exit",
+        "metavar": null,
+        "nargs": 0,
+        "option_strings": [
+          "--version"
+        ],
+        "required": false
+      },
+      {
+        "choices": [
+          "serve",
+          "enroll",
+          "rename",
+          "unenroll",
+          "check",
+          "setup",
+          "upgrade",
+          "uninstall",
+          "save-agents",
+          "start-herdr"
+        ],
+        "default": null,
+        "dest": "command",
+        "help": null,
+        "metavar": null,
+        "nargs": "A...",
+        "option_strings": [],
+        "required": true
+      }
+    ],
+    "commands": {
+      "check": {
+        "actions": [
+          {
+            "choices": null,
+            "default": "==SUPPRESS==",
+            "dest": "help",
+            "help": "show this help message and exit",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "token_format",
+            "help": "exit 0 if TOKEN can be AGENT_BRIDGE_TOKEN, else 2",
+            "metavar": "TOKEN",
+            "nargs": null,
+            "option_strings": [
+              "--token-format"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "name_format",
+            "help": "exit 0 if NAME can be AGENT_BRIDGE_NAME, else 2",
+            "metavar": "NAME",
+            "nargs": null,
+            "option_strings": [
+              "--name-format"
+            ],
+            "required": false
+          }
+        ],
+        "commands": {},
+        "description": null,
+        "help": "check the running service; or check a value's format",
+        "prog": "agent-bridge check"
+      },
+      "enroll": {
+        "actions": [
+          {
+            "choices": null,
+            "default": "==SUPPRESS==",
+            "dest": "help",
+            "help": "show this help message and exit",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "string",
+            "help": "what `sudo mcp-gateway enroll` printed, crm1@\u2026",
+            "metavar": null,
+            "nargs": null,
+            "option_strings": [],
+            "required": true
+          }
+        ],
+        "commands": {},
+        "description": null,
+        "help": "join the gateway that printed the string",
+        "prog": "agent-bridge enroll"
+      },
+      "rename": {
+        "actions": [
+          {
+            "choices": null,
+            "default": "==SUPPRESS==",
+            "dest": "help",
+            "help": "show this help message and exit",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "name",
+            "help": "the new name, like linux-box",
+            "metavar": null,
+            "nargs": null,
+            "option_strings": [],
+            "required": true
+          }
+        ],
+        "commands": {},
+        "description": null,
+        "help": "rename this host on the gateway",
+        "prog": "agent-bridge rename"
+      },
+      "save-agents": {
+        "actions": [
+          {
+            "choices": null,
+            "default": "==SUPPRESS==",
+            "dest": "help",
+            "help": "show this help message and exit",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "required": false
+          }
+        ],
+        "commands": {},
+        "description": null,
+        "help": "save the Claude agents running in herdr now, to restore after a restart",
+        "prog": "agent-bridge save-agents"
+      },
+      "serve": {
+        "actions": [
+          {
+            "choices": null,
+            "default": "==SUPPRESS==",
+            "dest": "help",
+            "help": "show this help message and exit",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "log_file",
+            "help": "append the log to PATH instead of stderr",
+            "metavar": "PATH",
+            "nargs": null,
+            "option_strings": [
+              "--log-file"
+            ],
+            "required": false
+          }
+        ],
+        "commands": {},
+        "description": null,
+        "help": "run the service, from the env file and state file",
+        "prog": "agent-bridge serve"
+      },
+      "setup": {
+        "actions": [
+          {
+            "choices": null,
+            "default": "==SUPPRESS==",
+            "dest": "help",
+            "help": "show this help message and exit",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "roots",
+            "help": "the :-separated folders agents may start in",
+            "metavar": "DIRS",
+            "nargs": null,
+            "option_strings": [
+              "--roots"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "name",
+            "help": "this host's name in agent ids (default: the hostname); a new one on an enrolled host renames it on the gateway",
+            "metavar": null,
+            "nargs": null,
+            "option_strings": [
+              "--name"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "host",
+            "help": "the LAN address to listen on (default: found)",
+            "metavar": "ADDRESS",
+            "nargs": null,
+            "option_strings": [
+              "--host"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "port",
+            "help": "the port to listen on (default: 8765)",
+            "metavar": null,
+            "nargs": null,
+            "option_strings": [
+              "--port"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "herdr_bin",
+            "help": "herdr (default: found)",
+            "metavar": "PATH",
+            "nargs": null,
+            "option_strings": [
+              "--herdr-bin"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "claude_config_dir",
+            "help": "a separate Claude config for agents; '' for none",
+            "metavar": "DIR",
+            "nargs": null,
+            "option_strings": [
+              "--claude-config-dir"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "trust_root",
+            "help": "trust agents' folders under DIR in that config; '' for none",
+            "metavar": "DIR",
+            "nargs": null,
+            "option_strings": [
+              "--trust-root"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "enrollment",
+            "help": "what `sudo mcp-gateway enroll` printed; '' to enroll later",
+            "metavar": "STRING",
+            "nargs": null,
+            "option_strings": [
+              "--enrollment"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "accounts",
+            "help": "AGENT_BRIDGE_ACCOUNTS, the named Claude logins; '' removes them",
+            "metavar": "JSON",
+            "nargs": null,
+            "option_strings": [
+              "--accounts"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": false,
+            "dest": "rotate_token",
+            "help": "a new token; needs --enrollment, so the gateway learns it",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "--rotate-token"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "herdr_service",
+            "help": "start herdr's server at boot or login too (default: as installed, else yes)",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "--herdr-service",
+              "--no-herdr-service"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "restore_agents",
+            "help": "bring the Claude agents back after a restart, instead of herdr, which setup turns off (default: as installed, else yes)",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "--agent-restore",
+              "--no-agent-restore"
+            ],
+            "required": false
+          }
+        ],
+        "commands": {},
+        "description": null,
+        "help": "install or update the service on this host and enroll it; keeps what is installed, and asks for what is missing",
+        "prog": "agent-bridge setup"
+      },
+      "start-herdr": {
+        "actions": [
+          {
+            "choices": null,
+            "default": "==SUPPRESS==",
+            "dest": "help",
+            "help": "show this help message and exit",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "herdr_bin",
+            "help": "herdr (default: AGENT_BRIDGE_HERDR_BIN)",
+            "metavar": "PATH",
+            "nargs": null,
+            "option_strings": [
+              "--herdr-bin"
+            ],
+            "required": false
+          },
+          {
+            "choices": null,
+            "default": null,
+            "dest": "log_file",
+            "help": "append to PATH instead of stderr",
+            "metavar": "PATH",
+            "nargs": null,
+            "option_strings": [
+              "--log-file"
+            ],
+            "required": false
+          }
+        ],
+        "commands": {},
+        "description": null,
+        "help": "start herdr's server in the background unless one runs (what the macOS launch agent and the Windows task agent-bridge-herdr run at login)",
+        "prog": "agent-bridge start-herdr"
+      },
+      "unenroll": {
+        "actions": [
+          {
+            "choices": null,
+            "default": "==SUPPRESS==",
+            "dest": "help",
+            "help": "show this help message and exit",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "required": false
+          }
+        ],
+        "commands": {},
+        "description": null,
+        "help": "leave the gateway",
+        "prog": "agent-bridge unenroll"
+      },
+      "uninstall": {
+        "actions": [
+          {
+            "choices": null,
+            "default": "==SUPPRESS==",
+            "dest": "help",
+            "help": "show this help message and exit",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "required": false
+          }
+        ],
+        "commands": {},
+        "description": null,
+        "help": "leave the gateway, then remove the service, its settings, state and log",
+        "prog": "agent-bridge uninstall"
+      },
+      "upgrade": {
+        "actions": [
+          {
+            "choices": null,
+            "default": "==SUPPRESS==",
+            "dest": "help",
+            "help": "show this help message and exit",
+            "metavar": null,
+            "nargs": 0,
+            "option_strings": [
+              "-h",
+              "--help"
+            ],
+            "required": false
+          }
+        ],
+        "commands": {},
+        "description": null,
+        "help": "upgrade the installed package to the latest release and run its setup again; on Windows, run it as uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade",
+        "prog": "agent-bridge upgrade"
+      }
+    },
+    "description": "Run agent-bridge and join it to a gateway.",
+    "prog": "agent-bridge"
+  },
+  "herdr_status": {
+    "agent_not_found": 404,
+    "command_too_long": 422,
+    "folder_not_trusted": 409,
+    "pane_not_found": 404,
+    "prompt_too_long": 422,
+    "timeout": 504
+  },
+  "openapi": {
+    "components": {
+      "schemas": {
+        "AgentSummary": {
+          "properties": {
+            "account": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account"
+            },
+            "context": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ContextUse"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cwd": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cwd"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            },
+            "project": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            },
+            "question": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Question"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Title"
+            },
+            "workspace_id": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "title",
+            "status",
+            "cwd",
+            "workspace_id"
+          ],
+          "title": "AgentSummary",
+          "type": "object"
+        },
+        "Approval": {
+          "description": "What a blocked agent shows: the tool and command and the question, one per line, and\nthe options to pick from. No options: `question` is the screen's last lines instead.",
+          "properties": {
+            "options": {
+              "items": {
+                "$ref": "#/components/schemas/ApprovalOption"
+              },
+              "title": "Options",
+              "type": "array"
+            },
+            "question": {
+              "title": "Question",
+              "type": "string"
+            }
+          },
+          "required": [
+            "question",
+            "options"
+          ],
+          "title": "Approval",
+          "type": "object"
+        },
+        "ApprovalOption": {
+          "properties": {
+            "key": {
+              "title": "Key",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "label"
+          ],
+          "title": "ApprovalOption",
+          "type": "object"
+        },
+        "ContextUse": {
+          "properties": {
+            "percent": {
+              "title": "Percent",
+              "type": "integer"
+            },
+            "tokens": {
+              "title": "Tokens",
+              "type": "integer"
+            },
+            "window": {
+              "title": "Window",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "percent",
+            "tokens",
+            "window"
+          ],
+          "title": "ContextUse",
+          "type": "object"
+        },
+        "HTTPValidationError": {
+          "properties": {
+            "detail": {
+              "items": {
+                "$ref": "#/components/schemas/ValidationError"
+              },
+              "title": "Detail",
+              "type": "array"
+            }
+          },
+          "title": "HTTPValidationError",
+          "type": "object"
+        },
+        "HostInfo": {
+          "properties": {
+            "accounts": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Accounts",
+              "type": "array"
+            },
+            "api_version": {
+              "title": "Api Version",
+              "type": "integer"
+            },
+            "bridge_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bridge Id"
+            },
+            "bridge_version": {
+              "title": "Bridge Version",
+              "type": "string"
+            },
+            "herdr_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Herdr Version"
+            },
+            "max_agents": {
+              "title": "Max Agents",
+              "type": "integer"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "platform": {
+              "title": "Platform",
+              "type": "string"
+            },
+            "projects_root": {
+              "title": "Projects Root",
+              "type": "string"
+            },
+            "roots": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Roots",
+              "type": "array"
+            }
+          },
+          "required": [
+            "api_version",
+            "name",
+            "platform",
+            "bridge_version",
+            "herdr_version",
+            "roots",
+            "projects_root",
+            "accounts",
+            "max_agents"
+          ],
+          "title": "HostInfo",
+          "type": "object"
+        },
+        "KeysRequest": {
+          "properties": {
+            "keys": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "title": "Keys",
+              "type": "array"
+            }
+          },
+          "required": [
+            "keys"
+          ],
+          "title": "KeysRequest",
+          "type": "object"
+        },
+        "MessageType": {
+          "enum": [
+            "message",
+            "emergency_broadcast"
+          ],
+          "title": "MessageType",
+          "type": "string"
+        },
+        "Output": {
+          "properties": {
+            "text": {
+              "title": "Text",
+              "type": "string"
+            },
+            "truncated": {
+              "title": "Truncated",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "text",
+            "truncated"
+          ],
+          "title": "Output",
+          "type": "object"
+        },
+        "ProjectFolder": {
+          "properties": {
+            "cwd": {
+              "title": "Cwd",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cwd"
+          ],
+          "title": "ProjectFolder",
+          "type": "object"
+        },
+        "PromptRequest": {
+          "properties": {
+            "lines": {
+              "default": 40,
+              "maximum": 500.0,
+              "minimum": 1.0,
+              "title": "Lines",
+              "type": "integer"
+            },
+            "message_type": {
+              "$ref": "#/components/schemas/MessageType",
+              "default": "message"
+            },
+            "sender": {
+              "anyOf": [
+                {
+                  "pattern": "^(?:[a-z][a-z0-9-]{0,31}/)?w[0-9A-Za-z]+:p[0-9A-Za-z]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sender"
+            },
+            "text": {
+              "maxLength": 20000,
+              "minLength": 1,
+              "title": "Text",
+              "type": "string"
+            },
+            "timeout_s": {
+              "anyOf": [
+                {
+                  "maximum": 3600.0,
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timeout S"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "title": "PromptRequest",
+          "type": "object"
+        },
+        "PromptResult": {
+          "properties": {
+            "agent": {
+              "$ref": "#/components/schemas/AgentSummary"
+            },
+            "approval": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Approval"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "delivery": {
+              "default": "waited",
+              "enum": [
+                "waited",
+                "queued",
+                "sent"
+              ],
+              "title": "Delivery",
+              "type": "string"
+            },
+            "output": {
+              "$ref": "#/components/schemas/Output"
+            },
+            "timed_out": {
+              "default": false,
+              "title": "Timed Out",
+              "type": "boolean"
+            },
+            "unconfirmed": {
+              "default": false,
+              "title": "Unconfirmed",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "agent",
+            "output"
+          ],
+          "title": "PromptResult",
+          "type": "object"
+        },
+        "RenameRequest": {
+          "properties": {
+            "name": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "RenameRequest",
+          "type": "object"
+        },
+        "StartRequest": {
+          "properties": {
+            "account": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account"
+            },
+            "cwd": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cwd"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            },
+            "project": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            },
+            "remote_control": {
+              "default": false,
+              "title": "Remote Control",
+              "type": "boolean"
+            }
+          },
+          "title": "StartRequest",
+          "type": "object"
+        },
+        "StartedAgent": {
+          "properties": {
+            "account": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account"
+            },
+            "context": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ContextUse"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cwd": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cwd"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            },
+            "project": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            },
+            "question": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Question"
+            },
+            "remote_control": {
+              "enum": [
+                "on",
+                "off",
+                "blocked"
+              ],
+              "title": "Remote Control",
+              "type": "string"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Title"
+            },
+            "workspace_id": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "title",
+            "status",
+            "cwd",
+            "workspace_id",
+            "remote_control"
+          ],
+          "title": "StartedAgent",
+          "type": "object"
+        },
+        "ValidationError": {
+          "properties": {
+            "ctx": {
+              "title": "Context",
+              "type": "object"
+            },
+            "input": {
+              "title": "Input"
+            },
+            "loc": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "title": "Location",
+              "type": "array"
+            },
+            "msg": {
+              "title": "Message",
+              "type": "string"
+            },
+            "type": {
+              "title": "Error Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "loc",
+            "msg",
+            "type"
+          ],
+          "title": "ValidationError",
+          "type": "object"
+        },
+        "WaitRequest": {
+          "properties": {
+            "expect_change": {
+              "default": false,
+              "title": "Expect Change",
+              "type": "boolean"
+            },
+            "lines": {
+              "default": 40,
+              "maximum": 500.0,
+              "minimum": 1.0,
+              "title": "Lines",
+              "type": "integer"
+            },
+            "timeout_s": {
+              "anyOf": [
+                {
+                  "maximum": 3600.0,
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timeout S"
+            }
+          },
+          "title": "WaitRequest",
+          "type": "object"
+        }
+      },
+      "securitySchemes": {
+        "HTTPBearer": {
+          "scheme": "bearer",
+          "type": "http"
+        }
+      }
+    },
+    "info": {
+      "title": "agent-bridge",
+      "version": "0.1.0"
+    },
+    "openapi": "3.1.0",
+    "paths": {
+      "/agents": {
+        "get": {
+          "operationId": "list_agents_agents_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "items": {
+                      "$ref": "#/components/schemas/AgentSummary"
+                    },
+                    "title": "Response List Agents Agents Get",
+                    "type": "array"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ],
+          "summary": "List Agents"
+        },
+        "post": {
+          "operationId": "start_agent_agents_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartRequest"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "201": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/StartedAgent"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ],
+          "summary": "Start Agent"
+        }
+      },
+      "/agents/{agent_id}": {
+        "delete": {
+          "operationId": "stop_agent_agents__agent_id__delete",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "agent_id",
+              "required": true,
+              "schema": {
+                "pattern": "^w[0-9A-Za-z]+:p[0-9A-Za-z]+$",
+                "title": "Agent Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "204": {
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ],
+          "summary": "Stop Agent"
+        },
+        "get": {
+          "operationId": "get_agent_agents__agent_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "agent_id",
+              "required": true,
+              "schema": {
+                "pattern": "^w[0-9A-Za-z]+:p[0-9A-Za-z]+$",
+                "title": "Agent Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AgentSummary"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ],
+          "summary": "Get Agent"
+        },
+        "patch": {
+          "operationId": "rename_agent_agents__agent_id__patch",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "agent_id",
+              "required": true,
+              "schema": {
+                "pattern": "^w[0-9A-Za-z]+:p[0-9A-Za-z]+$",
+                "title": "Agent Id",
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenameRequest"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AgentSummary"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ],
+          "summary": "Rename Agent"
+        }
+      },
+      "/agents/{agent_id}/keys": {
+        "post": {
+          "operationId": "send_keys_agents__agent_id__keys_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "agent_id",
+              "required": true,
+              "schema": {
+                "pattern": "^w[0-9A-Za-z]+:p[0-9A-Za-z]+$",
+                "title": "Agent Id",
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeysRequest"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "204": {
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ],
+          "summary": "Send Keys"
+        }
+      },
+      "/agents/{agent_id}/output": {
+        "get": {
+          "operationId": "read_output_agents__agent_id__output_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "agent_id",
+              "required": true,
+              "schema": {
+                "pattern": "^w[0-9A-Za-z]+:p[0-9A-Za-z]+$",
+                "title": "Agent Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "lines",
+              "required": false,
+              "schema": {
+                "default": 40,
+                "maximum": 500,
+                "minimum": 1,
+                "title": "Lines",
+                "type": "integer"
+              }
+            },
+            {
+              "in": "query",
+              "name": "source",
+              "required": false,
+              "schema": {
+                "default": "recent",
+                "enum": [
+                  "visible",
+                  "recent",
+                  "recent-unwrapped"
+                ],
+                "title": "Source",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Output"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ],
+          "summary": "Read Output"
+        }
+      },
+      "/agents/{agent_id}/prompt": {
+        "post": {
+          "operationId": "prompt_agents__agent_id__prompt_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "agent_id",
+              "required": true,
+              "schema": {
+                "pattern": "^w[0-9A-Za-z]+:p[0-9A-Za-z]+$",
+                "title": "Agent Id",
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptRequest"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/PromptResult"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ],
+          "summary": "Prompt"
+        }
+      },
+      "/agents/{agent_id}/wait": {
+        "post": {
+          "operationId": "wait_agents__agent_id__wait_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "agent_id",
+              "required": true,
+              "schema": {
+                "pattern": "^w[0-9A-Za-z]+:p[0-9A-Za-z]+$",
+                "title": "Agent Id",
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitRequest"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/PromptResult"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ],
+          "summary": "Wait"
+        }
+      },
+      "/info": {
+        "get": {
+          "operationId": "info_info_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HostInfo"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ],
+          "summary": "Info"
+        }
+      },
+      "/projects/{name}": {
+        "get": {
+          "operationId": "find_project_projects__name__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "name",
+              "required": true,
+              "schema": {
+                "title": "Name",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ProjectFolder"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "security": [
+            {
+              "HTTPBearer": []
+            }
+          ],
+          "summary": "Find Project"
+        }
+      }
+    }
+  }
+}
