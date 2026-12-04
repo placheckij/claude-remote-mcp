@@ -1,3 +1,4 @@
+import contextlib
 import json
 import logging
 import sys
@@ -5,10 +6,12 @@ from pathlib import Path
 
 import httpx
 import pytest
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from starlette.testclient import TestClient
 
 from mcp_gateway.app import create_app
 from mcp_gateway.bridge import AgentBridge
+from mcp_gateway.identity import GatewayOAuth
 from mcp_gateway.infra.logging import LevelFormatter
 from mcp_gateway.infra.settings import Settings
 from mcp_gateway.server import main
@@ -111,6 +114,26 @@ def client(fake: FakeAgentBridge, tmp_path: Path):
         app(bridge_for(fake), tmp_path), base_url=f"https://{HOST}", client=CLOUDFLARED
     ) as test_client:
         yield test_client
+
+
+def test_a_failed_shutdown_still_closes_the_hosts_and_unlocks_the_state(
+    fake: FakeAgentBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    @contextlib.asynccontextmanager
+    async def run_then_fail(self):
+        yield
+        raise RuntimeError("the session manager failed to stop")
+
+    monkeypatch.setattr(StreamableHTTPSessionManager, "run", run_then_fail)
+    bridge = bridge_for(fake)
+    with (
+        pytest.raises(RuntimeError, match="failed to stop"),
+        TestClient(app(bridge, tmp_path), base_url=f"https://{HOST}"),
+    ):
+        pass
+    assert bridge.client.is_closed
+    # The state folder is free: another gateway can start on it.
+    GatewayOAuth(SETTINGS.model_copy(update={"state_dir": tmp_path})).close()
 
 
 def start_body(fake: FakeAgentBridge) -> dict:
