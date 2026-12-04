@@ -1,7 +1,7 @@
 """Registering the outbound webhook (events/): a service on the LAN that is told about the
 tools Claude calls.
 
-`mcp-gateway webhook key` (cli.py) makes the gateway key, kept as a hash in webhook.json.
+`mcp-gateway webhook key` (cli/) makes the gateway key, kept as a hash in webhook.json.
 A service sends it to register: its URL, a secret to sign with, and the tools it wants
 events for. The latest registration is the only one, and is kept in webhook.json too.
 

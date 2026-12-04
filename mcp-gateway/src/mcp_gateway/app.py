@@ -3,7 +3,7 @@
 Layout: mcp/ (the MCP tools, their instructions and the call pipeline) → operations/
 (what each tool does, and its speakable reply in operations/speech.py) → fleet/ (which
 agent host an id names) → bridge/ (agent-bridge client and its typed answers);
-state/registry.py keeps the hosts in bridges.json, cli.py changes it, and lan/ lets
+state/registry.py keeps the hosts in bridges.json, cli/ changes it, and lan/ lets
 bridges on the LAN add themselves and a LAN service register for events/, which tells it
 about tool calls (through mcp/'s CallEvents middleware). identity/ signs the connector in
 and keeps its tokens. edge/ stands in front of it all: it lets only the LAN reach lan/ and
