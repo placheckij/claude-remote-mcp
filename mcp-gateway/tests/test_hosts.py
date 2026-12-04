@@ -16,8 +16,8 @@ from mcp_gateway import tools
 from mcp_gateway.bridge import WAIT_MARGIN_S, AgentBridge, BridgeError
 from mcp_gateway.hosts import Hosts
 from mcp_gateway.infra.settings import Settings
-from mcp_gateway.registry import Registry
 from mcp_gateway.server import create_app
+from mcp_gateway.state.registry import Registry
 from mcp_gateway.tools import listing
 from oauth_seed import seed_access_token
 

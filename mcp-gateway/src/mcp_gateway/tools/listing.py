@@ -7,8 +7,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from mcp_gateway.hosts import NO_HOSTS, Host, Hosts, gather_hosts, version_problem
-from mcp_gateway.registry import NAME_PATTERN
 from mcp_gateway.replies import context_line, count, with_truncation_note
+from mcp_gateway.state.registry import NAME_PATTERN
 from mcp_gateway.tools.inputs import MAX_LINES, READ_ONLY, AgentId, AnySender
 from mcp_gateway.tools.shared import (
     LIST_TIMEOUT_S,

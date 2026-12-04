@@ -10,8 +10,8 @@ from starlette.testclient import TestClient
 from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.infra.logging import LevelFormatter
 from mcp_gateway.infra.settings import Settings
-from mcp_gateway.registry import Registry
 from mcp_gateway.server import create_app, main
+from mcp_gateway.state.registry import Registry
 from oauth_seed import seed_access_token
 
 # An OAuth access token, seeded by app().

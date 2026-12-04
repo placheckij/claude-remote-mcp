@@ -32,7 +32,7 @@ from mcp_gateway.enrollment import Refused, _body, _error, _peer
 from mcp_gateway.infra.json_state import InvalidState, JsonState
 from mcp_gateway.infra.network import BadUrl, check_private_url
 from mcp_gateway.infra.secrets import hash_secret
-from mcp_gateway.registry import check_token
+from mcp_gateway.state.registry import check_token
 
 log = logging.getLogger(__name__)
 
