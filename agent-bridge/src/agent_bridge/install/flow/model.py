@@ -1,0 +1,198 @@
+"""What setup works with: its options, what a host and its service do, what is
+installed already, and the plan setup carries out."""
+
+import argparse
+from collections.abc import Iterable
+from dataclasses import dataclass, fields
+from pathlib import Path
+from typing import Protocol
+
+from agent_bridge.install.common import (
+    PREFIX,
+)
+
+# The AGENT_BRIDGE_* settings setup writes; the env file's others are kept.
+MANAGED = (
+    "TOKEN",
+    "ALLOWED_ROOTS",
+    "HOST",
+    "PORT",
+    "NAME",
+    "HERDR_BIN",
+    "CLAUDE_CONFIG_DIR",
+    "TRUST_ROOT",
+    "ACCOUNTS",
+    "RESTORE_AGENTS",
+)
+
+
+@dataclass(frozen=True)
+class Options:
+    """The values passed in. None keeps the installed one, else asks for it (or finds it); ""
+    for the optional ones is none."""
+
+    roots: str | None = None
+    name: str | None = None
+    host: str | None = None
+    port: str | None = None
+    herdr_bin: str | None = None
+    claude_config_dir: str | None = None
+    trust_root: str | None = None
+    enrollment: str | None = None
+    accounts: str | None = None
+    rotate_token: bool = False
+    # A service (a task, a launch agent) that starts herdr's server; None keeps what is installed.
+    herdr_service: bool | None = None
+    # agent-bridge brings agents back after herdr restarts, instead of herdr; None keeps what
+    # is installed (else on).
+    restore_agents: bool | None = None
+
+    @classmethod
+    def from_args(cls, args: argparse.Namespace) -> "Options":
+        return cls(
+            **{
+                field.name: getattr(args, field.name)
+                for field in fields(cls)
+                if hasattr(args, field.name)
+            }
+        )
+
+
+class System(Protocol):
+    """What setup asks of the host, whatever runs the service; tests replace it."""
+
+    home: Path
+
+    def is_root(self) -> bool: ...
+    def in_checkout(self) -> bool: ...
+    # Runs from an environment uv cleans away, as uvx's.
+    def in_uv_cache(self) -> bool: ...
+    def hostname(self) -> str: ...
+    # The agent-bridge the service runs.
+    def command(self) -> str: ...
+    def lan_address(self) -> str | None: ...
+    def has_address(self, address: str) -> bool: ...
+    # Who listens on `port`, or None when nothing does.
+    def port_holder(self, port: int) -> str | None: ...
+    # Whether the service is what listens on `port`.
+    def serves(self, port: int) -> bool: ...
+    def find_herdr(self) -> str | None: ...
+    # Runs the installed agent-bridge with no AGENT_BRIDGE_* in its environment, as the
+    # service would; its output, stderr included, is returned when captured, else shown.
+    def bridge(self, *args: str, capture: bool = False) -> tuple[int, str]: ...
+    # Runs `herdr integration install claude` for the Claude config `config_dir`; its exit
+    # code and output.
+    def herdr_integration(self, binary: str, config_dir: Path) -> tuple[int, str]: ...
+    def sleep(self, seconds: float) -> None: ...
+
+
+@dataclass(frozen=True)
+class Installed:
+    """The settings an install left: in the env file, or where a platform's older versions had
+    them. Keys are upper case, the last one winning, as the bridge reads them."""
+
+    source: (
+        str  # "env_file", a platform's older place (e.g. "plist"), or "" for no install
+    )
+    values: dict[str, str | None]
+
+    def get(self, key: str) -> str:
+        return self.values.get(f"{PREFIX}{key}") or ""
+
+    def answered(self, key: str) -> bool:
+        """Whether an earlier run set it, even to nothing."""
+        # The older places' versions asked every question, and left empty answers out.
+        return self.source not in ("", "env_file") or f"{PREFIX}{key}" in self.values
+
+    def others(self) -> dict[str, str]:
+        """The settings setup doesn't write itself, by value: comments and hand-written
+        quoting don't carry over."""
+        managed = {f"{PREFIX}{key}" for key in MANAGED}
+        return {
+            key: value
+            for key, value in self.values.items()
+            if value is not None
+            and key not in managed
+            and (self.source == "env_file" or key.startswith(PREFIX))
+        }
+
+
+@dataclass
+class Plan:
+    """What setup decided before changing anything, and what it did with the gateway since."""
+
+    values: dict[str, str]
+    login_hint: str
+    installed_token: str
+    new_token: bool
+    rotate: bool
+    # The name the gateway has this host as, when it confirmed it (or couldn't be asked).
+    enrolled_as: str
+    # The gateway said it has no record of this host with the installed token.
+    gone: bool
+    # A new name, to rename on the gateway with the installed token.
+    rename: bool
+    enrollment: str = ""
+    renamed: str = ""
+    # Renamed on the gateway, but the state file still has the old name.
+    unsaved_name: str = ""
+
+    @property
+    def name(self) -> str:
+        return self.values[f"{PREFIX}NAME"]
+
+    @property
+    def renaming(self) -> bool:
+        """A new name the gateway doesn't have yet."""
+        return (
+            bool(self.enrolled_as)
+            and self.name != self.enrolled_as
+            and not self.renamed
+        )
+
+
+@dataclass
+class Enrolled:
+    now: bool = False
+    # The gateway took it, but the state file couldn't be saved.
+    gateway_took: bool = False
+    # A name the gateway has for another host, that no other name was given for.
+    name_taken: str = ""
+
+
+class Service(Protocol):
+    """A platform's service: where its settings are, and how it is installed, started and
+    removed."""
+
+    # This kind of host in messages, as in "this Mac's LAN address".
+    machine: str
+    # What runs agent-bridge, as in "the launch agent must run an installed one".
+    runner: str
+    # The name's start when the hostname doesn't start with a letter.
+    name_fallback: str
+    # How often a bridge that can't listen yet tries again, as in "retries every 10 s".
+    retries: str
+
+    @property
+    def env_file(self) -> Path: ...
+    @property
+    def state_file(self) -> Path: ...
+
+    # Refuses what this platform can't install; nothing has changed yet.
+    def check(self, plan: Plan, options: Options) -> None: ...
+    # Right before the env file is written, e.g. to stop a service that holds files open.
+    def prepare(self) -> None: ...
+    # When setup stops after prepare(), e.g. to put back what it stopped.
+    def abandon(self) -> None: ...
+    # The settings a platform's older versions kept elsewhere than the env file, if any.
+    def legacy(self) -> Installed | None: ...
+    # Installs the service, once the env file is written.
+    def install(self, plan: Plan) -> None: ...
+    # (Re)starts the service with the env file as it is.
+    def start(self) -> None: ...
+    # The first lines of the summary: where it listens, when it starts, where its log is.
+    def done(self, url: str) -> list[str]: ...
+    # Stops and removes the service, and its files but the env and state files.
+    def remove(self) -> None: ...
+    # The folders the env and state files are in, removed when nothing else is left there.
+    def folders(self) -> Iterable[Path]: ...

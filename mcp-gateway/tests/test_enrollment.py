@@ -11,11 +11,13 @@ import pytest
 from starlette.testclient import TestClient
 
 from mcp_gateway import cli
+from mcp_gateway.app import create_app
 from mcp_gateway.bridge import AgentBridge
-from mcp_gateway.config import Settings
-from mcp_gateway.enrollment import MAX_FAILURES, WINDOW_S, Enrollment, is_lan
-from mcp_gateway.registry import Registry
-from mcp_gateway.server import create_app
+from mcp_gateway.cli.enroll import reachable
+from mcp_gateway.infra.network import is_lan
+from mcp_gateway.infra.settings import Settings
+from mcp_gateway.lan.enrollment import MAX_FAILURES, WINDOW_S, Enrollment
+from mcp_gateway.state.registry import Registry
 
 TOKEN = "b" * 32
 BRIDGE_ID = "1" * 32
@@ -210,7 +212,15 @@ def test_refuses_a_bridge_id_that_isnt_the_bridge_at_that_address(
 def test_refuses_a_bridge_without_info_or_that_is_down(gateway: Gateway) -> None:
     secret = gateway.open()
     gateway.bridges[URL] = httpx.Response(404, json={"detail": "Not Found"})
-    assert gateway.enroll(secret).json()["error"]["code"] == "bridge_mismatch"
+    response = gateway.enroll(secret)
+    assert (response.status_code, response.json()["error"]) == (
+        502,
+        {
+            "code": "bridge_unreachable",
+            "message": f"The gateway couldn't ask {URL} about itself (HTTP 404).",
+        },
+    )
+    assert gateway.hosts() == []
 
     del gateway.bridges[URL]
     response = gateway.enroll(secret)
@@ -277,7 +287,7 @@ def test_outsiders_get_the_same_404_for_any_method_or_path(
 ) -> None:
     # Checked before routing: a 405 or a plain-text 404 would tell outsiders which routes exist.
     client = gateway.client(outside.get("peer", ("127.0.0.1", 50000)))
-    with caplog.at_level(logging.WARNING, logger="mcp_gateway.enrollment"):
+    with caplog.at_level(logging.WARNING, logger="mcp_gateway.edge.zones"):
         response = client.request(method, path, headers=outside.get("headers", {}))
 
     assert (response.status_code, response.json()) == (404, {"error": "not found"})
@@ -722,5 +732,5 @@ def test_reachable_tries_a_connection() -> None:
         server.bind(("127.0.0.1", 0))
         server.listen()
         port = server.getsockname()[1]
-        assert cli._reachable("127.0.0.1", port)
-    assert not cli._reachable("127.0.0.1", port)
+        assert reachable("127.0.0.1", port)
+    assert not reachable("127.0.0.1", port)

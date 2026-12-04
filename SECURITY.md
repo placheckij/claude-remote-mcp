@@ -72,7 +72,7 @@ the gateway first, see [Updating](README.md#updating)).
   it was started with), and that is a deliberate choice
 - Problems in claude.ai, Claude Code, herdr, Cloudflare or uv themselves; report those
   to their maintainers
-- Attacks that need the sign-in passphrase, a valid OAuth or static token, an agent
+- Attacks that need the sign-in passphrase, a valid OAuth token, an agent
   host's bridge token, or a shell on the gateway host or an agent host
 - Attacks from the LAN that need an open enrollment window's secret, or that read the
   plain-HTTP traffic between the gateway and the agent-bridges (it carries each bridge's

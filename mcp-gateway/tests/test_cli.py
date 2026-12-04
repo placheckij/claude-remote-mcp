@@ -7,12 +7,14 @@ import pytest
 
 from mcp_gateway import cli
 from mcp_gateway.bridge import AgentBridge
-from mcp_gateway.registry import Registry
-from mcp_gateway.webhook import WebhookState
+from mcp_gateway.events import WebhookState
+from mcp_gateway.lan.webhook import KeyCheck
+from mcp_gateway.state.registry import Registry
 
 TOKEN = "b" * 32
 INFO = {
     "api_version": 2,
+    "bridge_id": None,
     "name": "mac",
     "platform": "darwin",
     "bridge_version": "0.1.0",
@@ -119,7 +121,7 @@ def test_add_takes_another_name(bridges: Bridges) -> None:
     [
         (
             httpx.Response(404, json={"detail": "Not Found"}),
-            "has no /info: update agent-bridge on it first",
+            "http://mac:8765 didn't answer /info (HTTP 404): is it an agent-bridge?",
         ),
         (
             httpx.Response(
@@ -340,7 +342,7 @@ def test_run_as_root_on_a_folder_of_root_it_stays_root(
 
 
 @pytest.mark.parametrize(
-    "name", ["3dprinter", "work-macbook-pro-14-inch-2023-m3-max-edition", None]
+    "name", ["3dprinter", "work-macbook-pro-14-inch-2023-m3-max-edition"]
 )
 def test_add_points_to_name_when_the_bridge_names_itself_unusably(
     bridges: Bridges, name
@@ -363,4 +365,4 @@ def test_webhook_key_prints_a_key_the_gateway_accepts(
         for word in out.split()
         if len(word) == 64 and all(c in "0123456789abcdef" for c in word)
     ]
-    WebhookState(tmp_path / "webhook.json").check_key(key, "192.168.1.20")
+    KeyCheck(WebhookState(tmp_path / "webhook.json")).check(key, "192.168.1.20")

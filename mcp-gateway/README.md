@@ -45,7 +45,6 @@ or with a NUL character) come back the same way as one sentence.
 - [Cloudflare Tunnel](#cloudflare-tunnel)
   - [Optional: Cloudflare Access with a service token](#optional-cloudflare-access-with-a-service-token)
 - [Add the connector in claude.ai](#add-the-connector-in-claudeai)
-  - [Move a connector to OAuth](#move-a-connector-to-oauth)
 - [Development](#development)
   - [Releasing mcp-gateway](#releasing-mcp-gateway)
 <!-- /toc -->
@@ -65,16 +64,16 @@ or with a NUL character) come back the same way as one sentence.
 
 | Tool | Does |
 |---|---|
-| `list_agents` | one line per agent: id · name · status · folder (the project agent-bridge reports, e.g. `webapp`; the full path outside every project) · account (when agent-bridge knows it). Optional filters: `host`, `platform` (`macos`, `linux` or `windows`, as each host reports it; one that can't say is named), `project` (that folder and those below it, as listed or by full path) and `account`; filtering by account names any host that has no such account or whose agent-bridge doesn't report accounts, and counts agents not known to be on any account (an unnamed config, or one it couldn't read). An agent that ended its turn with a question shows `waiting for an answer` and, on the next line, the question. With several hosts, agents are grouped by host, and hosts with no agents, that didn't answer within 8 s, or that [need an update](#agent-hosts) are named; one host down never fails the call, unless it is the only one asked (`host`, or the only host set up) |
-| `agent_details` | the same line for one agent, then how full its context window is: `  context 34% (340k/1M)` (percent used, tokens in the window, window size; Claude Code's own numbers), or `  context unknown`, with `(its agent-bridge is too old to tell)` after it for a host before agent-bridge 0.4.0. Leaders parse this line: keep its shape |
+| `list_agents` | one line per agent: id · name · status · folder (the project agent-bridge reports, e.g. `webapp`; the full path outside every project) · account (when agent-bridge knows it). Optional filters: `host`, `platform` (`macos`, `linux` or `windows`, as each host reports it), `project` (that folder and those below it, as listed or by full path) and `account`; filtering by account names any host that has no such account, and counts agents not known to be on any account (an unnamed config, or one it couldn't read). An agent that ended its turn with a question shows `waiting for an answer` and, on the next line, the question. With several hosts, agents are grouped by host, and hosts with no agents, that didn't answer within 8 s, or that [need an update](#agent-hosts) are named; one host down never fails the call, unless it is the only one asked (`host`, or the only host set up) |
+| `agent_details` | the same line for one agent, then how full its context window is: `  context 34% (340k/1M)` (percent used, tokens in the window, window size; Claude Code's own numbers), or `  context unknown` when the host can't tell. Leaders parse this line: keep its shape |
 | `read_output` | last N meaningful terminal lines (default 20, at most 60; the same for `lines` on the waiting tools) |
-| `send_prompt` | prompt, wait up to `wait_seconds` (default and most 20, see below), return status + output; flags `blocked`, a question the agent ended its turn with, still-working, and a prompt typed but not yet started on (not to be sent again). A `blocked` agent refuses prompts until its question is answered; the reply gives the question and its numbered options (from an agent-bridge that reads them). If agent-bridge doesn't answer in time, it says the prompt may have been sent instead of failing, so it isn't sent twice. Required `sender`: `owner` for the user in the Claude app (as above), or the calling agent's own id (`<host>/$HERDR_PANE_ID`): then the prompt is prefixed with that id and not waited for (`wait_seconds` doesn't apply), and queued if the agent is busy. The owner's prompt is refused while the agent works, so a voice prompt that may be off the task's context can't interrupt it; an agent's is queued so agents working as a team can talk without waiting for each other. An agent-bridge from before this treats it as the owner's and leaves the prefix out; the reply says so. Nothing checks the sender beyond its host being one that is set up |
-| `emergency_broadcast` | one prompt queued into every agent at once, or with `project` and/or `host` only those agents, minus the sending agent. Only for a prompt a whole group must get together, not for one-to-one messages (that is `send_prompt`). Required `sender` as for `send_prompt`; every recipient gets it prefixed `[broadcast from <sender>]` (`owner` for the user) and queued if busy, the owner's broadcast too. Nothing is waited for; the whole call gets 20 s. The reply is facts only: `Sent to N agents.`, then `Not received by M agents: <ids>.`, `Not confirmed by K agents: <ids>.` (agent-bridge didn't answer in time; the prompt may still arrive, so it isn't to be sent again) and `Couldn't reach <hosts>.` when some failed; `No other agents …` when the sender is the only match. An agent-bridge from before message types takes the owner's broadcast as the owner's prompt, without the prefix: a working agent refuses it and is named as not having received it. An agent's broadcast reaches it as that agent's message, prefixed `[from <sender>]` |
+| `send_prompt` | prompt, wait up to `wait_seconds` (default and most 20, see below), return status + output; flags `blocked`, a question the agent ended its turn with, still-working, and a prompt typed but not yet started on (not to be sent again). A `blocked` agent refuses prompts until its question is answered; the reply gives the question and its numbered options (when agent-bridge can read them). If agent-bridge doesn't answer in time, it says the prompt may have been sent instead of failing, so it isn't sent twice. Required `sender`: `owner` for the user in the Claude app (as above), or the calling agent's own id (`<host>/$HERDR_PANE_ID`): then the prompt is prefixed with that id and not waited for (`wait_seconds` doesn't apply), and queued if the agent is busy. The owner's prompt is refused while the agent works, so a voice prompt that may be off the task's context can't interrupt it; an agent's is queued so agents working as a team can talk without waiting for each other. Nothing checks the sender beyond its host being one that is set up |
+| `emergency_broadcast` | one prompt queued into every agent at once, or with `project` and/or `host` only those agents, minus the sending agent. Only for a prompt a whole group must get together, not for one-to-one messages (that is `send_prompt`). Required `sender` as for `send_prompt`; every recipient gets it prefixed `[broadcast from <sender>]` (`owner` for the user) and queued if busy, the owner's broadcast too. Nothing is waited for; the whole call gets 20 s. The reply is facts only: `Sent to N agents.`, then `Not received by M agents: <ids>.`, `Not confirmed by K agents: <ids>.` (agent-bridge didn't answer in time; the prompt may still arrive, so it isn't to be sent again) and `Couldn't reach <hosts>.` when some failed; `No other agents …` when the sender is the only match. An agent's broadcast reaches it as that agent's message, prefixed `[from <sender>]` |
 | `wait_for_agent` | keep waiting for an agent still working (e.g. after `send_prompt` ran out of time); same result format |
 | `answer_agent` | key presses for a blocked agent's question, e.g. `["1"]`, `["Enter"]`; with `wait_seconds` also waits for the result. Marked destructive, so Claude asks first. If agent-bridge doesn't answer the key presses in time, or the wait after them fails, it says so and to check with `agent_details` instead of failing, so the next question isn't answered by mistake |
-| `start_agent` | new agent in a project: one folder name in agent-bridge's allowed roots, or an absolute path. The gateway passes it on as it is; agent-bridge resolves and checks it. Optional `host`; without it and with several hosts, the gateway asks each (`GET /projects/{name}`) and starts on the one that has the project, or answers which hosts do; a host whose agent-bridge can't look up project names (one without `/info`) isn't searched, and the reply says it couldn't ask it when one host or none has the project. An absolute path needs `host` when there are several. Optional `name`: any words, made into a slug (by default the folder's name). Optional `account` (e.g. `work`) picks the Claude login; by default agent-bridge uses the one set up for the folder, and the reply names it. `remote_control` (default true) starts it with Claude Code's Remote Control, named like the agent at start (a later rename doesn't reach it); the reply says when it ended up off (the organization's policy, or an agent-bridge too old for it) or on though not asked (`AGENT_BRIDGE_CLAUDE_ARGS`). The whole call gets 25 s, asking the hosts about themselves and for the project included; the start gets what's left (at least 1 s), and if agent-bridge doesn't answer by then, it says the agent may still be starting instead of failing |
+| `start_agent` | new agent in a project: one folder name in agent-bridge's allowed roots, or an absolute path. The gateway passes it on as it is; agent-bridge resolves and checks it. Optional `host`; without it and with several hosts, the gateway asks each (`GET /projects/{name}`) and starts on the one that has the project, or answers which hosts do; when one host or none has the project, the reply names the hosts it couldn't ask. An absolute path needs `host` when there are several. Optional `name`: any words, made into a slug (by default the folder's name). Optional `account` (e.g. `work`) picks the Claude login; by default agent-bridge uses the one set up for the folder, and the reply names it. `remote_control` (default true) starts it with Claude Code's Remote Control, named like the agent at start (a later rename doesn't reach it); the reply says when it ended up off (the organization's policy) or on though not asked (`AGENT_BRIDGE_CLAUDE_ARGS`). The whole call gets 25 s, asking the hosts about themselves and for the project included; the start gets what's left (at least 1 s), and if agent-bridge doesn't answer by then, it says the agent may still be starting instead of failing |
 | `rename_agent` | new name for an agent and its herdr workspace, any words; agent-bridge turns it into a slug (`Webapp fix!` → `webapp-fix`, `-2` if another agent has it) and the reply says the name it got. agent-bridge renames it only after an agent start under way, so during a slow start or a restore it can answer that the host didn't answer in time though the rename still happens: check with `list_agents` before renaming again |
-| `stop_agent` | close an agent's pane; agent-bridge 0.3.0+ also won't restore it after a restart (marked destructive, so Claude asks first). agent-bridge 0.3.0+ stops it only after an agent start under way; if that outlasts the request, it says the agent may still stop instead of failing |
+| `stop_agent` | close an agent's pane; agent-bridge also won't restore it after a restart (marked destructive, so Claude asks first). agent-bridge stops it only after an agent start under way; if that outlasts the request, it says the agent may still stop instead of failing |
 
 The other eight tools also take an optional `sender`, in the same form as the required one on `send_prompt` and `emergency_broadcast` (`owner` or the calling agent's own id). Any value is accepted and never checked: it only records who asked.
 
@@ -99,17 +98,16 @@ the tools to *Always allow* in the connector's settings in claude.ai.
 
 Read from the environment (with the setup script: `/etc/mcp-gateway/env`), or from a
 `.env` file in the working directory (the environment wins). An empty variable counts as
-unset. An invalid setting stops startup with one line per problem, naming the variable.
+unset. An invalid setting stops startup with one line per problem, naming the variable;
+other `MCP_GATEWAY_*` variables are ignored.
 
 | Variable | |
 |---|---|
 | `MCP_GATEWAY_OAUTH_PASSPHRASE` | required, 16+ chars; typed on the [sign-in page](#oauth-sign-in) when the connector is added |
 | `MCP_GATEWAY_STATE_DIR` | required; where the gateway keeps its state, all mode 600: signed-in clients and token hashes (`oauth.json`), agent hosts (`bridges.json`), the enrollment window (`enrollment.json`) and the webhook's key hash and registration (`webhook.json`), e.g. `/var/lib/mcp-gateway`. The running gateway locks it (`oauth.lock`); see [One process](#one-process) |
-| `MCP_GATEWAY_TOKEN` | optional, 32+ chars (the setup script takes only letters, digits, `. _ ~ + / -` and trailing `=`); the static token from before OAuth, still accepted as `Authorization: Bearer …` while set. Leave it unset unless a connector added with request headers still uses it |
 | `MCP_GATEWAY_PUBLIC_HOST` | required; the tunnel hostname in lowercase, e.g. `mcp.example.com`, as the `Host` check is exact (the setup script lowercases it). `/mcp` refuses any other `Host` but `127.0.0.1:*` and `localhost:*`. The OAuth issuer is `https://<host>` and the connector URL `https://<host>/mcp` |
-| `MCP_GATEWAY_BRIDGE_URL`, `MCP_GATEWAY_BRIDGE_TOKEN` | legacy, both or neither; see [Agent hosts](#agent-hosts) |
+| `MCP_GATEWAY_REFRESH_TOKEN_DAYS` | optional, 1–365, default 90; how long the connector stays signed in without being used (the refresh token's lifetime; each refresh starts it again). A change applies to refresh tokens issued after the restart. The setup script passes it on and keeps it on later runs |
 | `MCP_GATEWAY_PORT` | optional, CLI only, and read from the environment only, not from `.env`; the port `mcp-gateway enroll` puts in the enrollment string (default 8766; the setup script's wrapper sets it to `PORT`) |
-| `MCP_GATEWAY_PROJECTS_ROOT` | optional; only for an agent-bridge without `GET /info`, which can't look up project names: where `start_agent` finds them, as a path on the agent host, e.g. `/home/me/projects`, when `start_agent` is given `host` or it is the only host (with several, such a host can't be searched by project). Unset, such a host takes absolute paths only. For such a host it also shortens the folder `list_agents` and `agent_details` show (`webapp` for `/home/me/projects/webapp`) and so what the `project` filter matches |
 
 ## Agent hosts
 
@@ -142,12 +140,11 @@ running gateway picks up each change before its next request.
 
 - **Agent ids** carry their host, e.g. `mac/w1:p1`. While only one host is set up, bare
   ids (`w1:p1`) are shown and accepted.
-- **Versions:** the gateway calls bridges at its own API version (2) and one behind. Any
-  other shows in `list_agents` as needing an update and isn't called.
-- **Upgrading from one bridge:** if `MCP_GATEWAY_BRIDGE_URL` and `_TOKEN` are set and
-  there is no `bridges.json` yet, the first start imports them as one host, named by its
-  `/info` (`host` if it doesn't answer or its name can't name a host; one that refuses,
-  e.g. a wrong token, isn't imported). The setup script then drops them from the env file.
+- **Versions:** the gateway calls bridges at its own API version (2). At the next API
+  version it also calls bridges one behind, so hosts can be updated one at a time. Any
+  other shows in `list_agents` as needing an update and isn't called. A host without
+  `GET /info`, or whose answer lacks a field the current agent-bridge sends, is refused,
+  with a note to update its agent-bridge.
 
 ### Enrollment
 
@@ -283,8 +280,7 @@ What stands between the internet and an agent:
    404 from cloudflared on the gateway host and never reaches mcp-gateway.
 3. **OAuth access token.** mcp-gateway refuses any `/mcp` request without
    `Authorization: Bearer <token>`, where the token is an unexpired access token it
-   issued (or `MCP_GATEWAY_TOKEN`, while set; constant-time compare). The word `Bearer`
-   may be in any case. The 401 carries
+   issued. The word `Bearer` may be in any case. The 401 carries
    `WWW-Authenticate: Bearer resource_metadata="https://<host>/.well-known/oauth-protected-resource/mcp"`,
    from which claude.ai starts the sign-in, and each refusal is logged with the request's
    headers, secrets redacted.
@@ -293,7 +289,7 @@ What stands between the internet and an agent:
    (a request without one is fine). This is DNS-rebinding protection from the SDK. A
    refused Origin with a valid token is logged as an error: if it is the Claude app,
    every call fails until that Origin is added to `ALLOWED_ORIGINS` in
-   `src/mcp_gateway/server.py`.
+   `src/mcp_gateway/edge/mcp_guard.py`.
 
    `GET /mcp` answers `405`: the server is stateless and never pushes anything on a GET
    stream, so clients use POST only, as the MCP spec allows.
@@ -331,7 +327,7 @@ the connector is added, claude.ai:
 | | |
 |---|---|
 | Access token | 1 hour; claude.ai refreshes it by itself |
-| Refresh token | 90 days; replaced on every refresh (the old one stops working) |
+| Refresh token | 90 days (`MCP_GATEWAY_REFRESH_TOKEN_DAYS`); replaced on every refresh (the old one stops working) |
 | Sign-in link | 10 minutes, and the code it hands claude.ai 5 minutes. An expired or used link answers `400` with *This sign-in link has expired or was already used. Connect again from the Claude app.* |
 | Callback | only `https://claude.ai/api/mcp/auth_callback` can be registered, so a sign-in can't hand a code to anyone else. Claude Code's loopback callback isn't accepted |
 | Wrong passphrases | logged with the source address; a sign-in link dies after 5, and an address with 10 within 15 minutes is refused until they age out, so one stranger guessing doesn't lock you out. The address is Cloudflare's `CF-Connecting-IP` when the request comes from the local cloudflared, the last `X-Forwarded-For` entry from another reverse proxy on this host, else the peer's; IPv6 counts by /64. Changing addresses doesn't buy more: 100 from all sources together stop every sign-in for those 15 minutes (tokens already issued keep working) |
@@ -402,17 +398,12 @@ comes from `/etc/mcp-gateway/env` instead (see [Update and rotate](#update-and-r
 succeeded; see below) with
 `mcp-gateway bridges add`, which asks for its token without showing it, or takes it
 from an exported `AGENT_BRIDGE_TOKEN`. setup passes these variables on through sudo.
-`AGENT_BRIDGE_TOKEN` without `AGENT_BRIDGE_URL` fails the run (except to give a legacy
-`MCP_GATEWAY_BRIDGE_URL` a new token at its import), and so does a new token for a URL
-that is already a host, or an `AGENT_BRIDGE_URL` other than a legacy one not yet imported:
-change a host's URL or token with `sudo mcp-gateway bridges remove <name>`, then
-`bridges add <url>`.
+`AGENT_BRIDGE_TOKEN` without `AGENT_BRIDGE_URL` fails the run, and so does a new token
+for a URL that is already a host: change a host's URL or token with
+`sudo mcp-gateway bridges remove <name>`, then `bridges add <url>`.
 Keep tokens out of the command itself: there they end up in your shell history and, while
-the script runs, in the process list that other users on the host can read. Optional variables: `PROJECTS_ROOT` (only for
-an agent-bridge without `/info`, see
-[Configuration](#configuration)), `TUNNEL_NAME` (default `claude-remote`), `PORT` (default `8766`),
-`MCP_GATEWAY_OAUTH_PASSPHRASE`, `ROTATE_PASSPHRASE=1`, `MCP_GATEWAY_TOKEN` and
-`REMOVE_TOKEN=1`.
+the script runs, in the process list that other users on the host can read. Optional variables: `TUNNEL_NAME` (default `claude-remote`), `PORT` (default `8766`),
+`MCP_GATEWAY_OAUTH_PASSPHRASE` and `ROTATE_PASSPHRASE=1`.
 
 The script generates the sign-in passphrase (`MCP_GATEWAY_OAUTH_PASSPHRASE`, 96 random
 bits as six groups of four hex digits) itself. To choose your own instead, read it
@@ -425,11 +416,6 @@ PUBLIC_HOST=mcp.example.com mcp-gateway setup
 
 It must be 16+ characters from letters, digits, spaces and `. _ ~ + / = : , ! ? @ # % ^ & * ( ) -`,
 and can't start or end with a space.
-
-The script makes no static token. One already in `/etc/mcp-gateway/env` is kept, so a
-connector added with request headers keeps working until it is replaced (see
-[Move a connector to OAuth](#move-a-connector-to-oauth)); `MCP_GATEWAY_TOKEN` passed the
-same way sets one.
 
 On the first run `cloudflared tunnel login` prints a URL. Open it in any browser, log in
 to Cloudflare and pick the zone (domain) that contains `PUBLIC_HOST`: `example.com` for
@@ -445,9 +431,8 @@ At the end it checks that mcp-gateway is up (waiting up to 30 s) and that the tu
 answers `401` on `/mcp` without a token, serves the OAuth metadata, and answers `404`
 elsewhere, `/enroll` included. It waits up to 30 s for each tunnel check only if
 mcp-gateway is up and the DNS route was made; otherwise they run once. It adds
-`AGENT_BRIDGE_URL` and lists the agent hosts only if nothing has failed before, a legacy
-agent-bridge's import included. If all pass, it prints the connector settings and opens an
-[enrollment](#enrollment) window on the address of the gateway host's default route,
+`AGENT_BRIDGE_URL` and lists the agent hosts only if nothing has failed before. If all
+pass, it prints the connector settings and opens an [enrollment](#enrollment) window on the address of the gateway host's default route,
 printing the string for the agent hosts' setups. That address must be private and reach
 the gateway; if it isn't (e.g. on a VPS, whose default route is usually public), setup
 prints `Couldn't open an enrollment window` and still succeeds: open one with
@@ -483,14 +468,10 @@ another, that name replaces it in the tunnel's files and its `cloudflared-<name>
 - **Upgrade:** `uv tool upgrade claude-remote-mcp-gateway`, then `mcp-gateway setup`,
   passing `PORT` and `TUNNEL_NAME` again if you changed them (they aren't kept). The
   service moves to the tool's version only with that re-run; `sudo mcp-gateway
-  --version` prints the one it runs. setup takes `PUBLIC_HOST` and, if set,
-  `PROJECTS_ROOT` from `/etc/mcp-gateway/env` and lists the ones it keeps, keeps the
-  passphrase, the OAuth tokens, the static token if there is one and the agent hosts,
-  and reuses the tunnel. An agent-bridge set up before `bridges.json` is imported as a
-  host and dropped from the env file (see [Agent hosts](#agent-hosts)). Once agent-bridge
-  has `GET /info`, a kept `PROJECTS_ROOT` does nothing: project names resolve under the
-  first of `AGENT_BRIDGE_ALLOWED_ROOTS` that has the folder, so check those hold the
-  projects you mean.
+  --version` prints the one it runs. setup takes `PUBLIC_HOST` from
+  `/etc/mcp-gateway/env` and says it keeps it, keeps the
+  passphrase, the OAuth tokens and the agent hosts, and reuses the tunnel. Any other
+  line in the env file is dropped: setup writes it anew.
 - **Move an install from a checkout** (one set up with `mcp-gateway/deploy/setup.sh`):
   `uv tool install claude-remote-mcp-gateway`, then `~/.local/bin/mcp-gateway setup`
   with its full path: until this run, `mcp-gateway` may be the old install's
@@ -508,14 +489,10 @@ another, that name replaces it in the tunnel's files and its `cloudflared-<name>
   or with `MCP_GATEWAY_OAUTH_PASSPHRASE` as above. Connectors already signed in stay
   signed in; to sign them out too, `sudo systemctl stop mcp-gateway && sudo rm -f
   /var/lib/mcp-gateway/oauth.json && sudo systemctl start mcp-gateway`.
-- **Stop accepting the static token:** re-run with `REMOVE_TOKEN=1`.
 - **Change an agent-bridge's URL or token:** an enrolled bridge sends a new address
   itself when it starts; after a new token, enroll it again (`sudo mcp-gateway enroll`,
   then `agent-bridge enroll '<string>'` on the agent host). One added by hand:
   `sudo mcp-gateway bridges remove <name>`, then `sudo mcp-gateway bridges add <url>`.
-- **Change the projects folder:** re-run with `PROJECTS_ROOT`. setup can't remove it (an
-  empty one counts as not given): delete its line from `/etc/mcp-gateway/env`, then
-  `sudo systemctl restart mcp-gateway`.
 - **Change the hostname:** re-run with the new `PUBLIC_HOST`. It gets a new DNS record
   in the zone picked at the first login; for a hostname in another domain, first delete
   `/etc/cloudflared/cert.pem` so setup logs in again and you can pick that zone. Delete the
@@ -719,21 +696,9 @@ claude.ai → **Customize → Connectors → Add → Add custom connector**:
 Then click **Add**, then **Connect**. A page from your gateway asks for the passphrase
 (`MCP_GATEWAY_OAUTH_PASSPHRASE`); after **Allow** you are back in claude.ai, connected.
 claude.ai keeps the connector signed in by refreshing its token; if it was signed out
-(e.g. after 90 days unused, or `oauth.json` was deleted, by hand or after a revocation
+(e.g. after 90 days unused, see `MCP_GATEWAY_REFRESH_TOKEN_DAYS`; or `oauth.json` was deleted, by hand or after a revocation
 that couldn't be saved; see [Failed saves](#oauth-sign-in)), it asks you to connect again.
 See [Claude's connector docs](https://claude.com/docs/connectors/custom/add-unlisted).
-
-### Move a connector to OAuth
-
-A connector added before OAuth sends the static token as a request header, which can't
-be edited. To move it over:
-
-1. Update the gateway (re-run the setup script; it keeps the static token, so the old
-   connector keeps working meanwhile). It prints a new passphrase; one it kept, it
-   doesn't, and says to read it with `sudo grep PASSPHRASE /etc/mcp-gateway/env`.
-2. In claude.ai, remove the old connector and add it again as above, signing in with the
-   passphrase.
-3. Re-run the setup script with `REMOVE_TOKEN=1`, so the static token stops working.
 
 Connectors added on claude.ai are available in the Claude apps on the same account,
 including the mobile app (and with it, on iPhone, CarPlay).
@@ -748,13 +713,19 @@ uv run --exact pytest
 
 # Local run against an agent-bridge on this machine
 uv run --package claude-remote-mcp-gateway mcp-gateway --state-dir /tmp/mcp-gateway-state bridges add http://127.0.0.1:8765
-MCP_GATEWAY_OAUTH_PASSPHRASE=$(openssl rand -hex 12) MCP_GATEWAY_STATE_DIR=/tmp/mcp-gateway-state \
-MCP_GATEWAY_TOKEN=$(openssl rand -hex 32) MCP_GATEWAY_PUBLIC_HOST=localhost \
+MCP_GATEWAY_OAUTH_PASSPHRASE='<16+ characters>' MCP_GATEWAY_STATE_DIR=/tmp/mcp-gateway-state \
+MCP_GATEWAY_PUBLIC_HOST=mcp-dev.example.com \
   uv run --package claude-remote-mcp-gateway uvicorn mcp_gateway.server:main --factory --host 127.0.0.1 --port 8766
 ```
 
+`/mcp` takes only access tokens from the [sign-in](#oauth-sign-in), which claude.ai
+reaches over HTTPS at `MCP_GATEWAY_PUBLIC_HOST`. To call it from claude.ai, route a
+[Cloudflare Tunnel](#cloudflare-tunnel) hostname to port 8766, use that hostname as
+`MCP_GATEWAY_PUBLIC_HOST`, and add the connector with its URL, signing in with the
+passphrase.
+
 Tests drive the real MCP app over JSON-RPC with a fake agent-bridge behind
-`httpx.MockTransport`; `test_oauth.py` goes through the whole sign-in the way claude.ai
+`httpx.MockTransport`; `test_identity.py` goes through the whole sign-in the way claude.ai
 does. `src/mcp_gateway/deploy/setup.sh` is checked with `shellcheck`. On pull requests that
 change how the two talk to each other, the [Mixed versions](https://github.com/placheckij/claude-remote-mcp/blob/main/.github/workflows/compat.yml)
 check also runs this branch's gateway against the last agent-bridge release, and its

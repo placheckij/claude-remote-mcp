@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from mcp_gateway.config import Settings
+from mcp_gateway.infra.settings import Settings
 
 REQUIRED = {
     "MCP_GATEWAY_OAUTH_PASSPHRASE": "p" * 24,
@@ -21,56 +21,38 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 
 
 def test_reads_every_setting(env: pytest.MonkeyPatch) -> None:
-    env.setenv("MCP_GATEWAY_PROJECTS_ROOT", "/home/me/projects")
-    env.setenv("MCP_GATEWAY_BRIDGE_URL", "http://agents.lan:8765")
-    env.setenv("MCP_GATEWAY_BRIDGE_TOKEN", "b" * 32)
     settings = Settings.from_env()
-    assert (settings.bridge_url, settings.projects_root) == (
-        "http://agents.lan:8765",
-        "/home/me/projects",
-    )
+    assert settings.oauth_passphrase == "p" * 24
     assert settings.state_dir == Path("/var/lib/mcp-gateway")
-
-
-def test_the_projects_root_is_optional(env: pytest.MonkeyPatch) -> None:
-    # Only an agent-bridge from before /info needs it, to start agents by project name.
-    assert Settings.from_env().projects_root is None
-
-
-def test_the_legacy_bridge_is_optional_but_whole(env: pytest.MonkeyPatch) -> None:
-    # Only imported into the registry at the first start; hosts are added there now.
-    assert Settings.from_env().bridge_url is None
-    env.setenv("MCP_GATEWAY_BRIDGE_URL", "http://agents.lan:8765")
-    with pytest.raises(
-        RuntimeError, match="BRIDGE_URL and MCP_GATEWAY_BRIDGE_TOKEN go together"
-    ):
-        Settings.from_env()
+    assert settings.public_host == "mcp.example.com"
 
 
 @pytest.mark.parametrize(
-    ("name", "value", "says"),
+    ("name", "value"),
     [
-        ("MCP_GATEWAY_BRIDGE_URL", "http://[::1", "agent-bridge's address"),
-        ("MCP_GATEWAY_BRIDGE_URL", "agents.lan:8765", "agent-bridge's address"),
-        ("MCP_GATEWAY_BRIDGE_TOKEN", "b" * 31 + " ", "printable ASCII"),
+        ("MCP_GATEWAY_PROJECTS_ROOT", "/home/me/projects"),
+        ("MCP_GATEWAY_TOKEN", "short"),
+        ("MCP_GATEWAY_BRIDGE_URL", "agents.lan:8765"),
+        ("MCP_GATEWAY_BRIDGE_TOKEN", "b" * 31 + " "),
     ],
 )
-def test_a_legacy_bridge_that_cant_be_called_stops_startup(
-    env: pytest.MonkeyPatch, name: str, value: str, says: str
+def test_an_unknown_setting_is_ignored(
+    env: pytest.MonkeyPatch, name: str, value: str
 ) -> None:
-    # Found at the import, after startup, it would leave the MCP endpoint unserved.
-    env.setenv("MCP_GATEWAY_BRIDGE_URL", "http://agents.lan:8765")
-    env.setenv("MCP_GATEWAY_BRIDGE_TOKEN", "b" * 32)
+    # E.g. one an env file kept from an older gateway: it doesn't stop startup.
     env.setenv(name, value)
-    with pytest.raises(RuntimeError, match=f"{name}: .*{says}"):
-        Settings.from_env()
+    field = name.removeprefix("MCP_GATEWAY_").lower()
+    assert not hasattr(Settings.from_env(), field)
 
 
-def test_the_static_token_is_optional(env: pytest.MonkeyPatch) -> None:
-    # Unset, only OAuth tokens are accepted.
-    assert Settings.from_env().token is None
-    env.setenv("MCP_GATEWAY_TOKEN", "g" * 32)
-    assert Settings.from_env().token == "g" * 32
+def test_an_unknown_setting_in_the_dotenv_file_is_ignored(
+    env: pytest.MonkeyPatch,
+) -> None:
+    Path(".env").write_text(
+        "MCP_GATEWAY_TOKEN=short\nMCP_GATEWAY_BRIDGE_URL=http://agents.lan:8765\n"
+    )
+    settings = Settings.from_env()
+    assert not hasattr(settings, "token") and not hasattr(settings, "bridge_url")
 
 
 @pytest.mark.parametrize("name", sorted(REQUIRED))
@@ -86,12 +68,6 @@ def test_an_empty_setting_counts_as_unset(env: pytest.MonkeyPatch) -> None:
         Settings.from_env()
 
 
-def test_refuses_a_short_token(env: pytest.MonkeyPatch) -> None:
-    env.setenv("MCP_GATEWAY_TOKEN", "short")
-    with pytest.raises(RuntimeError, match=r"MCP_GATEWAY_TOKEN: .*at least 32"):
-        Settings.from_env()
-
-
 def test_refuses_a_short_passphrase(env: pytest.MonkeyPatch) -> None:
     env.setenv("MCP_GATEWAY_OAUTH_PASSPHRASE", "hunter2")
     with pytest.raises(
@@ -100,13 +76,29 @@ def test_refuses_a_short_passphrase(env: pytest.MonkeyPatch) -> None:
         Settings.from_env()
 
 
+def test_the_sign_in_lasts_90_days_unless_set(env: pytest.MonkeyPatch) -> None:
+    assert Settings.from_env().refresh_token_days == 90
+    env.setenv("MCP_GATEWAY_REFRESH_TOKEN_DAYS", "30")
+    assert Settings.from_env().refresh_token_days == 30
+
+
+@pytest.mark.parametrize("days", ["0", "366", "thirty", "1.5"])
+def test_refuses_a_sign_in_lifetime_outside_1_to_365_days(
+    env: pytest.MonkeyPatch, days: str
+) -> None:
+    env.setenv("MCP_GATEWAY_REFRESH_TOKEN_DAYS", days)
+    with pytest.raises(RuntimeError, match="MCP_GATEWAY_REFRESH_TOKEN_DAYS: "):
+        Settings.from_env()
+
+
 def test_reads_a_dotenv_file_under_the_environment(env: pytest.MonkeyPatch) -> None:
+    env.delenv("MCP_GATEWAY_STATE_DIR")
     Path(".env").write_text(
-        "MCP_GATEWAY_PROJECTS_ROOT=/srv/projects\nMCP_GATEWAY_PUBLIC_HOST=dotenv.example.com\n"
+        "MCP_GATEWAY_STATE_DIR=/srv/state\nMCP_GATEWAY_PUBLIC_HOST=dotenv.example.com\n"
         "AGENT_BRIDGE_TOKEN=not-ours\n"
     )
     settings = Settings.from_env()
-    assert (settings.projects_root, settings.public_host) == (
-        "/srv/projects",
+    assert (settings.state_dir, settings.public_host) == (
+        Path("/srv/state"),
         "mcp.example.com",
     )

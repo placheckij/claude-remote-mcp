@@ -1,3 +1,4 @@
+import contextlib
 import json
 import logging
 import sys
@@ -5,25 +6,29 @@ from pathlib import Path
 
 import httpx
 import pytest
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from starlette.testclient import TestClient
 
+from mcp_gateway.app import create_app
 from mcp_gateway.bridge import AgentBridge
-from mcp_gateway.config import Settings
-from mcp_gateway.registry import Registry
-from mcp_gateway.server import LevelFormatter, create_app, main
+from mcp_gateway.identity import GatewayOAuth
+from mcp_gateway.infra.logging import LevelFormatter
+from mcp_gateway.infra.settings import Settings
+from mcp_gateway.server import main
+from mcp_gateway.state.registry import Registry
+from oauth_seed import seed_access_token
 
+# An OAuth access token, seeded by app().
 TOKEN = "g" * 32
 HOST = "mcp.example.com"
 # Requests come through the local cloudflared; only it reaches /mcp.
 CLOUDFLARED = ("127.0.0.1", 50000)
 BRIDGE_URL = "http://agents.lan:8765"
 SETTINGS = Settings(
-    token=TOKEN,
     oauth_passphrase="p" * 24,
     # Replaced with a test's own folder by app(): the gateway locks it at startup.
     state_dir=Path("/nonexistent/mcp-gateway-state"),
     public_host=HOST,
-    projects_root="/home/me/projects",
 )
 MCP_HEADERS = {
     "Authorization": f"Bearer {TOKEN}",
@@ -39,10 +44,14 @@ AGENT = {
     "status": "idle",
     "cwd": "/home/me/projects/webapp",
     "workspace_id": "w1",
+    "question": None,
     "project": "webapp",
+    "account": None,
+    "context": None,
 }
 INFO = {
     "api_version": 2,
+    "bridge_id": None,
     "name": "mac",
     "platform": "darwin",
     "bridge_version": "0.1.0",
@@ -52,9 +61,6 @@ INFO = {
     "accounts": [],
     "max_agents": 10,
 }
-# What an agent-bridge from before /info answers there, and its agents.
-NO_INFO = httpx.Response(404, json={"detail": "Not Found"})
-OLD_AGENT = {key: value for key, value in AGENT.items() if key != "project"}
 
 
 class FakeAgentBridge:
@@ -77,8 +83,9 @@ class FakeAgentBridge:
 
 
 def app(bridge: AgentBridge, state_dir: Path, **settings):
-    """The gateway with one host, "mac", whose client is `bridge`."""
+    """The gateway with one host, "mac", whose client is `bridge`, and TOKEN signed in."""
     Registry(state_dir / "bridges.json").add("mac", BRIDGE_URL, "b" * 32, INFO)
+    seed_access_token(state_dir, TOKEN)
     return create_app(
         SETTINGS.model_copy(update={"state_dir": state_dir, **settings}),
         lambda url, token: bridge,
@@ -107,6 +114,26 @@ def client(fake: FakeAgentBridge, tmp_path: Path):
         app(bridge_for(fake), tmp_path), base_url=f"https://{HOST}", client=CLOUDFLARED
     ) as test_client:
         yield test_client
+
+
+def test_a_failed_shutdown_still_closes_the_hosts_and_unlocks_the_state(
+    fake: FakeAgentBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    @contextlib.asynccontextmanager
+    async def run_then_fail(self):
+        yield
+        raise RuntimeError("the session manager failed to stop")
+
+    monkeypatch.setattr(StreamableHTTPSessionManager, "run", run_then_fail)
+    bridge = bridge_for(fake)
+    with (
+        pytest.raises(RuntimeError, match="failed to stop"),
+        TestClient(app(bridge, tmp_path), base_url=f"https://{HOST}"),
+    ):
+        pass
+    assert bridge.client.is_closed
+    # The state folder is free: another gateway can start on it.
+    GatewayOAuth(SETTINGS.model_copy(update={"state_dir": tmp_path})).close()
 
 
 def start_body(fake: FakeAgentBridge) -> dict:
@@ -184,7 +211,7 @@ def test_logs_rejections_without_secrets(
         "CF-Access-Client-Secret": secret,
         "User-Agent": "Claude-User",
     }
-    with caplog.at_level("WARNING", logger="mcp_gateway.auth"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.edge.bearer"):
         assert rpc(client, "tools/list", headers=headers).status_code == 401
     (record,) = caplog.records
     line = record.getMessage()
@@ -212,7 +239,7 @@ def test_logs_why_a_request_was_refused(
     headers = {k: v for k, v in MCP_HEADERS.items() if k != "Authorization"}
     if authorization:
         headers["Authorization"] = authorization
-    with caplog.at_level("WARNING", logger="mcp_gateway.auth"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.edge.bearer"):
         rpc(client, "tools/list", headers=headers)
     assert f": {reason};" in caplog.records[0].getMessage()
     assert TOKEN not in caplog.records[0].getMessage()
@@ -224,7 +251,7 @@ def test_logs_why_a_request_was_refused(
 def test_never_logs_a_token_sent_without_a_known_scheme(
     client: TestClient, caplog: pytest.LogCaptureFixture, authorization: str
 ) -> None:
-    with caplog.at_level("WARNING", logger="mcp_gateway.auth"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.edge.bearer"):
         rpc(
             client,
             "tools/list",
@@ -244,7 +271,7 @@ def test_redacts_headers_not_known_to_be_safe(
         "Authorization": "Bearer wrong",
         "X-Some-Credential": secret,
     }
-    with caplog.at_level("WARNING", logger="mcp_gateway.auth"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.edge.bearer"):
         rpc(client, "tools/list", headers=headers)
     line = caplog.records[0].getMessage()
     assert "x-some-credential=<redacted, 24 chars>" in line and secret not in line
@@ -253,7 +280,7 @@ def test_redacts_headers_not_known_to_be_safe(
 def test_accepted_requests_are_not_logged(
     client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    with caplog.at_level("WARNING", logger="mcp_gateway.auth"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.edge.bearer"):
         assert rpc(client, "tools/list").status_code == 200
     assert not caplog.records
 
@@ -449,6 +476,9 @@ def test_send_prompt_says_the_agents_account(
             "agent": {**AGENT, "status": "done", "account": "work"},
             "output": {"text": "⏺ PONG", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     text = call_tool(
@@ -456,16 +486,6 @@ def test_send_prompt_says_the_agents_account(
     )[1]
     assert text.startswith(
         "Agent is done.\nw1:p1 · webapp · done · webapp · work account\n---\n"
-    )
-
-
-def test_list_agents_by_account_says_an_old_host_cant_tell(
-    client: TestClient, fake: FakeAgentBridge
-) -> None:
-    fake.routes[("GET", "/agents")] = httpx.Response(200, json=[AGENT])
-    assert call_tool(client, "list_agents", account="work") == (
-        False,
-        "No agents on the work account.\nmac can't tell agents' accounts: update its agent-bridge.",
     )
 
 
@@ -500,7 +520,7 @@ def test_an_agent_that_asked_something_is_waiting_for_an_answer(
     )
     assert call_tool(client, "agent_details", agent_id="w1:p1") == (
         False,
-        f"{expected}\n  context unknown (its agent-bridge is too old to tell)",
+        f"{expected}\n  context unknown",
     )
 
 
@@ -556,6 +576,9 @@ def test_a_prompt_that_ends_in_a_question_says_to_relay_it(
             "agent": ASKING,
             "output": {"text": "⏺ Fixed.", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -577,6 +600,9 @@ def test_send_prompt_reports_status_and_output(
             "agent": {**AGENT, "status": "done"},
             "output": {"text": "⏺ PONG", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -608,6 +634,9 @@ def test_send_prompt_flags_blocked_and_timed_out(
             "agent": {**AGENT, "status": "blocked"},
             "output": output,
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     assert (
@@ -622,6 +651,9 @@ def test_send_prompt_flags_blocked_and_timed_out(
             "agent": {**AGENT, "status": "working"},
             "output": output,
             "timed_out": True,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     text = call_tool(client, "send_prompt", sender="owner", agent_id="w1:p1", text="x")[
@@ -640,6 +672,9 @@ def test_wait_for_agent_reports_how_it_ended(
             "agent": {**AGENT, "status": "done"},
             "output": {"text": "Tests pass", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -691,6 +726,9 @@ def test_answer_agent_can_wait_for_the_result(
             "agent": {**AGENT, "status": "idle"},
             "output": {"text": "Removed.", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -812,6 +850,9 @@ def test_the_longest_wait_ends_before_claude_gives_up(
             "agent": AGENT,
             "output": {"text": "", "truncated": False},
             "timed_out": True,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     call_tool(client, tool, agent_id="w1:p1", wait_seconds=20, **arguments)
@@ -831,6 +872,9 @@ def test_waits_default_to_the_longest_one_that_comes_back(
             "agent": {**AGENT, "status": "working"},
             "output": {"text": "", "truncated": False},
             "timed_out": True,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -873,7 +917,7 @@ def test_start_agent_leaves_the_project_to_the_agent_host(
     # agent-bridge resolves names, checks paths and names the agent after the folder; the
     # gateway never reads a path, so a Windows host's paths pass as they are.
     fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
+        201, json={**AGENT, "id": "w9:p1", "remote_control": "on"}
     )
     is_error, text = call_tool(client, "start_agent", project=project)
     assert not is_error and text.startswith("Started w9:p1")
@@ -896,6 +940,7 @@ def test_start_agent_passes_a_bad_project_refusal_through(
 @pytest.mark.parametrize(
     "answer",
     [
+        httpx.Response(404, json={"detail": "Not Found"}),
         httpx.Response(500, json={"error": {"message": "boom"}}),
         httpx.ReadTimeout("read timed out"),
     ],
@@ -903,7 +948,7 @@ def test_start_agent_passes_a_bad_project_refusal_through(
 def test_start_agent_starts_nothing_when_the_host_cannot_describe_itself(
     client: TestClient, fake: FakeAgentBridge, answer
 ) -> None:
-    # Only a 404 means an agent-bridge from before /info; anything else is a failed start.
+    # Any failing answer, a 404 from a bridge without /info included, is a failed start.
     fake.routes[("GET", "/info")] = answer
     is_error, _ = call_tool(client, "start_agent", project="webapp")
     assert is_error and [r.url.path for r in fake.requests] == ["/info"]
@@ -914,7 +959,7 @@ def test_a_start_ends_before_claude_gives_up(
 ) -> None:
     # It used to wait 120 s for agent-bridge, long after voice mode had dropped the call.
     fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
+        201, json={**AGENT, "id": "w9:p1", "remote_control": "on"}
     )
     call_tool(client, "start_agent", project="webapp")
     assert fake.requests[-1].extensions["timeout"]["read"] <= CLIENT_PATIENCE_S
@@ -925,7 +970,9 @@ def test_asking_the_host_about_itself_counts_against_the_start(
 ) -> None:
     # Both calls must end before claude.ai gives up, so a slow /info shortens the start.
     clock = [100.0]
-    monkeypatch.setattr("mcp_gateway.tools.monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        "mcp_gateway.operations.start_agent.monotonic", lambda: clock[0]
+    )
 
     def slow_info(request: httpx.Request) -> httpx.Response:
         clock[0] += 4
@@ -933,7 +980,7 @@ def test_asking_the_host_about_itself_counts_against_the_start(
 
     fake.routes[("GET", "/info")] = slow_info
     fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
+        201, json={**AGENT, "id": "w9:p1", "remote_control": "on"}
     )
     call_tool(client, "start_agent", project="webapp")
     info, start = (request.extensions["timeout"]["read"] for request in fake.requests)
@@ -999,7 +1046,6 @@ def test_start_agent_leaves_remote_control_off_when_asked(
             "blocked",
             "Remote Control is off: the account's organization doesn't allow it.",
         ),
-        (True, None, "Remote Control is off: update mac's agent-bridge to turn it on."),
         (
             False,
             "on",
@@ -1008,13 +1054,9 @@ def test_start_agent_leaves_remote_control_off_when_asked(
     ],
 )
 def test_start_agent_says_when_remote_control_is_not_as_asked(
-    client: TestClient, fake: FakeAgentBridge, asked: bool, state: str | None, note: str
+    client: TestClient, fake: FakeAgentBridge, asked: bool, state: str, note: str
 ) -> None:
-    answer = (
-        {**AGENT, "id": "w9:p1"}
-        if state is None
-        else {**AGENT, "id": "w9:p1", "remote_control": state}
-    )
+    answer = {**AGENT, "id": "w9:p1", "remote_control": state}
     fake.routes[("POST", "/agents")] = httpx.Response(201, json=answer)
     is_error, text = call_tool(
         client, "start_agent", project="webapp", remote_control=asked
@@ -1025,11 +1067,36 @@ def test_start_agent_says_when_remote_control_is_not_as_asked(
     )
 
 
+def test_a_start_answer_without_a_field_is_refused(
+    client: TestClient, fake: FakeAgentBridge
+) -> None:
+    # A current agent-bridge always says whether Remote Control is on.
+    fake.routes[("POST", "/agents")] = httpx.Response(
+        201, json={**AGENT, "id": "w9:p1"}
+    )
+    is_error, text = call_tool(client, "start_agent", project="webapp")
+    assert is_error and text.endswith(
+        "The agent host's answer couldn't be used; update its agent-bridge."
+    )
+
+
+def test_agent_details_without_the_context_is_refused(
+    client: TestClient, fake: FakeAgentBridge
+) -> None:
+    without_context = {key: value for key, value in AGENT.items() if key != "context"}
+    fake.routes[("GET", "/agents/w1:p1")] = httpx.Response(200, json=without_context)
+    is_error, text = call_tool(client, "agent_details", agent_id="w1:p1")
+    assert is_error and text.endswith(
+        "The agent host's answer couldn't be used; update its agent-bridge."
+    )
+
+
 def test_start_agent_leaves_the_account_to_the_agent_host(
     client: TestClient, fake: FakeAgentBridge
 ) -> None:
     fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1", "account": "personal"}
+        201,
+        json={**AGENT, "id": "w9:p1", "account": "personal", "remote_control": "on"},
     )
     _, text = call_tool(client, "start_agent", project="webapp")
     assert text.startswith("Started on the personal account: w9:p1")
@@ -1064,7 +1131,7 @@ def test_start_agent_turns_spoken_names_into_slugs(
     client: TestClient, fake: FakeAgentBridge, name: str, slug: str
 ) -> None:
     fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
+        201, json={**AGENT, "id": "w9:p1", "remote_control": "on"}
     )
     response = rpc(
         client,
@@ -1365,7 +1432,7 @@ def test_an_unexpected_startup_error_stops_too_and_keeps_its_traceback(
 
 def log_record(level: int, message: str, exc_info=None) -> logging.LogRecord:
     return logging.LogRecord(
-        "mcp_gateway.oauth", level, __file__, 1, message, (), exc_info
+        "mcp_gateway.identity", level, __file__, 1, message, (), exc_info
     )
 
 
@@ -1438,116 +1505,6 @@ def test_folders_are_named_by_their_project(
     )
 
 
-# --- An agent-bridge from before /info ------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "project",
-    ["..", "../../../etc", ".", "./", "~/foo", "~", "webapp/../..", "a/b", "x..y"],
-)
-def test_start_agent_refuses_project_names_that_leave_the_projects_root(
-    client: TestClient, fake: FakeAgentBridge, project: str
-) -> None:
-    # Relative names are documented as "a name under the projects root": ".." would climb
-    # out of it, "." would start an agent over every project, and "~" is not expanded.
-    fake.routes[("GET", "/info")] = NO_INFO
-    is_error, text = call_tool(client, "start_agent", project=project)
-    assert is_error and [r.url.path for r in fake.requests] == ["/info"]
-    assert text.endswith(
-        'Give the project as one folder name, like "webapp", or as an absolute path.'
-    )
-
-
-@pytest.mark.parametrize(
-    ("project", "cwd", "name"),
-    [
-        ("/home/me/projects/webapp", "/home/me/projects/webapp", "webapp"),
-        ("/srv/work/app/", "/srv/work/app", "app"),
-        ("my-app.v2", "/home/me/projects/my-app.v2", "my-app.v2"),
-        # Such a bridge needs a name; it refuses the folder itself.
-        ("/", "/", "agent"),
-    ],
-)
-def test_start_agent_passes_absolute_paths_and_plain_names(
-    client: TestClient, fake: FakeAgentBridge, project: str, cwd: str, name: str
-) -> None:
-    # agent-bridge checks absolute paths against its own allowlist.
-    fake.routes[("GET", "/info")] = NO_INFO
-    fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
-    )
-    assert not call_tool(client, "start_agent", project=project)[0]
-    assert start_body(fake) == {"cwd": cwd, "name": name, "remote_control": True}
-
-
-def test_without_a_projects_root_only_absolute_paths_start(
-    fake: FakeAgentBridge, tmp_path: Path
-) -> None:
-    fake.routes[("GET", "/info")] = NO_INFO
-    fake.routes[("POST", "/agents")] = httpx.Response(
-        201, json={**AGENT, "id": "w9:p1"}
-    )
-    gateway = app(bridge_for(fake), tmp_path, projects_root=None)
-    with TestClient(gateway, base_url=f"https://{HOST}", client=CLOUDFLARED) as c:
-        is_error, text = call_tool(c, "start_agent", project="webapp")
-        assert is_error and text.endswith(
-            "This agent host can't look up project names; give the project as an absolute path."
-        )
-        assert not call_tool(c, "start_agent", project="/srv/webapp")[0]
-    assert start_body(fake) == {
-        "cwd": "/srv/webapp",
-        "name": "webapp",
-        "remote_control": True,
-    }
-
-
-def test_folders_are_named_relative_to_the_projects_root(
-    client: TestClient, fake: FakeAgentBridge
-) -> None:
-    # Agents from an agent-bridge before /info say nothing of their project.
-    fake.routes[("GET", "/agents")] = httpx.Response(
-        200,
-        json=[
-            {**OLD_AGENT, "cwd": "/home/me/projects/webapp/api"},
-            {
-                **OLD_AGENT,
-                "id": "w2:p1",
-                "name": "notes",
-                "cwd": "/home/me/projects-old/notes",
-            },
-            {**OLD_AGENT, "id": "w3:p1", "name": "root", "cwd": "/home/me/projects"},
-        ],
-    )
-    assert call_tool(client, "list_agents") == (
-        False,
-        "3 agents:\n"
-        "w1:p1 · webapp · idle · webapp/api\n"
-        "w2:p1 · notes · idle · /home/me/projects-old/notes\n"
-        "w3:p1 · root · idle · /home/me/projects",
-    )
-    fake.routes[("POST", "/agents/w1:p1/wait")] = httpx.Response(
-        200,
-        json={
-            "agent": OLD_AGENT,
-            "output": {"text": "", "truncated": False},
-            "timed_out": False,
-        },
-    )
-    assert (
-        "\nw1:p1 · webapp · idle · webapp\n"
-        in call_tool(client, "wait_for_agent", agent_id="w1:p1")[1]
-    )
-
-
-def test_without_a_projects_root_old_agents_show_their_folder(
-    fake: FakeAgentBridge, tmp_path: Path
-) -> None:
-    fake.routes[("GET", "/agents")] = httpx.Response(200, json=[OLD_AGENT])
-    gateway = app(bridge_for(fake), tmp_path, projects_root=None)
-    with TestClient(gateway, base_url=f"https://{HOST}", client=CLOUDFLARED) as c:
-        assert call_tool(c, "list_agents")[1].endswith("· /home/me/projects/webapp")
-
-
 @pytest.mark.parametrize(
     ("tool", "arguments"),
     [
@@ -1581,6 +1538,9 @@ def test_a_sleeping_agent_host_is_reported_within_seconds(
             "agent": AGENT,
             "output": {"text": "", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     fake.routes[("GET", "/agents")] = httpx.Response(200, json=[])
@@ -1629,6 +1589,8 @@ def test_an_unconfirmed_prompt_tells_the_model_not_to_send_it_again(
             "output": {"text": "> hi", "truncated": False},
             "timed_out": False,
             "unconfirmed": True,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     is_error, text = call_tool(
@@ -1683,6 +1645,9 @@ def test_prompt_text_is_capped_at_20000_characters(
             "agent": AGENT,
             "output": {"text": "", "truncated": False},
             "timed_out": False,
+            "unconfirmed": False,
+            "delivery": "waited",
+            "approval": None,
         },
     )
     assert not call_tool(

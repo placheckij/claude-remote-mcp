@@ -14,10 +14,12 @@ from pathlib import Path
 
 import pytest
 
+import mcp_gateway
 from mcp_gateway import cli
+from mcp_gateway.cli.setup import SETUP_VARIABLES, _name, site_packages
 
 PYPROJECT = Path(__file__).parent.parent / "pyproject.toml"
-SCRIPT = Path(cli.__file__).parent / "deploy" / "setup.sh"
+SCRIPT = Path(mcp_gateway.__file__).parent / "deploy" / "setup.sh"
 
 
 def test_version_is_the_packages(capsys: pytest.CaptureFixture) -> None:
@@ -61,7 +63,7 @@ class Setup:
         monkeypatch.setattr(sys, "platform", "linux")
         # Windows has no geteuid; setup reads it only after the Linux check, faked above.
         monkeypatch.setattr(os, "geteuid", lambda: 1000, raising=False)
-        for name in cli.SETUP_VARIABLES:
+        for name in SETUP_VARIABLES:
             monkeypatch.delenv(name, raising=False)
 
     def run(self, command: list[str]) -> int:
@@ -93,7 +95,7 @@ def test_setup_runs_the_shipped_script_with_sudo_on_the_exact_packages(
 
     (command,) = setup.runs
     python = f"{sys.version_info.major}.{sys.version_info.minor}"
-    assert command[:2] == ["sudo", f"--preserve-env={','.join(cli.SETUP_VARIABLES)}"]
+    assert command[:2] == ["sudo", f"--preserve-env={','.join(SETUP_VARIABLES)}"]
     assert command[2:] == [
         "bash",
         str(SCRIPT),
@@ -106,8 +108,8 @@ def test_setup_runs_the_shipped_script_with_sudo_on_the_exact_packages(
 
 def test_setup_passes_on_every_variable_the_script_reads() -> None:
     # Each one sudo would otherwise drop, since the script reads it from its environment.
-    used = {name for name in cli.SETUP_VARIABLES if f"${{{name}" in SCRIPT.read_text()}
-    assert used == set(cli.SETUP_VARIABLES)
+    used = {name for name in SETUP_VARIABLES if f"${{{name}" in SCRIPT.read_text()}
+    assert used == set(SETUP_VARIABLES)
     for name in (
         "PUBLIC_HOST",
         "AGENT_BRIDGE_TOKEN",
@@ -115,7 +117,7 @@ def test_setup_passes_on_every_variable_the_script_reads() -> None:
         "PORT",
         "TUNNEL_NAME",
     ):
-        assert name in cli.SETUP_VARIABLES
+        assert name in SETUP_VARIABLES
 
 
 def test_setup_says_which_variables_it_passes_on_without_their_secrets(
@@ -245,7 +247,7 @@ def test_setup_refuses_where_there_is_no_mcp_gateway_package(setup: Setup) -> No
 
 
 def test_the_packages_come_from_the_running_environment() -> None:
-    names = {cli._name(dist) for dist in distributions(path=cli._site_packages())}
+    names = {_name(dist) for dist in distributions(path=site_packages())}
 
     assert {"claude-remote-mcp-gateway", "httpx", "uvicorn"} <= names
 
@@ -378,3 +380,54 @@ def test_setup_refuses_a_passphrase_starting_or_ending_with_a_space(
         int(refused),
         refused,
     )
+
+
+# setup.sh's check of a sign-in lifetime passed in, run on its own.
+DAYS_START = "if [[ -n ${MCP_GATEWAY_REFRESH_TOKEN_DAYS:-} ]]; then"
+DAYS_CHECK = (
+    DAYS_START
+    + SCRIPT.read_text().split(DAYS_START, 1)[1].split("\nfi\n", 1)[0]
+    + "\nfi"
+)
+
+
+@needs_bash
+@pytest.mark.parametrize(
+    ("days", "refused"),
+    [
+        ("1", False),
+        ("90", False),
+        ("365", False),
+        ("0", True),
+        ("366", True),
+        ("030", True),
+        ("1.5", True),
+        ("thirty", True),
+    ],
+)
+def test_setup_refuses_a_sign_in_lifetime_the_gateway_would_refuse(
+    days: str, refused: bool
+) -> None:
+    # Checked before installing anything: the gateway would otherwise fail to start.
+    script = "\n".join(['die() { echo "$*"; exit 1; }', DAYS_CHECK])
+    env = {**os.environ, "MCP_GATEWAY_REFRESH_TOKEN_DAYS": days}
+    result = subprocess.run(
+        ["bash", "-c", script], env=env, capture_output=True, text=True
+    )
+
+    assert (result.returncode, "from 1 to 365" in result.stdout) == (
+        int(refused),
+        refused,
+    )
+
+
+def test_setup_keeps_the_sign_in_lifetime_and_writes_it_only_when_set() -> None:
+    text = SCRIPT.read_text()
+    assert (
+        'REFRESH_TOKEN_DAYS="${MCP_GATEWAY_REFRESH_TOKEN_DAYS:-$(env_value '
+        'MCP_GATEWAY_REFRESH_TOKEN_DAYS)}"'
+    ) in text
+    assert (
+        '[[ -z $REFRESH_TOKEN_DAYS ]] || echo "MCP_GATEWAY_REFRESH_TOKEN_DAYS='
+        '$REFRESH_TOKEN_DAYS" >>"$ENV_FILE"'
+    ) in text

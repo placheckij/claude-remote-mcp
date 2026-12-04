@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Checks that mcp-gateway and agent-bridge from different checkouts work together.
 
-Runs each pairing (gateway / bridge: new / new, new / old, old / new), each with
-MCP_GATEWAY_PROJECTS_ROOT set and unset. The bridge runs against a stand-in herdr
-(fake_herdr.py); the gateway takes a static token. Each run calls the MCP tools over
-JSON-RPC and checks the replies and the herdr commands they led to. What a reply should
-say follows from the bridge under test: one without /info can't look up project names.
+Runs each pairing (gateway / bridge: new / new, new / old, old / new). The bridge runs
+against a stand-in herdr (fake_herdr.py); the gateway starts with the bridge as its one
+host and a connector signed in, both written to its state folder. Each run calls the MCP
+tools over JSON-RPC and checks the replies and the herdr commands they led to.
 With this branch's bridge, it then enrolls and renames itself (`agent-bridge rename`): an
 older gateway may lack that route, and the bridge must then say how to rename it there.
 
@@ -15,6 +14,7 @@ Each checkout needs its .venv (`uv sync --all-packages --frozen`). Standard libr
 """
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -51,18 +51,16 @@ def main() -> int:
     bridges = {"new": args.new.resolve(), "old": args.old_bridge.resolve()}
     failed = []
     for gateway, bridge in (("new", "new"), ("new", "old"), ("old", "new")):
-        for root_set in (True, False):
-            name = f"gateway {gateway} / bridge {bridge}, projects root {'set' if root_set else 'unset'}"
-            print(f"\n== {name}", flush=True)
-            run = Run(
-                gateways[gateway],
-                bridges[bridge],
-                root_set,
-                old_gateway=gateway == "old",
-                new_bridge=bridge == "new",
-            )
-            if not run.check():
-                failed.append(name)
+        name = f"gateway {gateway} / bridge {bridge}"
+        print(f"\n== {name}", flush=True)
+        run = Run(
+            gateways[gateway],
+            bridges[bridge],
+            old_gateway=gateway == "old",
+            new_bridge=bridge == "new",
+        )
+        if not run.check():
+            failed.append(name)
     print()
     for name in failed:
         print(f"FAILED: {name}")
@@ -70,23 +68,16 @@ def main() -> int:
     return 1 if failed else 0
 
 
-class Skip(Exception):
-    """The old gateway can't run in this setup, e.g. one that needs a projects root."""
-
-
 class Run:
     def __init__(
         self,
         gateway: Path,
         bridge: Path,
-        root_set: bool,
         old_gateway: bool,
         new_bridge: bool,
     ):
         self.gateway_dir = gateway
         self.bridge_dir = bridge
-        self.root_set = root_set
-        # Only the old gateway may skip: this branch's must run in every setup.
         self.old_gateway = old_gateway
         self.new_bridge = new_bridge
         self.failures = 0
@@ -106,8 +97,6 @@ class Run:
                 self.start_bridge()
                 self.start_gateway()
                 self.run_checks()
-            except Skip as reason:
-                print(f"skipped: {reason}")
             except Exception as error:  # noqa: BLE001 - any error fails this check
                 self.fail(f"{type(error).__name__}: {error}")
             finally:
@@ -158,17 +147,14 @@ class Run:
 
     def start_gateway(self) -> None:
         self.gateway_url = f"http://127.0.0.1:{free_port()}"
+        state_dir = self.tmp / "gateway-state"
+        seed_gateway_state(state_dir, self.bridge_url)
         env = {
             "MCP_GATEWAY_OAUTH_PASSPHRASE": "compat-check-passphrase",
-            "MCP_GATEWAY_STATE_DIR": str(self.tmp / "gateway-state"),
-            "MCP_GATEWAY_TOKEN": GATEWAY_TOKEN,
-            "MCP_GATEWAY_BRIDGE_URL": self.bridge_url,
-            "MCP_GATEWAY_BRIDGE_TOKEN": BRIDGE_TOKEN,
+            "MCP_GATEWAY_STATE_DIR": str(state_dir),
             "MCP_GATEWAY_PUBLIC_HOST": "compat.invalid",
         }
         self.gateway_env = env
-        if self.root_set:
-            env["MCP_GATEWAY_PROJECTS_ROOT"] = str(self.root)
         process = self.serve(
             "gateway",
             self.gateway_dir,
@@ -176,17 +162,7 @@ class Run:
             self.gateway_url,
             env,
         )
-        try:
-            self.wait_until_up("gateway", process, f"{self.gateway_url}/healthz", None)
-        except RuntimeError:
-            output = (self.tmp / "gateway.out").read_text()
-            if (
-                self.old_gateway
-                and not self.root_set
-                and "MCP_GATEWAY_PROJECTS_ROOT" in output
-            ):
-                raise Skip("this gateway needs MCP_GATEWAY_PROJECTS_ROOT") from None
-            raise
+        self.wait_until_up("gateway", process, f"{self.gateway_url}/healthz", None)
 
     def serve(
         self, name: str, checkout: Path, factory: str, url: str, env: dict
@@ -252,19 +228,12 @@ class Run:
     # --- Checks ------------------------------------------------------------------------
 
     def run_checks(self) -> None:
-        status, _ = http("GET", f"{self.bridge_url}/info", BRIDGE_TOKEN)
-        has_info = status == 200
-        # A bridge without /info can't look up names; the gateway's projects root does.
-        names_resolve = has_info or self.root_set
-        print(f"bridge has /info: {has_info}")
-
         error, text = self.call("list_agents")
-        alpha_api = "alpha/api" if names_resolve else str(self.root / "alpha/api")
         self.expect("list_agents answers", not error, text)
         self.expect("list_agents counts both agents", text.startswith("2 agents"), text)
         self.expect(
             "list_agents shows the project agent's folder",
-            f"w1:p1 · alpha-api · working · {alpha_api}" in text,
+            "w1:p1 · alpha-api · working · alpha/api" in text,
             text,
         )
         self.expect(
@@ -275,38 +244,26 @@ class Run:
 
         alpha = self.root / "alpha"
         (error, text), commands = self.call_logged("start_agent", project="alpha")
-        if names_resolve:
-            self.expect(
-                "start_agent by name starts",
-                not error and text.startswith("Started"),
-                text,
-            )
-            self.expect(
-                "start_agent by name reports the project",
-                "· idle · alpha" in text,
-                text,
-            )
-            self.expect(
-                "start_agent by name starts in its folder",
-                started_in(commands) == [str(alpha)],
-                commands,
-            )
-            self.expect(
-                "start_agent by name is named after it",
-                started_as(commands) == ["alpha"],
-                commands,
-            )
-        else:
-            self.expect(
-                "start_agent by name is refused",
-                error and "absolute path" in text,
-                text,
-            )
-            self.expect(
-                "start_agent by name starts nothing",
-                started_in(commands) == [],
-                commands,
-            )
+        self.expect(
+            "start_agent by name starts",
+            not error and text.startswith("Started"),
+            text,
+        )
+        self.expect(
+            "start_agent by name reports the project",
+            "· idle · alpha" in text,
+            text,
+        )
+        self.expect(
+            "start_agent by name starts in its folder",
+            started_in(commands) == [str(alpha)],
+            commands,
+        )
+        self.expect(
+            "start_agent by name is named after it",
+            started_as(commands) == ["alpha"],
+            commands,
+        )
 
         beta = self.root / "beta"
         (error, text), commands = self.call_logged(
@@ -354,12 +311,9 @@ class Run:
             self.check_rename()
 
     def check_broadcast(self) -> None:
-        """An emergency broadcast from the owner: a bridge that knows message types queues it
-        into every agent it may control, the working one too; an older one takes it as the
-        owner's prompt, so the working agent refuses it. Both name the agent outside every
-        root (w2:p1), which no bridge lets a prompt reach."""
-        schemas = self.bridge_dir / "agent-bridge/src/agent_bridge/schemas.py"
-        knows_types = "EMERGENCY_BROADCAST" in schemas.read_text()
+        """An emergency broadcast from the owner: the bridge queues it into every agent it
+        may control, the working one too, and names the agent outside every root (w2:p1),
+        which no bridge lets a prompt reach."""
         state = json.loads((self.tmp / "herdr.json").read_text())
         ids = sorted(
             agent["pane_id"] for agent in state["agents"] if agent["cwd"] != OUTSIDE
@@ -373,42 +327,22 @@ class Run:
             if command[:2] == ["agent", "prompt"]
         }
         self.expect("emergency_broadcast answers", not error, text)
-        if knows_types:
-            reached = f"Sent to {len(ids)} agents.\nNot received by 1 agent: w2:p1."
-            self.expect(
-                "emergency_broadcast reaches every agent it may control",
-                text == reached,
-                text,
-            )
-            self.expect(
-                "emergency_broadcast types it into them",
-                sorted(prompts) == ids,
-                commands,
-            )
-            self.expect(
-                "emergency_broadcast is queued with its prefix",
-                all(
-                    rest == ["[broadcast from owner] stop"] for rest in prompts.values()
-                ),
-                commands,
-            )
-        else:
-            missed = f"Sent to {len(ids) - 1} agents.\nNot received by 2 agents: w1:p1, w2:p1."
-            self.expect(
-                "emergency_broadcast names the working agent", text == missed, text
-            )
-            self.expect(
-                "emergency_broadcast types it into the others",
-                sorted(prompts) == [i for i in ids if i != "w1:p1"],
-                commands,
-            )
-            self.expect(
-                "emergency_broadcast reaches the others as the owner's prompt",
-                all(
-                    rest[0] == "stop" and "--wait" in rest for rest in prompts.values()
-                ),
-                commands,
-            )
+        reached = f"Sent to {len(ids)} agents.\nNot received by 1 agent: w2:p1."
+        self.expect(
+            "emergency_broadcast reaches every agent it may control",
+            text == reached,
+            text,
+        )
+        self.expect(
+            "emergency_broadcast types it into them",
+            sorted(prompts) == ids,
+            commands,
+        )
+        self.expect(
+            "emergency_broadcast is queued with its prefix",
+            all(rest == ["[broadcast from owner] stop"] for rest in prompts.values()),
+            commands,
+        )
 
     def check_rename(self) -> None:
         """Enrolls the bridge, then renames it from the bridge: this branch's gateway must
@@ -517,6 +451,50 @@ class Run:
     def fail(self, message: str) -> None:
         self.failures += 1
         print(f"FAIL  {message}")
+
+
+def seed_gateway_state(state_dir: Path, bridge_url: str) -> None:
+    """oauth.json with GATEWAY_TOKEN as a signed-in connector's access token, and
+    bridges.json with the bridge as the one host, as the gateway (this branch's and the last
+    release) reads them at startup."""
+    now = int(time.time())
+    client = "compat"
+    oauth = {
+        "clients": {
+            client: {
+                "client_id": client,
+                "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"],
+            }
+        },
+        "tokens": {
+            hashlib.sha256(GATEWAY_TOKEN.encode()).hexdigest(): {
+                "kind": "access",
+                "client_id": client,
+                "grant": "compat",
+                "scopes": ["agents"],
+                "expires_at": now + 3600,
+            }
+        },
+    }
+    bridges = {
+        "version": 1,
+        "bridges": [
+            {
+                "bridge_id": "compat-check",
+                "name": "host",
+                "url": bridge_url,
+                "token": BRIDGE_TOKEN,
+                "info": None,
+                "enrolled_at": now,
+                "last_seen": None,
+            }
+        ],
+    }
+    state_dir.mkdir(mode=0o700, parents=True)
+    for name, state in (("oauth.json", oauth), ("bridges.json", bridges)):
+        path = state_dir / name
+        path.write_text(json.dumps(state))
+        path.chmod(0o600)
 
 
 def agent(pane_id: str, name: str, status: str, cwd: str) -> dict:

@@ -6,6 +6,7 @@ processes, ports or a gateway, so it runs on any platform."""
 
 import json
 import re
+import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
@@ -16,9 +17,10 @@ import pytest
 from dotenv import dotenv_values
 
 from agent_bridge import cli
+from agent_bridge.cli import commands
 from agent_bridge.install import common, herdr_config, windows
 from agent_bridge.install.common import Refused
-from agent_bridge.install.windows import Listener
+from agent_bridge.install.windows import Listener, machine
 
 ENROLLMENT = "crm1@10.0.0.1:8766#" + "a" * 24
 SID = "S-1-5-21-1-2-3-1001"
@@ -395,7 +397,9 @@ def setup(
     answers: tuple[str, ...] = (),
 ) -> Run:
     lines = iter(answers)
-    options = windows.Options.from_args(cli._parser().parse_args(["setup", *flags]))
+    options = windows.Options.from_args(
+        commands._parser().parse_args(["setup", *flags])
+    )
     code = windows.setup(options, host, lambda: next(lines, None))
     out, err = capsys.readouterr()
     asked = [line for line in err.split("]: ") if "[" in line]
@@ -1517,8 +1521,8 @@ def test_windows_own_programs_run_by_their_full_path(
         ran.append(argv)
         return type("Result", (), {"returncode": 0, "stdout": b""})()
 
-    monkeypatch.setattr(windows.subprocess, "run", run)
-    monkeypatch.setattr(windows, "_oem", lambda: "ascii")
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(machine, "_oem", lambda: "ascii")
     system = windows.WindowsSystem()
 
     system.user()
@@ -1588,7 +1592,7 @@ def test_the_elevated_steps_that_failed_as_powershell_reports_them(
         (b"not json", False),
         (b"", False),
         (FileNotFoundError(2, "No such file"), False),
-        (windows.subprocess.TimeoutExpired("herdr", 30), False),
+        (subprocess.TimeoutExpired("herdr", 30), False),
     ],
 )
 def test_herdr_running_is_read_from_its_status(
@@ -1602,7 +1606,7 @@ def test_herdr_running_is_read_from_its_status(
             raise outcome
         return type("Result", (), {"returncode": 0, "stdout": outcome})()
 
-    monkeypatch.setattr(windows.subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "run", run)
 
     assert windows.WindowsSystem().herdr_running(r"C:\Herdr\herdr.exe") is running
     assert ran == [[r"C:\Herdr\herdr.exe", "status", "server", "--json"]]
@@ -1612,7 +1616,7 @@ def test_herdr_running_is_read_from_its_status(
 def test_a_firewall_rule_that_isnt_there_reads_as_not_there(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(windows, "RULE", "agent-bridge-test-no-such-rule")
+    monkeypatch.setattr(machine, "RULE", "agent-bridge-test-no-such-rule")
     assert windows.WindowsSystem().firewall_rule() is None
 
 

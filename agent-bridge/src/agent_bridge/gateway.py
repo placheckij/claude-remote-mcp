@@ -1,5 +1,5 @@
-"""Client for the gateway's enrollment routes (mcp-gateway's enrollment.py), and the
-address report a running bridge sends on every start."""
+"""Client for the gateway's enrollment routes (mcp-gateway's lan/enrollment.py), and
+the address report a running bridge sends on every start."""
 
 import asyncio
 import logging

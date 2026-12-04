@@ -32,9 +32,8 @@ Cloudflare Tunnel. See [mcp-gateway/README.md](mcp-gateway/README.md).
 
 - **OAuth.** It is its own authorization server for one user: claude.ai registers
   itself, and the user signs in once with a passphrase. Access tokens last an hour and
-  refresh tokens 90 days, replaced on every refresh.
-- **Authentication.** Every `/mcp` request needs a valid access token (or the static
-  `MCP_GATEWAY_TOKEN` from before OAuth, while it is still set). The tunnel only
+  refresh tokens 90 days (configurable), replaced on every refresh.
+- **Authentication.** Every `/mcp` request needs a valid access token. The tunnel only
   publishes `/mcp` and the OAuth paths, and the server only accepts its own hostname (or
   a loopback one) and requests from claude.ai or claude.com (or with no origin).
 - **Tool routing.** The gateway keeps its agent hosts in `bridges.json`, each with its own
@@ -42,14 +41,13 @@ Cloudflare Tunnel. See [mcp-gateway/README.md](mcp-gateway/README.md).
   each tool becomes a call to that host's agent-bridge. `list_agents` asks every host at
   once, and `start_agent` without a host, among several, asks each one for the project
   by name (`GET /projects/{name}`; a path needs the host). Hosts first say about
-  themselves (`GET /info`), and only those at the gateway's API version or one behind
-  are called (one that hasn't answered yet is tried; one recorded at another version is
-  asked again before it is refused).
+  themselves (`GET /info`), and only those at the gateway's API version are called (one
+  that hasn't answered yet is tried; one recorded at another version is asked again
+  before it is refused). At the next API version the gateway also calls bridges one
+  behind, so hosts can be updated one at a time.
   Arguments (agent ids, prompt length, waits) are checked before anything is sent.
   Project names and paths go to agent-bridge as given: it resolves and checks them, and
   reports each agent's project.
-  For an agent-bridge from before `/info`, the gateway resolves names itself, under
-  `MCP_GATEWAY_PROJECTS_ROOT`.
 - **Enrollment.** Agent hosts add themselves, or are added by hand on the gateway host
   (`sudo mcp-gateway bridges add <url>`; `bridges list`, `rename` and `remove` manage
   them). `sudo mcp-gateway enroll` opens a 30-minute window and prints a string with the
@@ -127,8 +125,7 @@ What each file holds and where it is: [mcp-gateway](mcp-gateway/README.md#what-i
 ## Trust boundaries
 
 1. **Internet to gateway:** Cloudflare terminates TLS. The tunnel forwards only `/mcp`
-   and the OAuth paths, and `/mcp` needs an access token from the passphrase sign-in (or
-   the static `MCP_GATEWAY_TOKEN`, while it is set).
+   and the OAuth paths, and `/mcp` needs an access token from the passphrase sign-in.
 2. **Gateway to agent host:** a separate bearer token, over the LAN (enrollment takes
    only LAN addresses; `mcp-gateway bridges add` takes any). agent-bridge isn't
    reachable from the internet.

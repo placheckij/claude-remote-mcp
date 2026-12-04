@@ -1,0 +1,151 @@
+"""list_agents: what runs where."""
+
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from mcp_gateway.bridge import Info
+from mcp_gateway.fleet import (
+    Answered,
+    Failed,
+    Host,
+    HostOutdated,
+    NoHosts,
+    Outdated,
+    Refusal,
+)
+from mcp_gateway.operations.operation import Effect, Operation, Reply
+from mcp_gateway.operations.params import AnySender
+from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
+from mcp_gateway.operations.speech import Listed, by_host, count, notes
+from mcp_gateway.state.registry import NAME_PATTERN
+
+
+class ListAgents(Operation):
+    name = "list_agents"
+    effect = Effect.READ_ONLY
+
+    def _agents_on(self, wanted: _Wanted):
+        async def agents_on(host: Host, info: Info) -> Listed:
+            """The host's wanted agents, one line each. Described here, inside ask_each,
+            so one host's odd answer fails that host only, not the whole list."""
+            agents = await host.bridge.list_agents()
+            note = None
+            if wanted.account is not None:
+                if wanted.account not in [name.lower() for name in info.accounts]:
+                    note = f"{host.name} has no {wanted.account} account."
+                # None is an unnamed config or one that couldn't be read: such an agent may be
+                # on this account, so it is counted rather than left out without a word.
+                elif unknown := sum(
+                    1 for a in agents if a.account is None and wanted.in_project(a)
+                ):
+                    note = f"{host.name} has {count(unknown, 'agent')} not known to be on any account."
+            lines = [
+                self._shown(host, agent) for agent in agents if wanted.matches(agent)
+            ]
+            return Listed(lines, note)
+
+        return agents_on
+
+    async def run(
+        self,
+        host: Annotated[
+            str | None,
+            Field(
+                pattern=f"^{NAME_PATTERN}$",
+                description="Only this agent host's agents, as list_agents names it.",
+            ),
+        ] = None,
+        platform: Annotated[
+            Literal["macos", "linux", "windows"] | None,
+            Field(description="Only agents on hosts running this operating system."),
+        ] = None,
+        project: Annotated[
+            str | None,
+            # Not blank: a filter that strips to nothing would quietly list everything.
+            Field(
+                min_length=1,
+                max_length=200,
+                pattern=r"\S",
+                description='Only agents in this project folder, e.g. "webapp".',
+            ),
+        ] = None,
+        account: Annotated[
+            str | None,
+            Field(
+                min_length=1,
+                max_length=64,
+                pattern=r"\S",
+                description='Only agents on this Claude account, e.g. "work".',
+            ),
+        ] = None,
+        sender: AnySender = None,
+    ) -> Reply:
+        """List the Claude Code agents on every agent host with id, name, status, folder and
+        account. Give host, platform, project or account only when the user asks for those
+        agents. A host that doesn't answer is named, and the others are still listed."""
+        fleet = self.fleet
+        everywhere = fleet.all()
+        if not everywhere:
+            raise NoHosts()
+        asked = everywhere if host is None else [fleet.named(host)]
+        if platform is not None:
+            runs_none = (
+                f"No agent host runs {PLATFORM_NAMES[platform]}."
+                if host is None
+                else f"{host} doesn't run {PLATFORM_NAMES[platform]}."
+            )
+            # Hosts that never said are asked; after answering, only those that run it count.
+            asked = [
+                one for one in asked if _platform(one) in (None, PLATFORMS[platform])
+            ]
+            if not asked:
+                return Reply(runs_none)
+        wanted = _Wanted(project, account)
+        # One host waits as long as before there were several: there is nothing else to list.
+        # Named, or the only host set up; one a platform filter left among several is not.
+        only_one = host is not None or len(everywhere) == 1
+        answers = await fleet.ask_each(
+            asked, self._agents_on(wanted), None if only_one else LIST_TIMEOUT_S
+        )
+        if platform is not None:
+            # A host that answered has said its platform; one that never has is named as down.
+            answers = [
+                answer
+                for answer in answers
+                if _platform(answer.host) == PLATFORMS[platform]
+                or (_platform(answer.host) is None and not isinstance(answer, Answered))
+            ]
+            if not answers:
+                return Reply(runs_none)
+        # A host down fails the call only when it was the one asked; among several it is named.
+        if len(answers) == 1 and (only_one or isinstance(answers[0], Answered)):
+            (one,) = answers
+            if isinstance(one, Outdated):
+                raise HostOutdated(one.problem)
+            if isinstance(one, Failed):
+                raise Refusal(str(one.error)) from one.error
+            listed = one.answer
+            # Picked by host or platform: say which, as other hosts may have agents.
+            where = (
+                f"{wanted} on {one.host.name}"
+                if host is not None or platform is not None
+                else str(wanted)
+            )
+            if not listed.lines:
+                head = f"No agents{where}." if where else "No agents are running."
+            else:
+                head = f"{count(len(listed.lines), 'agent')}{where}:"
+            return Reply("\n".join([head, *listed.lines, *notes(answers)]))
+        return Reply(by_host(answers, str(wanted)))
+
+
+# list_agents' platforms, as agent-bridge's /info names them and as they are read aloud.
+PLATFORMS = {"macos": "darwin", "linux": "linux", "windows": "windows"}
+PLATFORM_NAMES = {"macos": "macOS", "linux": "Linux", "windows": "Windows"}
+
+
+def _platform(host: Host) -> str | None:
+    """What the host last said it runs; None before it first answered. Read with .get: the
+    registry checks only a saved answer's api_version, and asking the host replaces it."""
+    return (host.record.info or {}).get("platform")

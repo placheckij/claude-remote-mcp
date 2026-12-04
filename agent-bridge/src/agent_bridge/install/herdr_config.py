@@ -1,8 +1,8 @@
 """herdr's own resume setting, and herdr's Claude hook, as setup leaves them.
 
-agent-bridge brings Claude agents back itself after herdr's server restarts (restore.py), so
-herdr's `[session] resume_agents_on_restore`, on by default, would bring each one back a second
-time. Setup turns it off with a line it marks, and only when you haven't set it yourself;
+agent-bridge brings Claude agents back itself after herdr's server restarts (the restore
+package), so herdr's `[session] resume_agents_on_restore`, on by default, would bring each one
+back a second time. Setup turns it off with a line it marks, and only when you haven't set it yourself;
 `--no-agent-restore` and uninstall take that line out again. The file is edited as text, so the
 rest of it stays byte for byte.
 

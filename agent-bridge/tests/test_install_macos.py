@@ -3,7 +3,9 @@ touches launchd, real ports or a gateway, so it runs on any platform."""
 
 import json
 import plistlib
+import shutil
 import stat
+import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
@@ -14,10 +16,11 @@ import pytest
 from dotenv import dotenv_values
 
 from agent_bridge import cli
+from agent_bridge.cli import commands
 from agent_bridge.config import check_name_format
 from agent_bridge.context import encode
 from agent_bridge.gateway import ENROLL_AGAIN
-from agent_bridge.install import common, flow, herdr_config, macos
+from agent_bridge.install import common, herdr_config, macos
 
 # POSIX paths and file modes; the Windows setup is its own.
 pytestmark = pytest.mark.skipif(
@@ -309,7 +312,7 @@ def setup(
     answers: tuple[str, ...] = (),
 ) -> Run:
     lines = iter(answers)
-    options = macos.Options.from_args(cli._parser().parse_args(["setup", *flags]))
+    options = macos.Options.from_args(commands._parser().parse_args(["setup", *flags]))
     code = macos.setup(options, mac, lambda: next(lines, None))
     out, err = capsys.readouterr()
     asked = [line for line in err.split("]: ") if "[" in line]
@@ -1706,7 +1709,7 @@ def test_rotate_token_puts_the_installed_token_back_on_ctrl_c(
         raise KeyboardInterrupt
 
     options = macos.Options.from_args(
-        cli._parser().parse_args(
+        commands._parser().parse_args(
             ["setup", "--rotate-token", "--enrollment", ENROLLMENT]
         )
     )
@@ -2329,10 +2332,10 @@ def test_finds_herdr_on_the_path_else_in_the_usual_places(
     on_path.parent.mkdir()
     on_path.write_text("#!/bin/sh\n")
     on_path.chmod(0o755)
-    monkeypatch.setattr(flow.shutil, "which", lambda name: str(on_path))
+    monkeypatch.setattr(shutil, "which", lambda name: str(on_path))
     assert macos.MacSystem().find_herdr() == str(on_path)
 
-    monkeypatch.setattr(flow.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     # Not executable: passed over.
     assert macos.MacSystem().find_herdr() in (
         None,
@@ -2347,7 +2350,7 @@ def test_cant_run_a_missing_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
     def run(argv: list[str], **options) -> object:
         raise FileNotFoundError(2, "No such file or directory")
 
-    monkeypatch.setattr(flow.subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setattr(sys, "argv", [COMMAND, "setup"])
 
     with pytest.raises(
@@ -2365,7 +2368,7 @@ def test_runs_the_bridge_without_its_settings_in_the_environment(
         ran.update(argv=argv, **options)
         return type("Result", (), {"returncode": 0, "stdout": "ok\n"})()
 
-    monkeypatch.setattr(flow.subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setattr(sys, "argv", [COMMAND, "setup"])
     monkeypatch.setenv("AGENT_BRIDGE_PORT", "1")
     monkeypatch.setenv("HOME", "/Users/me")
@@ -2373,7 +2376,7 @@ def test_runs_the_bridge_without_its_settings_in_the_environment(
     assert macos.MacSystem().bridge("check", capture=True) == (0, "ok\n")
     assert ran["argv"] == [COMMAND, "check"]
     # Its errors come back with its output.
-    assert ran["stderr"] == flow.subprocess.STDOUT
+    assert ran["stderr"] == subprocess.STDOUT
     assert "AGENT_BRIDGE_PORT" not in ran["env"]
     assert ran["env"]["HOME"] == "/Users/me"
 

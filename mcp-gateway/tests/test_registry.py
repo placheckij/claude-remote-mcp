@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from mcp_gateway.registry import NameTaken, Registry, RegistryError, UnknownBridge
+from mcp_gateway.state.registry import NameTaken, Registry, RegistryError, UnknownBridge
 
 INFO = {"api_version": 2, "name": "mac", "platform": "darwin"}
 

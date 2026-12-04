@@ -4,6 +4,7 @@ same way (questions, re-runs, renames, rotation) is flow's, tested in test_insta
 Never touches systemd, real ports or a gateway, so it runs on any POSIX platform."""
 
 import json
+import shutil
 import stat
 import sys
 import tomllib
@@ -15,7 +16,8 @@ import pytest
 from dotenv import dotenv_values
 
 from agent_bridge import cli
-from agent_bridge.install import common, flow, herdr_config, linux
+from agent_bridge.cli import commands
+from agent_bridge.install import common, herdr_config, linux
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the Linux setup uses POSIX paths"
@@ -253,7 +255,7 @@ def setup(
     answers: tuple[str, ...] = (),
 ) -> Run:
     lines = iter(answers)
-    options = linux.Options.from_args(cli._parser().parse_args(["setup", *flags]))
+    options = linux.Options.from_args(commands._parser().parse_args(["setup", *flags]))
     code = linux.setup(options, host, lambda: next(lines, None))
     out, err = capsys.readouterr()
     asked = [line for line in err.split("]: ") if "[" in line]
@@ -974,7 +976,7 @@ def test_finds_herdr_in_the_usual_places(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, set_home: Callable[[Path], None]
 ) -> None:
     set_home(tmp_path)
-    monkeypatch.setattr(flow.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     local = tmp_path / ".local" / "bin" / "herdr"
     local.parent.mkdir(parents=True)
     local.write_text("#!/bin/sh\n")

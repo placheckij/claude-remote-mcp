@@ -1,0 +1,76 @@
+"""What several tools use: the bridge-call and reply steps over the hosts, and the project
+and account filter."""
+
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from mcp_gateway.bridge import Agent, BridgeError, PromptResult
+from mcp_gateway.fleet import Fleet, Host, Refusal
+from mcp_gateway.operations.speech import describe, folder, report
+
+# Asking every host for its agents (and about itself first) takes at most this long in all;
+# a slower host is named as not answering.
+LIST_TIMEOUT_S = 8
+
+
+def helpers(
+    fleet: Fleet,
+) -> tuple[
+    Callable[[Any], Awaitable[Any]],
+    Callable[[Host, Agent], str],
+    Callable[[Host, PromptResult, int], str],
+]:
+    """The tools' shared steps over `fleet`: a bridge call whose BridgeError becomes a
+    Refusal, an agent's line, and a prompt's or wait's report."""
+
+    async def call(coro):
+        try:
+            return await coro
+        except BridgeError as error:
+            raise Refusal(str(error)) from error
+
+    def shown(host: Host, agent: Agent) -> str:
+        """describe() with the agent's id as the user gives it back."""
+        return describe(agent.model_copy(update={"id": fleet.show(host, agent.id)}))
+
+    def reported(host: Host, result: PromptResult, wait_seconds: int) -> str:
+        agent = result.agent
+        agent = agent.model_copy(update={"id": fleet.show(host, agent.id)})
+        return report(result.model_copy(update={"agent": agent}), wait_seconds)
+
+    return call, shown, reported
+
+
+class _Wanted:
+    """list_agents' project and account filters; reads as their words, e.g. " in webapp"."""
+
+    def __init__(self, project: str | None, account: str | None):
+        project, account = (project or "").strip(), (account or "").strip()
+        # "webapp/" is webapp; "/" stays, as an absolute path outside every project starts with
+        # it. Windows paths are compared with "/" too.
+        slashed = project.replace("\\", "/")
+        self.project = (slashed.rstrip("/") or slashed).lower() or None
+        self.account = account.lower() or None
+        words = [f"in {project}"] if project else []
+        words += [f"on the {account} account"] if account else []
+        self.words = " ".join(words)
+
+    def matches(self, agent: Agent) -> bool:
+        if not self.in_project(agent):
+            return False
+        return self.account is None or (agent.account or "").lower() == self.account
+
+    def in_project(self, agent: Agent) -> bool:
+        if self.project is None:
+            return True
+        # As listed (the project, e.g. "webapp") or as its full path.
+        below = self.project if self.project.endswith("/") else f"{self.project}/"
+        places = [folder(agent), agent.cwd or ""]
+        places = [place.replace("\\", "/").lower() for place in places]
+        return any(place == self.project or place.startswith(below) for place in places)
+
+    def __bool__(self) -> bool:
+        return bool(self.words)
+
+    def __str__(self) -> str:
+        return f" {self.words}" if self.words else ""

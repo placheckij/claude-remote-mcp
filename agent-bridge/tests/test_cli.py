@@ -4,10 +4,12 @@ and files the platform setups rely on."""
 import asyncio
 import io
 import json
+import locale
 import logging
 import os
 import re
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -15,6 +17,7 @@ import httpx
 import pytest
 
 from agent_bridge import cli, gateway
+from agent_bridge.cli import check, enrollment, logs, platforms, services
 from agent_bridge.config import Settings
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.saved_agents import (
@@ -24,7 +27,7 @@ from agent_bridge.saved_agents import (
     load as load_agents,
     save as save_agents,
 )
-from agent_bridge.state import Gateway, State, load, save
+from agent_bridge.state import Gateway, State, StateError, load, save
 
 TOKEN = "t" * 32
 STRING = "crm1@192.168.1.10:8766#" + "a" * 24
@@ -152,14 +155,14 @@ def test_setup_reads_piped_answers(
     monkeypatch: pytest.MonkeyPatch, piped: bytes, line: str
 ) -> None:
     monkeypatch.setattr(
-        cli.locale, "getpreferredencoding", lambda do_setlocale=True: "cp1250"
+        locale, "getpreferredencoding", lambda do_setlocale=True: "cp1250"
     )
 
-    assert cli.read_line(io.BytesIO(piped)) == line
+    assert platforms.read_line(io.BytesIO(piped)) == line
 
 
 def test_setup_reads_no_answer_at_the_end_of_its_input() -> None:
-    assert cli.read_line(io.BytesIO(b"")) is None
+    assert platforms.read_line(io.BytesIO(b"")) is None
 
 
 def test_version_is_the_packages(capsys) -> None:
@@ -262,7 +265,7 @@ def test_serve_sets_a_large_log_aside_first(
     capsys, settings: Path, tmp_path: Path
 ) -> None:
     log_file = tmp_path / "agent-bridge.log"
-    log_file.write_bytes(b"x" * (cli.LOG_LIMIT + 1))
+    log_file.write_bytes(b"x" * (logs.LOG_LIMIT + 1))
     (tmp_path / "agent-bridge.log.1").write_text("the one before", encoding="utf-8")
 
     assert (
@@ -275,7 +278,7 @@ def test_serve_sets_a_large_log_aside_first(
         )[0]
         == 0
     )
-    assert (tmp_path / "agent-bridge.log.1").stat().st_size == cli.LOG_LIMIT + 1
+    assert (tmp_path / "agent-bridge.log.1").stat().st_size == logs.LOG_LIMIT + 1
     assert log_file.read_text(encoding="utf-8").startswith("==== ")
 
 
@@ -283,7 +286,7 @@ def test_serve_sets_the_log_aside_while_it_runs(
     capsys, settings: Path, tmp_path: Path, monkeypatch
 ) -> None:
     # A host that isn't restarted for weeks.
-    monkeypatch.setattr(cli, "LOG_LIMIT", 2000)
+    monkeypatch.setattr(logs, "LOG_LIMIT", 2000)
     log_file = tmp_path / "agent-bridge.log"
     sizes = []
 
@@ -302,7 +305,7 @@ def test_serve_keeps_logging_while_the_log_cant_be_moved(
     capsys, settings: Path, tmp_path: Path, monkeypatch
 ) -> None:
     # On Windows, while another process has it open, e.g. Get-Content -Wait.
-    monkeypatch.setattr(cli, "LOG_LIMIT", 500)
+    monkeypatch.setattr(logs, "LOG_LIMIT", 500)
     log_file = tmp_path / "agent-bridge.log"
     backup = tmp_path / "agent-bridge.log.1"
     backup.write_text("an older line\n", encoding="utf-8")
@@ -544,10 +547,10 @@ def test_enroll_exits_5_with_how_to_retry_when_the_state_cant_be_saved(
 
     def full(path: Path, state: State) -> None:
         if state.gateway is not None:
-            raise cli.StateError(f"Can't write {path} (No space left on device).")
+            raise StateError(f"Can't write {path} (No space left on device).")
         save(path, state)
 
-    monkeypatch.setattr(cli, "save", full)
+    monkeypatch.setattr(enrollment, "save", full)
 
     code, _, err = run(capsys, "enroll", STRING)
 
@@ -790,9 +793,9 @@ def test_rename_exits_5_when_the_gateway_renamed_it_but_the_state_cant_be_saved(
     )
 
     def full(path: Path, gateway: Gateway, name: str) -> None:
-        raise cli.StateError(f"Can't write {path} (No space left on device).")
+        raise StateError(f"Can't write {path} (No space left on device).")
 
-    monkeypatch.setattr(cli, "rename", full)
+    monkeypatch.setattr(enrollment, "rename", full)
 
     code, _, err = run(capsys, "rename", "studio")
 
@@ -853,7 +856,7 @@ class FakeHerdr:
 
     async def version(self) -> str:
         if self.fails:
-            raise cli.HerdrError("cli_failed", "herdr not found")
+            raise HerdrError("cli_failed", "herdr not found")
         return "0.9.5"
 
     async def server_status(self) -> dict:
@@ -877,9 +880,9 @@ def check_with_server(
     capsys, monkeypatch: pytest.MonkeyPatch, server: object
 ) -> tuple[int, str]:
     state = enrolled()
-    monkeypatch.setattr(cli, "Herdr", herdr_with_server(server))
+    monkeypatch.setattr(check, "Herdr", herdr_with_server(server))
     monkeypatch.setattr(
-        cli.httpx,
+        httpx,
         "get",
         lambda url, **kwargs: httpx.Response(
             200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)
@@ -893,9 +896,9 @@ def test_check_passes_with_the_service_up_and_enrolled(
     capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = enrolled()
-    monkeypatch.setattr(cli, "Herdr", FakeHerdr)
+    monkeypatch.setattr(check, "Herdr", FakeHerdr)
     monkeypatch.setattr(
-        cli.httpx,
+        httpx,
         "get",
         lambda url, **kwargs: httpx.Response(
             200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)
@@ -925,9 +928,9 @@ def test_check_notes_herdrs_hook_missing_from_the_default_config(
     with settings.open("a") as file:
         file.write(f"AGENT_BRIDGE_RESTORE_AGENTS={restore}\n")
     state = enrolled()
-    monkeypatch.setattr(cli, "Herdr", FakeHerdr)
+    monkeypatch.setattr(check, "Herdr", FakeHerdr)
     monkeypatch.setattr(
-        cli.httpx,
+        httpx,
         "get",
         lambda url, **kwargs: httpx.Response(
             200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)
@@ -1072,9 +1075,9 @@ class FakeServer:
     ) -> None:
         self.running, self.starts, self.looks = running, starts, 0
         self.spawned: list[tuple[str, str]] = []
-        monkeypatch.setattr(cli, "Herdr", lambda binary: self)
-        monkeypatch.setattr(cli, "spawn_server", self.spawn)
-        monkeypatch.setattr(cli.time, "sleep", lambda seconds: None)
+        monkeypatch.setattr(services, "Herdr", lambda binary: self)
+        monkeypatch.setattr(services, "spawn_server", self.spawn)
+        monkeypatch.setattr(time, "sleep", lambda seconds: None)
 
     def spawn(self, binary: str, cwd: str) -> None:
         self.spawned.append((binary, cwd))
@@ -1143,7 +1146,7 @@ def test_start_herdr_fails_when_the_server_cant_be_started(
     def denied(binary: str, cwd: str) -> None:
         raise PermissionError(13, "Access is denied")
 
-    monkeypatch.setattr(cli, "spawn_server", denied)
+    monkeypatch.setattr(services, "spawn_server", denied)
     log_file = tmp_path / "agent-bridge.log"
 
     code, _, err = run(
@@ -1240,9 +1243,9 @@ def test_check_keeps_the_name_the_gateway_has_now(
 ) -> None:
     # Renamed there with `sudo mcp-gateway bridges rename mac studio`.
     state = enrolled()
-    monkeypatch.setattr(cli, "Herdr", FakeHerdr)
+    monkeypatch.setattr(check, "Herdr", FakeHerdr)
     monkeypatch.setattr(
-        cli.httpx,
+        httpx,
         "get",
         lambda url, **kwargs: httpx.Response(
             200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)
@@ -1272,9 +1275,9 @@ def test_check_says_to_enroll_again_when_the_gateway_doesnt_have_this_host(
 ) -> None:
     # E.g. after the gateway was reinstalled.
     state = enrolled()
-    monkeypatch.setattr(cli, "Herdr", FakeHerdr)
+    monkeypatch.setattr(check, "Herdr", FakeHerdr)
     monkeypatch.setattr(
-        cli.httpx,
+        httpx,
         "get",
         lambda url, **kwargs: httpx.Response(
             200, json={"bridge_id": state.bridge_id}, request=httpx.Request("GET", url)
@@ -1289,7 +1292,7 @@ def test_check_says_to_enroll_again_when_the_gateway_doesnt_have_this_host(
     assert result == 1
     assert (
         out.splitlines()[-1]
-        == f"FAIL  the gateway at {state.gateway.url} has this host (Gone. {cli.ENROLL_AGAIN})"
+        == f"FAIL  the gateway at {state.gateway.url} has this host (Gone. {gateway.ENROLL_AGAIN})"
     )
 
 
@@ -1299,12 +1302,12 @@ def test_check_fails_with_one_line_per_check(
     enrolled()
     if os.name == "posix":
         settings.chmod(0o644)
-    monkeypatch.setattr(cli, "Herdr", lambda binary: FakeHerdr(binary, fails=True))
+    monkeypatch.setattr(check, "Herdr", lambda binary: FakeHerdr(binary, fails=True))
 
     def refused(url: str, **kwargs) -> httpx.Response:
         raise httpx.ConnectError("refused")
 
-    monkeypatch.setattr(cli.httpx, "get", refused)
+    monkeypatch.setattr(httpx, "get", refused)
 
     code, out, _ = run(capsys, "check")
 
@@ -1427,14 +1430,14 @@ class FakeSnapshot:
         self.agents = agents
         # The terminals herdr still has when the file is locked: by default every agent seen.
         self.live = live
-        monkeypatch.setattr(cli, "Herdr", lambda binary: self)
+        monkeypatch.setattr(services, "Herdr", lambda binary: self)
 
         async def snapshot(herdr: object) -> list:
             if isinstance(self.agents, Exception):
                 raise self.agents
             return self.agents
 
-        monkeypatch.setattr(cli, "snapshot", snapshot)
+        monkeypatch.setattr(services, "snapshot", snapshot)
 
     async def list_panes(self) -> list[dict]:
         live = (
