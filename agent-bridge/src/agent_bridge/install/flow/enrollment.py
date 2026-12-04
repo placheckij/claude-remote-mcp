@@ -5,7 +5,7 @@ import contextlib
 import sys
 
 from agent_bridge.cli import NAME_TAKEN, OK, SAVE_FAILED, UNREACHABLE
-from agent_bridge.config import check_name_format
+from agent_bridge.settings import check_name_format
 from agent_bridge.gateway import ENROLL_AGAIN, parse_enrollment
 from agent_bridge.install.common import (
     PREFIX,

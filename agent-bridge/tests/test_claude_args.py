@@ -1,4 +1,4 @@
-from agent_bridge.claude_args import clean_args, picks_session, session_id_in
+from agent_bridge.agents.policy.claude_args import clean_args, picks_session, session_id_in
 
 UUID = "9f1eeae1-5463-4d93-9be4-9c5c75cf409f"
 

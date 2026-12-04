@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_bridge.trust import TrustError, trust_folder
+from agent_bridge.agents.policy.trust import TrustError, trust_folder
 
 
 @pytest.fixture

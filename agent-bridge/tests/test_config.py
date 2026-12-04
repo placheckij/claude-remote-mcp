@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_bridge.config import Settings, claude_env
+from agent_bridge.settings import Settings, claude_env
 
 TOKEN = "t" * 32
 

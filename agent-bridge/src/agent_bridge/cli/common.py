@@ -4,7 +4,7 @@ the settings."""
 import sys
 from collections.abc import Callable
 
-from agent_bridge.config import Settings
+from agent_bridge.settings import Settings
 from agent_bridge.state import (
     env_file,
 )

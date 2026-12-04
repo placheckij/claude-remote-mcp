@@ -19,7 +19,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from agent_bridge.state import env_file
-from agent_bridge.trust import is_default_config
+from agent_bridge.agents.policy.trust import is_default_config
 
 # What the service needs on top of what has a default; the env file always sets them.
 SERVICE_SETTINGS = ("host", "name", "herdr_bin")
@@ -111,7 +111,7 @@ class Settings(BaseSettings):
     claude_args: Annotated[tuple[str, ...], NoDecode] = ("--permission-mode", "auto")
     herdr_bin: str = "herdr"
     # Agents started under this folder get it marked trusted in the Claude config; None
-    # turns that off. Never applied to the default config (see trust.py).
+    # turns that off. Never applied to the default config (see agents/policy/trust.py).
     trust_root: Path | None = None
     max_output_chars: int = Field(default=8000, ge=1)
     # Counts every herdr agent, including ones started by hand.
@@ -135,8 +135,8 @@ class Settings(BaseSettings):
     def check_combination(self) -> None:
         """Raises RuntimeError for settings that are fine one by one but not together.
 
-        Not a model validator, so tests can still build this combination and show trust.py
-        refusing the default config on its own.
+        Not a model validator, so tests can still build this combination and show the trust
+        policy (agents/policy/trust.py) refusing the default config on its own.
         """
         if self.trust_root and not self.claude_config_dir:
             raise RuntimeError(

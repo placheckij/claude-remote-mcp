@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 
-from agent_bridge.agents import AgentService
+from agent_bridge.agents.service import AgentService
 from agent_bridge.errors import BridgeError
 from agent_bridge.schemas import (
     AgentSummary,

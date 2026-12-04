@@ -17,7 +17,7 @@ from dotenv import dotenv_values
 
 from agent_bridge import cli
 from agent_bridge.cli import commands
-from agent_bridge.config import check_name_format
+from agent_bridge.settings import check_name_format
 from agent_bridge.context.relay import encode
 from agent_bridge.gateway import ENROLL_AGAIN
 from agent_bridge.install import common, herdr_config, macos

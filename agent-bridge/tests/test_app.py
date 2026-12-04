@@ -15,9 +15,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent_bridge import host
-from agent_bridge.agents import AgentService
+from agent_bridge.agents.service import AgentService
 from agent_bridge.app import create_app
-from agent_bridge.config import Settings
+from agent_bridge.settings import Settings
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import Herdr, HerdrError, subprocess_runner
 from agent_bridge.host import host_name, platform_name

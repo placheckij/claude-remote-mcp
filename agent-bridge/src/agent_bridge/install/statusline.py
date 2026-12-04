@@ -19,7 +19,7 @@ from pathlib import Path, PurePath
 from agent_bridge.context.relay import RELAY, THEN, decode, encode
 from agent_bridge.infra import platform
 from agent_bridge.infra.atomic import CLAUDE_SETTINGS, write_atomic
-from agent_bridge.trust import is_default_config
+from agent_bridge.agents.policy.trust import is_default_config
 
 SETTINGS = "settings.json"
 # What the relay's command looks like: its path as one word, quoted by shlex or not.

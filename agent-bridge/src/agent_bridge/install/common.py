@@ -11,7 +11,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 from pydantic import ValidationError
 
-from agent_bridge.config import Settings, describe
+from agent_bridge.settings import Settings, describe
 from agent_bridge.infra.atomic import install_file, write_atomic
 from agent_bridge.infra.process import SETTINGS_PREFIX, is_bridge_setting
 

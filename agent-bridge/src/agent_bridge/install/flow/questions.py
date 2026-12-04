@@ -10,7 +10,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from agent_bridge.config import check_host, check_name_format, check_token_format
+from agent_bridge.settings import check_host, check_name_format, check_token_format
 from agent_bridge.gateway import parse_enrollment
 from agent_bridge.install.common import (
     PREFIX,

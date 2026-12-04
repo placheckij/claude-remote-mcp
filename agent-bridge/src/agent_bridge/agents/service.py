@@ -10,9 +10,9 @@ import uuid
 from collections.abc import Awaitable
 from pathlib import Path, PurePath
 
-from agent_bridge.claude_args import has_remote_control, picks_session
-from agent_bridge.claude_process import claude_environ, claude_process  # noqa: F401 - still importable from here
-from agent_bridge.config import Settings, claude_env
+from agent_bridge.agents.policy.claude_args import has_remote_control, picks_session
+from agent_bridge.agents.policy.claude_process import claude_environ, claude_process  # noqa: F401 - still importable from here
+from agent_bridge.settings import Settings, claude_env
 from agent_bridge.context.reader import read_context
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import (
@@ -46,7 +46,7 @@ from agent_bridge.schemas import (
 )
 from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question, read_approval
 from agent_bridge.state import StateError
-from agent_bridge.trust import CONFIG_FILE, TrustError, trust_folder
+from agent_bridge.agents.policy.trust import CONFIG_FILE, TrustError, trust_folder
 
 log = logging.getLogger(__name__)
 
