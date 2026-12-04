@@ -642,7 +642,7 @@ def test_unenroll_keeps_the_gateway_on_any_other_404(
 
 
 JOINED = {"gateway_id": "g", "api_version": 2}
-# What a gateway from before PUT /bridges/{id}/name answers: Starlette's own 404.
+# A 404 with no error body, as Starlette answers for an unknown route.
 NO_ROUTE = httpx.Response(404, text="Not Found")
 
 
@@ -697,56 +697,20 @@ def test_rename_exits_4_with_the_gateway_command_when_unreachable(
     assert load(state_path()) == state
 
 
-def test_rename_exits_6_with_the_gateway_command_when_the_gateway_is_too_old(
+def test_rename_404_without_a_code_is_a_refusal_with_the_gateway_command(
     capsys, settings: Path, fake: FakeGateway
 ) -> None:
+    # No such route, or a caller off the LAN: no error code either way.
     state = enrolled()
-    # No such route, but the address report every gateway has answers.
-    fake.answers[("PUT", "bridges")] = [
-        NO_ROUTE,
-        httpx.Response(200, json={"name": "mac", **JOINED}),
-    ]
+    fake.answers[("PUT", "bridges")] = NO_ROUTE
 
     code, _, err = run(capsys, "rename", "studio")
 
-    assert code == cli.OUTDATED == 6
-    assert fake.requests[-1].url.path == f"/bridges/{state.bridge_id}/address"
-    assert "update the gateway" in err
+    assert code == cli.FAILED
+    assert "The gateway refused:" in err
     assert "sudo mcp-gateway bridges rename mac studio" in err
+    assert len(fake.requests) == 1
     assert load(state_path()) == state
-
-
-def test_rename_names_the_gateways_current_name_in_its_command(
-    capsys, settings: Path, fake: FakeGateway
-) -> None:
-    # Renamed there with `bridges rename mac studio` since the bridge last asked.
-    enrolled()
-    fake.answers[("PUT", "bridges")] = [
-        NO_ROUTE,
-        httpx.Response(200, json={"name": "studio", **JOINED}),
-    ]
-
-    code, _, err = run(capsys, "rename", "office")
-
-    assert code == cli.OUTDATED
-    assert "sudo mcp-gateway bridges rename studio office" in err
-
-
-def test_rename_exits_6_too_when_the_gateway_cant_reach_a_new_address(
-    capsys, settings: Path, fake: FakeGateway
-) -> None:
-    # E.g. Windows setup renaming while agent-bridge is stopped, with a new address in the env
-    # file: the gateway knows this host's token, but can't ask the new address about itself.
-    enrolled()
-    unreachable = httpx.Response(
-        502, json={"error": {"code": "bridge_unreachable", "message": "x"}}
-    )
-    fake.answers[("PUT", "bridges")] = [NO_ROUTE, unreachable]
-
-    code, _, err = run(capsys, "rename", "studio")
-
-    assert code == cli.OUTDATED
-    assert "sudo mcp-gateway bridges rename mac studio" in err
 
 
 @pytest.mark.parametrize(
@@ -769,21 +733,6 @@ def test_rename_says_to_enroll_again_when_the_gateway_doesnt_have_this_host(
     assert load(state_path()) == state
 
 
-def test_rename_says_to_enroll_again_when_a_gateway_too_old_doesnt_have_this_host(
-    capsys, settings: Path, fake: FakeGateway
-) -> None:
-    # No rename route, and the address report says it has no such host (`bridges remove`d).
-    enrolled()
-    gone = httpx.Response(404, json={"error": {"code": "not_enrolled", "message": "x"}})
-    fake.answers[("PUT", "bridges")] = [NO_ROUTE, gone]
-
-    code, _, err = run(capsys, "rename", "studio")
-
-    assert code == 1
-    assert "bridges rename" not in err
-    assert "sudo mcp-gateway enroll" in err
-
-
 def test_rename_exits_5_when_the_gateway_renamed_it_but_the_state_cant_be_saved(
     capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -804,21 +753,6 @@ def test_rename_exits_5_when_the_gateway_renamed_it_but_the_state_cant_be_saved(
     assert "agent-bridge check" in err
     # The gateway has no host named mac any more.
     assert "bridges rename" not in err
-    assert load(state_path()) == state
-
-
-def test_rename_exits_1_on_any_other_404(
-    capsys, settings: Path, fake: FakeGateway
-) -> None:
-    # E.g. the gateway refusing a caller off the LAN: the address report is refused too.
-    state = enrolled()
-    off_lan = httpx.Response(404, json={"error": "not found"})
-    fake.answers[("PUT", "bridges")] = [off_lan, off_lan]
-
-    code, _, err = run(capsys, "rename", "studio")
-
-    assert code == 1
-    assert "sudo mcp-gateway bridges rename mac studio" in err
     assert load(state_path()) == state
 
 

@@ -157,8 +157,8 @@ def remove_with_temporary(path: Path) -> None:
 
 
 def _rename(plan: Plan, system: System) -> None:
-    """Renames the host on the gateway when it can take it that way; when it can't (too old,
-    or no answer), an enrollment string is asked for, as enrolling again renames it too."""
+    """Renames the host on the gateway when it can take it that way; when it can't (it refuses or
+    doesn't answer), an enrollment string is asked for, as enrolling again renames it too."""
     if not plan.rename:
         return
     print(f"\n==> Renaming this host to {plan.name} on the gateway")

@@ -9,14 +9,13 @@ from agent_bridge.state import (
     env_file,
 )
 
-OK, FAILED, INVALID, NAME_TAKEN, UNREACHABLE, SAVE_FAILED, OUTDATED = (
+OK, FAILED, INVALID, NAME_TAKEN, UNREACHABLE, SAVE_FAILED = (
     0,
     1,
     2,
     3,
     4,
     5,
-    6,
 )
 
 

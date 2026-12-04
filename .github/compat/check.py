@@ -345,9 +345,7 @@ class Run:
         )
 
     def check_rename(self) -> None:
-        """Enrolls the bridge, then renames it from the bridge: this branch's gateway must
-        take it; an older one may lack the route, and the bridge must then exit 6 with the
-        command to run on the gateway host, renaming nothing."""
+        """Enrolls the bridge, then renames it from the bridge: every gateway must take it."""
         port = self.gateway_url.rsplit(":", 1)[1]
         opened = self.command(
             self.gateway_dir,
@@ -394,31 +392,13 @@ class Run:
         hosts = self.command(
             self.gateway_dir, "mcp-gateway", ["bridges", "list"], self.gateway_env
         ).stdout
-        if renamed.returncode == 0 or not self.old_gateway:
-            self.expect("agent-bridge rename renames", renamed.returncode == 0, output)
-            self.expect("agent-bridge rename saves the name", name == "studio", name)
-            self.expect(
-                "the gateway has the new name",
-                "studio" in hosts and "compat" not in hosts,
-                hosts,
-            )
-        else:
-            self.expect(
-                "agent-bridge rename says the gateway is too old",
-                renamed.returncode == 6,
-                output,
-            )
-            self.expect(
-                "agent-bridge rename prints the gateway's command",
-                "sudo mcp-gateway bridges rename compat studio" in output,
-                output,
-            )
-            self.expect("agent-bridge rename keeps the name", name == "compat", name)
-            self.expect(
-                "the gateway keeps the name",
-                "compat" in hosts and "studio" not in hosts,
-                hosts,
-            )
+        self.expect("agent-bridge rename renames", renamed.returncode == 0, output)
+        self.expect("agent-bridge rename saves the name", name == "studio", name)
+        self.expect(
+            "the gateway has the new name",
+            "studio" in hosts and "compat" not in hosts,
+            hosts,
+        )
 
     def call(self, tool: str, **arguments) -> tuple[bool, str]:
         body = {

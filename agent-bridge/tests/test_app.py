@@ -483,7 +483,9 @@ def claude_args(runner: FakeRunner, index: int = 0) -> list[str]:
 def test_start_uses_auto_mode_and_the_default_config(root: Path) -> None:
     runner = FakeRunner(start_responses(trust_dialog=False))
     response = client(runner, root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "probe"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "probe"},
     )
     assert response.status_code == 201
     assert response.json()["id"] == "w5:p1"
@@ -499,7 +501,7 @@ def test_start_agent_pins_session_id(root: Path) -> None:
     for _ in range(2):
         assert (
             started.post(
-                "/agents", headers=AUTH, json={"cwd": str(root / "project")}
+                "/agents", headers=AUTH, json={"project": str(root / "project")}
             ).status_code
             == 201
         )
@@ -531,7 +533,7 @@ def test_start_agent_pins_no_session_id_when_the_claude_args_pick_one(
     # Claude Code refuses --session-id with --continue or --resume, and takes one id only.
     runner = FakeRunner(start_responses(trust_dialog=False))
     response = client(runner, root, claude_args=configured).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project")}
+        "/agents", headers=AUTH, json={"project": str(root / "project")}
     )
     assert response.status_code == 201
     start = runner.called("agent", "start")[0]
@@ -544,7 +546,11 @@ def start_with_remote_control(
     response = client(runner, root, **overrides).post(
         "/agents",
         headers=AUTH,
-        json={"cwd": str(root / "project"), "name": "Probe", "remote_control": asked},
+        json={
+            "project": str(root / "project"),
+            "name": "Probe",
+            "remote_control": asked,
+        },
     )
     assert response.status_code == 201
     return response.json()
@@ -624,7 +630,7 @@ def test_the_trust_dialog_wins_over_the_remote_control_notice(root: Path) -> Non
     response = client(runner, root).post(
         "/agents",
         headers=AUTH,
-        json={"cwd": str(root / "project"), "remote_control": True},
+        json={"project": str(root / "project"), "remote_control": True},
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "folder_not_trusted"
@@ -641,7 +647,7 @@ def test_a_match_herdr_doesnt_describe_is_taken_for_the_trust_dialog(
     response = client(runner, root).post(
         "/agents",
         headers=AUTH,
-        json={"cwd": str(root / "project"), "remote_control": True},
+        json={"project": str(root / "project"), "remote_control": True},
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "folder_not_trusted"
@@ -650,7 +656,7 @@ def test_a_match_herdr_doesnt_describe_is_taken_for_the_trust_dialog(
 def test_start_leaves_remote_control_off_for_gateways_that_dont_ask(root: Path) -> None:
     runner = FakeRunner(start_responses(trust_dialog=False))
     response = client(runner, root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project")}
+        "/agents", headers=AUTH, json={"project": str(root / "project")}
     )
     assert response.json()["remote_control"] == "off"
     assert "--remote-control" not in runner.called("agent", "start")[0]
@@ -670,7 +676,9 @@ def test_start_passes_a_configured_claude_config_dir(root: Path) -> None:
     runner = FakeRunner(start_responses(trust_dialog=False))
     config_dir = root / ".claude-agents"
     response = client(runner, root, claude_config_dir=config_dir).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "probe"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "probe"},
     )
     assert response.status_code == 201
     assert f"CLAUDE_CONFIG_DIR={config_dir}" in runner.called("workspace", "create")[0]
@@ -701,13 +709,15 @@ def test_start_uses_the_account_of_its_folder(root: Path) -> None:
     runner = FakeRunner(start_responses(trust_dialog=False))
     c = accounts_client(runner, root)
     response = c.post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "work" / "app"), "name": "x"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "work" / "app"), "name": "x"},
     )
     assert response.status_code == 201 and response.json()["account"] == "work"
     # The work login is Claude Code's default config: no CLAUDE_CONFIG_DIR at all.
     assert start_config(runner) is None
     response = c.post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "x"}
+        "/agents", headers=AUTH, json={"project": str(root / "project"), "name": "x"}
     )
     # Outside every account's folders: AGENT_BRIDGE_CLAUDE_CONFIG_DIR, named after the
     # account with that config dir.
@@ -720,7 +730,11 @@ def test_start_can_be_told_the_account(root: Path) -> None:
     response = accounts_client(runner, root).post(
         "/agents",
         headers=AUTH,
-        json={"cwd": str(root / "work" / "app"), "name": "x", "account": " Personal "},
+        json={
+            "project": str(root / "work" / "app"),
+            "name": "x",
+            "account": " Personal ",
+        },
     )
     assert response.status_code == 201 and response.json()["account"] == "personal"
     assert start_config(runner) == str(root / ".claude-personal")
@@ -731,7 +745,7 @@ def test_start_refuses_an_unknown_account(root: Path) -> None:
     response = accounts_client(runner, root).post(
         "/agents",
         headers=AUTH,
-        json={"cwd": str(root / "project"), "name": "x", "account": "private"},
+        json={"project": str(root / "project"), "name": "x", "account": "private"},
     )
     assert response.status_code == 422
     assert response.json()["error"] == {
@@ -745,7 +759,9 @@ def test_an_unnamed_default_config_starts_without_an_account(root: Path) -> None
     runner = FakeRunner(start_responses(trust_dialog=False))
     response = accounts_client(
         runner, root, claude_config_dir=root / ".claude-other"
-    ).post("/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "x"})
+    ).post(
+        "/agents", headers=AUTH, json={"project": str(root / "project"), "name": "x"}
+    )
     assert response.status_code == 201 and response.json()["account"] is None
     assert start_config(runner) == str(root / ".claude-other")
 
@@ -1184,7 +1200,7 @@ def test_a_config_inside_the_default_one_is_another_account(
         },
     )
     response = c.post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "x"}
+        "/agents", headers=AUTH, json={"project": str(root / "project"), "name": "x"}
     )
     assert response.json()["account"] == "work"
 
@@ -1209,7 +1225,7 @@ def test_folders_are_trusted_in_the_accounts_own_config(root: Path) -> None:
     ).post(
         "/agents",
         headers=AUTH,
-        json={"cwd": str(root / "project"), "name": "x", "account": "personal"},
+        json={"project": str(root / "project"), "name": "x", "account": "personal"},
     )
     assert response.status_code == 201
     assert (root / "project").resolve().as_posix() in json.loads(
@@ -1226,7 +1242,9 @@ def test_a_work_folder_under_the_trust_root_starts_without_touching_the_default_
     (home / ".claude.json").write_text("{}")
     runner = FakeRunner(start_responses(trust_dialog=False))
     response = accounts_client(runner, root, trust_root=root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "work" / "app"), "name": "x"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "work" / "app"), "name": "x"},
     )
     assert response.status_code == 201 and response.json()["account"] == "work"
     assert (home / ".claude.json").read_text() == "{}"
@@ -1238,7 +1256,9 @@ def test_an_untrusted_work_folder_says_to_trust_it_by_hand(
     separate_home(root, monkeypatch)
     runner = FakeRunner(start_responses(trust_dialog=True))
     response = accounts_client(runner, root, trust_root=root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "work" / "app"), "name": "x"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "work" / "app"), "name": "x"},
     )
     assert response.status_code == 409
     error = response.json()["error"]
@@ -1259,7 +1279,9 @@ def test_start_retries_while_the_new_shell_is_busy(
     ]
     runner = FakeRunner(responses)
     response = client(runner, root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "probe"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "probe"},
     )
     assert response.status_code == 201
     assert len(runner.called("agent", "start")) == 3
@@ -1268,7 +1290,9 @@ def test_start_retries_while_the_new_shell_is_busy(
 def test_start_refuses_and_cleans_up_when_folder_untrusted(root: Path) -> None:
     runner = FakeRunner(start_responses(trust_dialog=True))
     response = client(runner, root, trust_root=None).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "probe"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "probe"},
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "folder_not_trusted"
@@ -1283,13 +1307,13 @@ def test_start_refuses_and_cleans_up_when_folder_untrusted(root: Path) -> None:
 # {anchor} is / or a drive such as D:\ (here and below): /etc has no drive, so it is not
 # an absolute path on Windows.
 @pytest.mark.parametrize(
-    "cwd", ["{anchor}etc", "{root}/../outside", "{root}/project/../../escape"]
+    "project", ["{anchor}etc", "{root}/../outside", "{root}/project/../../escape"]
 )
-def test_start_rejects_paths_outside_allowed_roots(root: Path, cwd: str) -> None:
+def test_start_rejects_paths_outside_allowed_roots(root: Path, project: str) -> None:
     runner = FakeRunner({})
-    cwd = cwd.format(root=root, anchor=root.anchor)
+    project = project.format(root=root, anchor=root.anchor)
     response = client(runner, root).post(
-        "/agents", headers=AUTH, json={"cwd": cwd, "name": "probe"}
+        "/agents", headers=AUTH, json={"project": project, "name": "probe"}
     )
     assert response.status_code == 403
     assert runner.calls == []
@@ -1301,7 +1325,7 @@ def test_start_with_a_config_dir_that_has_no_login_explains_the_fix(root: Path) 
     runner = FakeRunner({("agent", "list"): ok({"agents": []})})
     c = client(runner, root, claude_config_dir=root / ".claude-fresh", trust_root=root)
     response = c.post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "x"}
+        "/agents", headers=AUTH, json={"project": str(root / "project"), "name": "x"}
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "trust_refused"
@@ -1625,7 +1649,9 @@ def test_rename_rejects_empty_and_absurdly_long_names(root: Path, name: str) -> 
 def test_start_refuses_at_the_agent_limit(root: Path, running: int) -> None:
     runner = FakeRunner(start_responses(trust_dialog=False, running=running))
     response = client(runner, root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "probe"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "probe"},
     )
     assert response.status_code == 409
     error = response.json()["error"]
@@ -1640,7 +1666,9 @@ def test_start_refuses_at_the_agent_limit(root: Path, running: int) -> None:
 def test_start_allowed_just_below_the_limit(root: Path) -> None:
     runner = FakeRunner(start_responses(trust_dialog=False, running=9))
     response = client(runner, root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "probe"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "probe"},
     )
     assert response.status_code == 201
 
@@ -1651,7 +1679,9 @@ def test_start_trusts_folders_under_the_trust_root(root: Path) -> None:
     (config_dir / ".claude.json").write_text("{}")
     runner = FakeRunner(start_responses(trust_dialog=False))
     response = client(runner, root, trust_root=root, claude_config_dir=config_dir).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "probe"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "probe"},
     )
     assert response.status_code == 201
     trusted = json.loads((config_dir / ".claude.json").read_text())["projects"]
@@ -1679,7 +1709,9 @@ def test_start_refuses_when_config_is_the_default_one(
     response = client(
         runner, root, trust_root=root, claude_config_dir=home / ".claude"
     ).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "probe"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "probe"},
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "trust_refused"
@@ -1695,7 +1727,9 @@ def test_start_without_a_separate_config_never_trusts(
     (home / ".claude.json").write_text("{}")
     runner = FakeRunner(start_responses(trust_dialog=False))
     response = client(runner, root, trust_root=root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "probe"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "probe"},
     )
     assert response.status_code == 201
     assert (home / ".claude.json").read_text() == "{}"
@@ -1707,7 +1741,9 @@ def test_start_without_a_trust_root_never_writes_trust(root: Path) -> None:
     (config_dir / ".claude.json").write_text("{}")
     runner = FakeRunner(start_responses(trust_dialog=False))
     response = client(runner, root, trust_root=None, claude_config_dir=config_dir).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "probe"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "probe"},
     )
     assert response.status_code == 201
     assert (config_dir / ".claude.json").read_text() == "{}"
@@ -1744,7 +1780,7 @@ def strict_client(
 
 
 @pytest.mark.parametrize(
-    "cwd",
+    "project",
     [
         "{anchor}",
         "{anchor}etc",
@@ -1755,18 +1791,19 @@ def strict_client(
         "{home}/projects/../other",
         "{home}/projects/link-out",
         "{home}/.claude-agents",
-        "~",
     ],
 )
 def test_start_outside_allowed_roots_fails_without_side_effects(
-    layout: dict[str, Path], cwd: str
+    layout: dict[str, Path], project: str
 ) -> None:
     runner = FakeRunner({})
     response = strict_client(runner, layout).post(
         "/agents",
         headers=AUTH,
         json={
-            "cwd": cwd.format(home=layout["home"], anchor=layout["home"].anchor),
+            "project": project.format(
+                home=layout["home"], anchor=layout["home"].anchor
+            ),
             "name": "probe",
         },
     )
@@ -1785,7 +1822,7 @@ def test_start_in_missing_folder_fails_without_side_effects(
     response = strict_client(runner, layout).post(
         "/agents",
         headers=AUTH,
-        json={"cwd": str(layout["projects_dir"] / "missing"), "name": "x"},
+        json={"project": str(layout["projects_dir"] / "missing"), "name": "x"},
     )
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_a_directory"
@@ -1803,7 +1840,7 @@ def test_allowed_but_outside_trust_root_is_never_trusted(
     response = client_.post(
         "/agents",
         headers=AUTH,
-        json={"cwd": str(layout["home"] / "other"), "name": "x"},
+        json={"project": str(layout["home"] / "other"), "name": "x"},
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "folder_not_trusted"
@@ -1820,7 +1857,7 @@ def test_trust_dialog_despite_written_trust_names_the_config(
     response = strict_client(runner, layout).post(
         "/agents",
         headers=AUTH,
-        json={"cwd": str(layout["projects_dir"] / "app"), "name": "x"},
+        json={"project": str(layout["projects_dir"] / "app"), "name": "x"},
     )
     assert response.status_code == 409
     message = response.json()["error"]["message"]
@@ -1840,7 +1877,7 @@ def test_rejects_empty_and_absurdly_long_names(layout: dict[str, Path]) -> None:
         response = strict_client(runner, layout).post(
             "/agents",
             headers=AUTH,
-            json={"cwd": str(layout["projects_dir"] / "app"), "name": name},
+            json={"project": str(layout["projects_dir"] / "app"), "name": name},
         )
         assert response.status_code == 422, name
     assert runner.calls == []
@@ -1873,7 +1910,7 @@ def test_start_turns_any_name_into_one_herdr_accepts(
     # created (and folder trust written).
     runner = FakeRunner(start_responses(trust_dialog=False))
     response = client(runner, root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": spoken}
+        "/agents", headers=AUTH, json={"project": str(root / "project"), "name": spoken}
     )
     assert response.status_code == 201, response.text
     assert re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", herdr_name)
@@ -1895,7 +1932,9 @@ def test_start_picks_a_free_name_when_it_is_taken(root: Path) -> None:
     )
     runner = FakeRunner(responses)
     response = client(runner, root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "Webapp"}
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "Webapp"},
     )
     assert response.status_code == 201
     assert runner.called("agent", "start")[0][2] == "webapp-3"
@@ -2591,7 +2630,9 @@ def test_cancelling_a_start_still_closes_its_workspace(root: Path) -> None:
     service = AgentService(settings, Herdr(runner=runner))
 
     async def scenario() -> None:
-        task = asyncio.create_task(service.start_agent("x", cwd=str(root / "project")))
+        task = asyncio.create_task(
+            service.start_agent("x", project=str(root / "project"))
+        )
         await started.wait()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -2606,7 +2647,7 @@ def test_a_failing_cleanup_does_not_hide_why_the_start_failed(root: Path) -> Non
     responses[("agent", "start")] = err("agent_start_failed")
     responses[("workspace", "close")] = err("workspace_not_found")
     response = client(FakeRunner(responses), root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "x"}
+        "/agents", headers=AUTH, json={"project": str(root / "project"), "name": "x"}
     )
     assert response.json()["error"]["code"] == "agent_start_failed"
 
@@ -2668,7 +2709,7 @@ def test_a_start_where_claude_is_not_detected_is_retried_once(root: Path) -> Non
     responses[("agent", "start")] = [not_detected(), ok({"agent": agent("w5:p1")})]
     runner = FakeRunner(responses)
     response = client(runner, root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "x"}
+        "/agents", headers=AUTH, json={"project": str(root / "project"), "name": "x"}
     )
     assert response.status_code == 201
     assert len(runner.called("workspace", "create")) == 2
@@ -2682,7 +2723,7 @@ def test_a_start_where_claude_is_never_detected_is_explained(root: Path) -> None
     responses[("agent", "start")] = not_detected()
     runner = FakeRunner(responses)
     response = client(runner, root).post(
-        "/agents", headers=AUTH, json={"cwd": str(root / "project"), "name": "x"}
+        "/agents", headers=AUTH, json={"project": str(root / "project"), "name": "x"}
     )
     assert response.status_code == 502
     error = response.json()["error"]
@@ -2697,7 +2738,7 @@ def test_a_start_where_claude_is_never_detected_is_explained(root: Path) -> None
         ("/agents/w1:p1/prompt", {"text": "say\x00hi"}),
         ("/agents/w1:p1/prompt", {"text": "x" * 20_001}),
         ("/agents/w1:p1/keys", {"keys": ["1\x00"]}),
-        ("/agents", {"cwd": "{root}/project\x00", "name": "x"}),
+        ("/agents", {"project": "{root}/project\x00", "name": "x"}),
     ],
 )
 def test_text_that_cannot_go_into_herdrs_argv_is_refused(
@@ -2755,7 +2796,6 @@ def test_info_describes_the_host(tmp_path: Path) -> None:
         "bridge_id": None,
         "herdr_version": "0.9.5",
         "roots": [str(roots[0]), str(roots[1])],
-        "projects_root": str(roots[0]),
         "accounts": ["personal", "work"],
         "max_agents": 4,
     }
@@ -3000,16 +3040,20 @@ def test_start_in_an_unknown_project_says_where_it_looked(tmp_path: Path) -> Non
     assert runner.calls == []
 
 
-@pytest.mark.parametrize(
-    "body", [{"name": "x"}, {"project": "webapp", "cwd": "/tmp", "name": "x"}]
-)
-def test_start_needs_exactly_one_of_project_and_cwd(tmp_path: Path, body: dict) -> None:
+def test_start_with_cwd_only_is_refused(root: Path) -> None:
     runner = FakeRunner({})
-    response = roots_client(runner, two_roots(tmp_path)).post(
-        "/agents", headers=AUTH, json=body
+    response = client(runner, root).post(
+        "/agents", json={"cwd": str(root / "project")}, headers=AUTH
     )
     assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "project"]
     assert runner.calls == []
+
+
+def test_info_has_no_projects_root(tmp_path: Path) -> None:
+    runner = FakeRunner({("--version",): (0, "herdr 0.9.5\n", "")})
+    c = roots_client(runner, two_roots(tmp_path))
+    assert "projects_root" not in c.get("/info", headers=AUTH).json()
 
 
 def test_agents_say_which_project_they_work_in(tmp_path: Path) -> None:
