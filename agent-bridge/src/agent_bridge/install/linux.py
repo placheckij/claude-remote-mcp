@@ -16,6 +16,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Protocol
 
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.install import flow
 from agent_bridge.install.common import (
     Read,
@@ -61,13 +62,13 @@ class System(flow.System, Protocol):
 
 def setup(options: Options, system: System, read: Read) -> int:
     if _no_user_manager(system):
-        return flow.FAILED
+        return ExitCode.FAILED
     return flow.setup(options, system, LinuxService(system), read)
 
 
 def uninstall(system: System) -> int:
     if _no_user_manager(system):
-        return flow.FAILED
+        return ExitCode.FAILED
     return flow.uninstall(system, LinuxService(system))
 
 

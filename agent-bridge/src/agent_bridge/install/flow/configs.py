@@ -6,8 +6,8 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
-from agent_bridge.cli import FAILED, OK
 from agent_bridge.context.relay import RELAY
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.infra.platform import Os, current
 from agent_bridge.install import statusline
 from agent_bridge.install.common import (
@@ -57,14 +57,15 @@ def _herdr_resume(plan: Plan, system: System) -> None:
     for config_dir in hook_config_dirs(plan.values):
         if has_claude_hook(config_dir):
             continue
+        code: int
         try:
             # herdr refuses a config that isn't there yet, i.e. one not logged in to yet.
             config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         except OSError as error:
-            code, result = FAILED, f"can't make it: {_reason(error)}"
+            code, result = ExitCode.FAILED, f"can't make it: {_reason(error)}"
         else:
             code, result = system.herdr_integration(herdr, config_dir)
-        if code != OK:
+        if code != ExitCode.OK:
             reason = (
                 result.strip().splitlines()[-1]
                 if result.strip()

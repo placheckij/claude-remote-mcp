@@ -10,6 +10,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
+from agent_bridge.check_lines import GATEWAY_AT, HAS_THIS_HOST, Mark, start
 from agent_bridge.gateway import parse_enrollment
 from agent_bridge.install.common import (
     PREFIX,
@@ -200,7 +201,7 @@ def _gateway_lost(system: System, enrolled: Gateway) -> bool:
     """Whether the gateway said it has no record of this host, asked before the state file is
     trusted."""
     _, result = system.bridge("check", capture=True)
-    line = next((line for line in result.splitlines() if "the gateway at" in line), "")
+    line = next((line for line in result.splitlines() if GATEWAY_AT in line), "")
     # Only these two say so (lan/enrollment.py's not_enrolled and unauthorized).
     if (
         "isn't enrolled with the gateway" in line
@@ -214,8 +215,8 @@ def _gateway_lost(system: System, enrolled: Gateway) -> bool:
         return True
     # Anything else (no answer, or a new address it couldn't reach before the service
     # restarts) leaves the record as it is; the next start reports the address by itself.
-    if line.startswith("FAIL  the gateway at"):
-        reason = line.split("has this host (", 1)[-1].removesuffix(")")
+    if line.startswith(start(Mark.FAIL, GATEWAY_AT)):
+        reason = line.split(f"{HAS_THIS_HOST} (", 1)[-1].removesuffix(")")
         print(
             f"warning: couldn't check with the gateway at {enrolled.url} right now ({reason}); keeping the "
             f"enrollment as {enrolled.name}",

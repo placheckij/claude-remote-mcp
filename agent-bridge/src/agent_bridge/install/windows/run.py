@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path, PureWindowsPath
 
 from agent_bridge.context.relay import RELAY
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.install import flow
 from agent_bridge.install.common import Read, Refused
 from agent_bridge.install.flow import Options
@@ -19,15 +20,15 @@ def setup(options: Options, system: System, read: Read) -> int:
     # Before any question.
     if (refusal := _other_account(system)) is not None:
         print(f"error: {refusal}", file=sys.stderr)
-        return flow.FAILED
+        return ExitCode.FAILED
     service = WindowsService(system, read)
-    code = flow.FAILED
+    code: int = ExitCode.FAILED
     try:
         code = flow.setup(options, system, service, read)
     finally:
         # However it stopped (a refusal, Ctrl+C), and also before it stopped anything, after
         # an earlier setup was killed with the task disabled.
-        if code != flow.OK:
+        if code != ExitCode.OK:
             service.abandon()
     return code
 
@@ -35,7 +36,7 @@ def setup(options: Options, system: System, read: Read) -> int:
 def uninstall(system: System) -> int:
     if (refusal := _other_account(system)) is not None:
         print(f"error: {refusal}", file=sys.stderr)
-        return flow.FAILED
+        return ExitCode.FAILED
     return flow.uninstall(system, WindowsService(system, lambda: None))
 
 

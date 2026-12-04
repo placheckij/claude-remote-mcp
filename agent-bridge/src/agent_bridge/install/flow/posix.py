@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from agent_bridge.cli import FAILED
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.infra.process import bridge_env, run
 from agent_bridge.install.common import (
     Refused,
@@ -122,7 +122,7 @@ class PosixSystem:
                 timeout=60,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            return FAILED, str(error)
+            return ExitCode.FAILED, str(error)
         return result.returncode, result.stdout + result.stderr
 
     def sleep(self, seconds: float) -> None:

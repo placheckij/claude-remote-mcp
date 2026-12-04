@@ -1,19 +1,10 @@
 """enroll, rename and unenroll: this host's record at the gateway."""
 
+import argparse
 import asyncio
 import sys
 
-from agent_bridge.cli.common import (
-    FAILED,
-    INVALID,
-    NAME_TAKEN,
-    OK,
-    SAVE_FAILED,
-    UNREACHABLE,
-    _format,
-    _Refused,
-    _settings,
-)
+from agent_bridge.cli.common import Context, format_check, load_settings
 from agent_bridge.gateway import (
     NOT_KNOWN,
     GatewayClient,
@@ -23,22 +14,40 @@ from agent_bridge.gateway import (
     parse_enrollment,
 )
 from agent_bridge.host import API_VERSION
+from agent_bridge.infra.exit_codes import ExitCode, Refused
 from agent_bridge.settings import check_name_format
 from agent_bridge.state import (
     Gateway,
     HostStateStore,
     StateError,
-    state_file,
 )
 
 
-def _enroll(string: str) -> int:
+def register(commands: argparse._SubParsersAction) -> None:
+    enroll_command = commands.add_parser(
+        "enroll", help="join the gateway that printed the string"
+    )
+    enroll_command.add_argument(
+        "string", help="what `sudo mcp-gateway enroll` printed, crm1@…"
+    )
+    enroll_command.set_defaults(handler=enroll)
+    rename_command = commands.add_parser(
+        "rename", help="rename this host on the gateway"
+    )
+    rename_command.add_argument("name", help="the new name, like linux-box")
+    rename_command.set_defaults(handler=rename)
+    unenroll_command = commands.add_parser("unenroll", help="leave the gateway")
+    unenroll_command.set_defaults(handler=unenroll)
+
+
+def enroll(args: argparse.Namespace, context: Context) -> int:
+    string = args.string
     try:
         gateway_url, secret = parse_enrollment(string)
     except ValueError as error:
-        raise _Refused(str(error)) from None
-    settings = _settings()
-    store = HostStateStore(state_file())
+        raise Refused(str(error)) from None
+    settings = load_settings(context.paths)
+    store = HostStateStore(context.paths.state_file)
     state = store.load_or_create()
     try:
         reply = asyncio.run(
@@ -49,10 +58,14 @@ def _enroll(string: str) -> int:
     except GatewayUnreachable as error:
         print(f"Couldn't enroll: {error}. Once it is up, run again:", file=sys.stderr)
         print(f"  agent-bridge enroll '{string.strip()}'", file=sys.stderr)
-        return UNREACHABLE
+        return ExitCode.UNREACHABLE
     except GatewayError as error:
         print(f"Couldn't enroll: {error}", file=sys.stderr)
-        return NAME_TAKEN if error.code == GatewayErrorCode.NAME_TAKEN else FAILED
+        return (
+            ExitCode.NAME_TAKEN
+            if error.code == GatewayErrorCode.NAME_TAKEN
+            else ExitCode.FAILED
+        )
     gateway = Gateway(url=gateway_url, gateway_id=reply.gateway_id, name=reply.name)
     try:
         store.save(state.model_copy(update={"gateway": gateway}))
@@ -64,22 +77,23 @@ def _enroll(string: str) -> int:
             file=sys.stderr,
         )
         print(f"  agent-bridge enroll '{string.strip()}'", file=sys.stderr)
-        return SAVE_FAILED
+        return ExitCode.SAVE_FAILED
     print(f"Enrolled as {reply.name} with the gateway at {gateway_url}.")
     if (API_VERSION if reply.api_version is None else reply.api_version) < API_VERSION:
         print(
             "The gateway is older than this agent-bridge and may not call it: update the gateway.",
             file=sys.stderr,
         )
-    return OK
+    return ExitCode.OK
 
 
-def _rename(name: str) -> int:
+def rename(args: argparse.Namespace, context: Context) -> int:
     """Renames this host on the gateway and saves the name to the state file; the env
     file's AGENT_BRIDGE_NAME is the setups' to write."""
-    if _format(check_name_format, name, "The name") != OK:
-        return INVALID
-    store = HostStateStore(state_file())
+    name = args.name
+    if format_check(check_name_format, name, "The name") != ExitCode.OK:
+        return ExitCode.INVALID
+    store = HostStateStore(context.paths.state_file)
     state = store.load()
     gateway = state.gateway if state else None
     if state is None or gateway is None:
@@ -87,8 +101,8 @@ def _rename(name: str) -> int:
             "Not enrolled with a gateway, so there is nothing to rename: enroll with the new name.",
             file=sys.stderr,
         )
-        return FAILED
-    settings = _settings()
+        return ExitCode.FAILED
+    settings = load_settings(context.paths)
     by_hand = f"Rename it on the gateway host with: sudo mcp-gateway bridges rename {gateway.name} {name}"
     try:
         reply = asyncio.run(
@@ -96,11 +110,11 @@ def _rename(name: str) -> int:
         )
     except GatewayUnreachable as error:
         print(f"Couldn't rename: {error}.\n{by_hand}", file=sys.stderr)
-        return UNREACHABLE
+        return ExitCode.UNREACHABLE
     except GatewayError as error:
         if error.code == GatewayErrorCode.NAME_TAKEN:
             print(f"Couldn't rename: {error}", file=sys.stderr)
-            return NAME_TAKEN
+            return ExitCode.NAME_TAKEN
         refusal = error.code
         if refusal in NOT_KNOWN:
             # It has no host by the old name to rename by hand.
@@ -109,9 +123,9 @@ def _rename(name: str) -> int:
                 "on the gateway host for a string.",
                 file=sys.stderr,
             )
-            return FAILED
+            return ExitCode.FAILED
         print(f"The gateway refused: {error}\n{by_hand}", file=sys.stderr)
-        return FAILED
+        return ExitCode.FAILED
     try:
         store.rename(gateway, reply.name)
     except StateError as error:
@@ -121,36 +135,36 @@ def _rename(name: str) -> int:
             "`agent-bridge check`, which saves the gateway's name.",
             file=sys.stderr,
         )
-        return SAVE_FAILED
+        return ExitCode.SAVE_FAILED
     print(f"The gateway at {gateway.url} has this host as {reply.name}.")
-    return OK
+    return ExitCode.OK
 
 
-def _unenroll() -> int:
-    store = HostStateStore(state_file())
+def unenroll(args: argparse.Namespace, context: Context) -> int:
+    store = HostStateStore(context.paths.state_file)
     state = store.load()
     gateway = state.gateway if state else None
     if state is None or gateway is None:
         print("Not enrolled with a gateway.")
-        return OK
+        return ExitCode.OK
     by_hand = f"Remove it on the gateway host with: sudo mcp-gateway bridges remove {gateway.name}"
     try:
-        token = _settings(for_service=False).token
+        token = load_settings(context.paths, for_service=False).token
         asyncio.run(GatewayClient(gateway.url, token).unenroll(state.bridge_id))
-    except _Refused as error:
+    except Refused as error:
         print(f"{error}\n{by_hand}", file=sys.stderr)
-        return OK
+        return ExitCode.OK
     except GatewayUnreachable as error:
         print(f"Couldn't leave the gateway: {error}.\n{by_hand}", file=sys.stderr)
-        return OK
+        return ExitCode.OK
     except GatewayError as error:
         # Already removed there, or it has another token for this host (401). Only the
         # gateway's own code says removed: its other 404s, or another server's, don't.
         if error.code != GatewayErrorCode.NOT_ENROLLED:
             print(f"The gateway refused: {error}\n{by_hand}", file=sys.stderr)
-            return OK
+            return ExitCode.OK
     store.save(state.model_copy(update={"gateway": None}))
     print(
         f"Left the gateway at {gateway.url}; {gateway.name} is no longer one of its hosts."
     )
-    return OK
+    return ExitCode.OK

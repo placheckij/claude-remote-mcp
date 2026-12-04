@@ -3,8 +3,8 @@
 import sys
 from pathlib import Path
 
-from agent_bridge.cli import FAILED, NAME_TAKEN, OK, SAVE_FAILED
 from agent_bridge.infra.atomic import remove_with_leftovers
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.install.common import (
     PREFIX,
     Read,
@@ -68,22 +68,22 @@ def setup(options: Options, system: System, service: Service, read: Read) -> int
                 f"note: the gateway has this host as {plan.renamed} now; the next run takes that name.",
                 file=sys.stderr,
             )
-        return FAILED
+        return ExitCode.FAILED
     if enrolled.name_taken:
         print(
             f"error: the gateway has another host named {enrolled.name_taken}; run again with another --name",
             file=sys.stderr,
         )
-        return FAILED
+        return ExitCode.FAILED
     _summary(plan, enrolled, system, service)
-    return OK
+    return ExitCode.OK
 
 
 def uninstall(system: System, service: Service) -> int:
     """Leaves the gateway, then removes the service, its settings, its state and its log."""
     if system.is_root():
         print("error: run as your own user, not with sudo", file=sys.stderr)
-        return FAILED
+        return ExitCode.FAILED
     # First, while the token is still in the env file. It prints the gateway's command when
     # the gateway can't be reached.
     print("\n==> Leaving the gateway")
@@ -94,7 +94,7 @@ def uninstall(system: System, service: Service) -> int:
     name = state.gateway.name if state is not None and state.gateway is not None else ""
     by_hand = f"if this host was enrolled, remove it on the gateway host with: sudo mcp-gateway bridges remove {name or '<name>'}"
     try:
-        if system.bridge("unenroll")[0] != OK:
+        if system.bridge("unenroll")[0] != ExitCode.OK:
             print(
                 f"warning: agent-bridge unenroll failed (above); {by_hand}",
                 file=sys.stderr,
@@ -120,7 +120,7 @@ def uninstall(system: System, service: Service) -> int:
         service.remove()
     except Refused as error:
         print(f"error: {error}", file=sys.stderr)
-        return FAILED
+        return ExitCode.FAILED
     _remove_context_relay(relay_configs)
     # herdr brings its agents back itself again.
     _give_herdr_its_resume_back()
@@ -141,7 +141,7 @@ def uninstall(system: System, service: Service) -> int:
         "\nDone. agent-bridge is removed. Folder-trust entries it added to the agents' Claude config\n"
         "stay; they're ordinary trust entries."
     )
-    return OK
+    return ExitCode.OK
 
 
 def remove_with_temporary(path: Path) -> None:
@@ -157,14 +157,14 @@ def _rename(plan: Plan, system: System) -> None:
         return
     print(f"\n==> Renaming this host to {plan.name} on the gateway")
     code, _ = system.bridge("rename", plan.name)
-    if code == NAME_TAKEN:
+    if code == ExitCode.NAME_TAKEN:
         raise Refused(
             f"the gateway has another host named {plan.name}; nothing was changed, run again with "
             "another --name"
         )
-    if code in (OK, SAVE_FAILED):
+    if code in (ExitCode.OK, ExitCode.SAVE_FAILED):
         plan.renamed = plan.name
-    if code == SAVE_FAILED:
+    if code == ExitCode.SAVE_FAILED:
         plan.unsaved_name = plan.name
 
 

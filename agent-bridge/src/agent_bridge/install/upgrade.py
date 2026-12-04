@@ -31,10 +31,10 @@ from typing import Protocol
 
 from agent_bridge.context.relay import RELAY
 from agent_bridge.host import BRIDGE_VERSION
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.infra.process import bridge_env
 from agent_bridge.install import statusline
 from agent_bridge.install.common import Refused
-from agent_bridge.install.flow import FAILED, OK
 
 __all__ = [
     "PACKAGE",
@@ -205,7 +205,7 @@ def run(system: System) -> int:
         return _upgrade(system)
     except Refused as error:
         print(f"error: {error}", file=sys.stderr)
-        return FAILED
+        return ExitCode.FAILED
 
 
 def _upgrade(system: System) -> int:
@@ -235,7 +235,7 @@ def _upgrade(system: System) -> int:
         and not (windows and system.left_stopped())
     ):
         print(f"agent-bridge is up to date ({before}).")
-        return OK
+        return ExitCode.OK
     if install.kind == "source":
         print(
             f"agent-bridge {before or '(version unknown)'} is installed from {install.source}; replacing it with "
@@ -303,7 +303,7 @@ def _replace(
             print(f"agent-bridge is up to date ({after}).")
         # On Windows it was stopped, and setup starts it again.
         if not windows:
-            return OK
+            return ExitCode.OK
     else:
         print(f"agent-bridge {before or '(version unknown)'} -> {after}")
     if (
@@ -337,13 +337,13 @@ def _failed(
     print("error: the upgrade failed (see above).", file=sys.stderr)
     if after is None:
         _how_to_start(install, gone=True, stopped=windows)
-        return FAILED
+        return ExitCode.FAILED
     if windows:
         # Stopped above: the version still there is set up again rather than left off.
         print(f"Setting up agent-bridge {after} again, the version still installed.")
         ready()
         system.run_installed(install.command, "setup")
-    return FAILED
+    return ExitCode.FAILED
 
 
 def _how_to_start(install: Install, gone: bool, stopped: bool = True) -> None:
@@ -562,7 +562,7 @@ class RealSystem:
             return subprocess.run(argv).returncode
         except OSError as error:
             print(f"error: can't run {argv[0]} ({error.strerror})", file=sys.stderr)
-            return FAILED
+            return ExitCode.FAILED
 
     def run_installed(self, command: str, *args: str) -> int:
         sys.stdout.flush()

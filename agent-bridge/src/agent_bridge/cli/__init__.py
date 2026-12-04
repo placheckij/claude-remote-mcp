@@ -1,29 +1,12 @@
-"""`agent-bridge serve | enroll | rename | unenroll | save-agents | check | setup | upgrade | uninstall | start-herdr`:
-what the platform setups run.
-
-Exit codes are part of the deploy contract the setups are built against: `enroll` and
-`rename` exit 3 when the name is taken (ask for another) and 4 when the gateway can't be
-reached; both exit 5 when the gateway took it but the state file couldn't be saved (the
-gateway has the new token and name, so keep them); `rename`, `check --token-format` and
-`--name-format` exit 2 for a value that won't do.
+"""`agent-bridge serve | enroll | rename | unenroll | check | setup | upgrade | uninstall | save-agents | start-herdr`:
+what the platform setups run. Their exit codes are `agent_bridge.infra.exit_codes.ExitCode`.
 """
 
 from agent_bridge.cli.commands import main
-from agent_bridge.cli.common import (
-    FAILED,
-    INVALID,
-    NAME_TAKEN,
-    OK,
-    SAVE_FAILED,
-    UNREACHABLE,
-)
+from agent_bridge.infra.exit_codes import ExitCode
 
-__all__ = [
-    "FAILED",
-    "INVALID",
-    "NAME_TAKEN",
-    "OK",
-    "SAVE_FAILED",
-    "UNREACHABLE",
-    "main",
-]
+# Kept for the tests that check these codes by their old names.
+FAILED = ExitCode.FAILED
+SAVE_FAILED = ExitCode.SAVE_FAILED
+
+__all__ = ["FAILED", "SAVE_FAILED", "main"]

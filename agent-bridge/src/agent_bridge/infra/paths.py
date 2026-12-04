@@ -1,5 +1,6 @@
 """Where agent-bridge's files are, and where herdr's config is."""
 
+import functools
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -15,30 +16,51 @@ Home = Callable[[], Path]
 
 @dataclass(frozen=True)
 class Paths:
-    env_file: Path
-    state_file: Path
-    # The config files herdr may read, the first one it reads first.
-    herdr_configs: tuple[Path, ...]
+    """Each path is looked up the first time it is read, then kept: where the home folder
+    can't be found, the paths that don't need it still work. `kind` None is any OS but the
+    three, which keep their files as Linux does; `overrides` applies AGENT_BRIDGE_ENV_FILE
+    and AGENT_BRIDGE_STATE_FILE."""
+
+    kind: Os | None
+    home: Home
+    environ: Mapping[str, str]
+    overrides: bool
+
+    @functools.cached_property
+    def env_file(self) -> Path:
+        if self.overrides and (override := self.environ.get("AGENT_BRIDGE_ENV_FILE")):
+            return Path(override)
+        return _env_default(self.kind, self.home, self.environ)
+
+    @functools.cached_property
+    def state_file(self) -> Path:
+        if self.overrides and (override := self.environ.get("AGENT_BRIDGE_STATE_FILE")):
+            return Path(override)
+        return _state_default(self.kind, self.home, self.environ)
+
+    @functools.cached_property
+    def herdr_configs(self) -> tuple[Path, ...]:
+        """The config files herdr may read, the first one it reads first."""
+        return _herdr_configs(self.kind, self.home, self.environ)
 
     @property
     def agents_file(self) -> Path:
         return self.state_file.with_name("agents.json")
 
     @classmethod
-    def defaults(cls, os: Os | None, home: Path, environ: Mapping[str, str]) -> "Paths":
-        """Where setup puts the files: no AGENT_BRIDGE_* override applies. `os` None is any OS
-        but the three, which keep their files as Linux does."""
-        return cls(
-            _env_default(os, lambda: home, environ),
-            _state_default(os, lambda: home, environ),
-            _herdr_configs(os, lambda: home, environ),
-        )
+    def defaults(
+        cls, kind: Os | None, home: Path, environ: Mapping[str, str]
+    ) -> "Paths":
+        """Where setup puts the files: no AGENT_BRIDGE_* override applies."""
+        return cls(kind, lambda: home, environ, overrides=False)
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str] | None = None) -> "Paths":
         """Where this process finds the files: the defaults of this OS and user, unless
         AGENT_BRIDGE_ENV_FILE or AGENT_BRIDGE_STATE_FILE says otherwise."""
-        return cls(env_file(environ), state_file(environ), herdr_configs(environ))
+        return cls(
+            current(), Path.home, os.environ if environ is None else environ, True
+        )
 
 
 # One at a time, each looking up the home folder only when its answer needs it: where home

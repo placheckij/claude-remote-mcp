@@ -19,7 +19,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from agent_bridge.claude_config import is_default_config
-from agent_bridge.state import env_file
+from agent_bridge.state import env_file as default_env_file
 
 # What the service needs on top of what has a default; the env file always sets them.
 SERVICE_SETTINGS = ("host", "name", "herdr_bin")
@@ -121,8 +121,8 @@ class Settings(BaseSettings):
     prompt_timeout_ms: int = Field(default=10 * 60 * 1000, ge=1000)
 
     @classmethod
-    def from_env(cls) -> "Settings":
-        path = env_file()
+    def from_env(cls, env_file: Path | None = None) -> "Settings":
+        path = default_env_file() if env_file is None else env_file
         try:
             settings = cls(_env_file=path)
         except ValidationError as error:
