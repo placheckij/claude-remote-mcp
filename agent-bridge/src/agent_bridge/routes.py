@@ -1,9 +1,10 @@
-"""HTTP routes; each one hands its request to the app's AgentService."""
+"""HTTP routes; each one hands its request to one of the app's services."""
 
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 
+from agent_bridge.agents.roster import Roster
 from agent_bridge.agents.service import AgentService
 from agent_bridge.errors import BridgeError
 from agent_bridge.schemas import (
@@ -24,18 +25,23 @@ router = APIRouter()
 
 
 def get_agents(request: Request) -> AgentService:
-    return request.app.state.agents
+    return request.app.state.services.agents
+
+
+def get_roster(request: Request) -> Roster:
+    return request.app.state.services.roster
 
 
 Agents = Annotated[AgentService, Depends(get_agents)]
+RosterDep = Annotated[Roster, Depends(get_roster)]
 # herdr pane ids, e.g. "w1:p1" or "w1F:p1". Anything else, notably a leading "-" that herdr
 # would read as an option, is refused before it reaches the CLI.
 AgentId = Annotated[str, Path(pattern=r"^w[0-9A-Za-z]+:p[0-9A-Za-z]+$")]
 
 
 @router.get("/info")
-async def info(agents: Agents) -> HostInfo:
-    return await agents.info()
+async def info(roster: RosterDep) -> HostInfo:
+    return await roster.info()
 
 
 # A path, so a name with "/" in it reaches the lookup and is refused like any other.
@@ -50,23 +56,23 @@ async def find_project(name: str, agents: Agents) -> ProjectFolder:
 
 
 @router.get("/agents")
-async def list_agents(agents: Agents) -> list[AgentSummary]:
-    return await agents.list_agents()
+async def list_agents(roster: RosterDep) -> list[AgentSummary]:
+    return await roster.list_agents()
 
 
 @router.get("/agents/{agent_id}")
-async def get_agent(agent_id: AgentId, agents: Agents) -> AgentSummary:
-    return await agents.get_agent(agent_id)
+async def get_agent(agent_id: AgentId, roster: RosterDep) -> AgentSummary:
+    return await roster.get_agent(agent_id)
 
 
 @router.get("/agents/{agent_id}/output")
 async def read_output(
     agent_id: AgentId,
-    agents: Agents,
+    roster: RosterDep,
     lines: Annotated[int, Query(ge=1, le=500)] = 40,
     source: Literal["visible", "recent", "recent-unwrapped"] = "recent",
 ) -> Output:
-    return await agents.read_output(agent_id, lines, source)
+    return await roster.read_output(agent_id, lines, source)
 
 
 @router.post("/agents/{agent_id}/prompt")
