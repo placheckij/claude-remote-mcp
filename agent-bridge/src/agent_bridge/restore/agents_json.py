@@ -7,7 +7,8 @@ from collections.abc import Collection
 
 from agent_bridge.agents.ledger import StopLedger
 from agent_bridge.herdr.models import HerdrPane
-from agent_bridge.restore.found import _Found, _terminal
+from agent_bridge.restore.found import _terminal
+from agent_bridge.restore.state import RunState
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.state import StateError
@@ -19,15 +20,14 @@ async def _adopt(
     store: SavedAgentsStore,
     entry: SavedAgent,
     resumed: HerdrPane,
-    found: _Found,
+    state: RunState,
     ledger: StopLedger,
 ) -> None:
     """Take `resumed`, which runs `entry`'s conversation, as the agent's own pane from now on."""
     # First: a write that fails mustn't let a later entry close the pane.
     terminal_id = _terminal(resumed)
-    found.claimed.add(terminal_id)
-    if entry.session_id:  # Always: `resumed` was found by it.
-        found.sessions.add(entry.session_id)
+    # Its conversation too: always, as `resumed` was found by it.
+    state.claim(terminal_id, entry.session_id)
     kept = entry.model_copy(
         update={
             "pane_id": resumed.pane_id,
@@ -61,12 +61,12 @@ async def _forget(
 
 
 async def _keep_failed(
-    store: SavedAgentsStore, entry: SavedAgent, found: _Found
+    store: SavedAgentsStore, entry: SavedAgent, ledger: StopLedger
 ) -> None:
     """Mark `entry` as one the restore couldn't start, so the snapshots leave it be. Its misses
     go back to 0: an earlier miss would otherwise get it forgotten at the next restart.
     Forgotten instead if its conversation was stopped through the bridge meanwhile."""
-    if entry.session_id and entry.session_id in found.stopped_sessions:
+    if entry.session_id and entry.session_id in ledger.stopped_sessions:
         log.info(
             "%s: forgotten rather than kept: its conversation %s was stopped through the bridge",
             entry.name or entry.cwd,
@@ -76,7 +76,7 @@ async def _keep_failed(
         return
     failed = entry.model_copy(update={"restore_failed": True, "misses": 0})
     await asyncio.to_thread(
-        _replace, store, entry.terminal_id, failed, found.stopped_sessions
+        _replace, store, entry.terminal_id, failed, ledger.stopped_sessions
     )
 
 
