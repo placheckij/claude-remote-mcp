@@ -3,7 +3,7 @@
 import functools
 import os
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from agent_bridge.infra.platform import Os, current
@@ -22,8 +22,9 @@ class Paths:
     and AGENT_BRIDGE_STATE_FILE."""
 
     kind: Os | None
-    home: Home
-    environ: Mapping[str, str]
+    # Left out of repr, eq and hash: the environment may hold the token, and isn't hashable.
+    home: Home = field(repr=False, compare=False)
+    environ: Mapping[str, str] = field(repr=False, compare=False)
     overrides: bool
 
     @functools.cached_property

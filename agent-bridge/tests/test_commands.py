@@ -135,6 +135,15 @@ def test_paths_look_up_home_only_when_read(monkeypatch: pytest.MonkeyPatch) -> N
         _ = paths.state_file
 
 
+def test_paths_show_no_setting() -> None:
+    paths = Paths.from_environment(
+        {"AGENT_BRIDGE_TOKEN": "s3cret-value", "AGENT_BRIDGE_ENV_FILE": "/o/env"}
+    )
+
+    assert "s3cret-value" not in repr(paths)
+    assert hash(paths) == hash(Paths.from_environment({}))
+
+
 def test_a_format_check_reads_no_path(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Path, "home", staticmethod(no_home))
     for name in (
