@@ -12,12 +12,12 @@ import pytest
 from starlette.testclient import TestClient
 
 from mcp_gateway.bridge import AgentBridge
-from mcp_gateway.enrollment import Refused
 from mcp_gateway.events import Deliverer, Registration, WebhookState
 from mcp_gateway.infra.settings import Settings
+from mcp_gateway.lan.router import Refused
+from mcp_gateway.lan.webhook import KeyCheck
 from mcp_gateway.server import create_app
 from mcp_gateway.state.registry import Registry
-from mcp_gateway.webhook import KeyCheck
 from oauth_seed import seed_access_token
 
 SECRET = "s" * 32

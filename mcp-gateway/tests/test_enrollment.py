@@ -12,9 +12,9 @@ from starlette.testclient import TestClient
 
 from mcp_gateway import cli
 from mcp_gateway.bridge import AgentBridge
-from mcp_gateway.enrollment import MAX_FAILURES, WINDOW_S, Enrollment
 from mcp_gateway.infra.network import is_lan
 from mcp_gateway.infra.settings import Settings
+from mcp_gateway.lan.enrollment import MAX_FAILURES, WINDOW_S, Enrollment
 from mcp_gateway.server import create_app
 from mcp_gateway.state.registry import Registry
 
@@ -286,7 +286,7 @@ def test_outsiders_get_the_same_404_for_any_method_or_path(
 ) -> None:
     # Checked before routing: a 405 or a plain-text 404 would tell outsiders which routes exist.
     client = gateway.client(outside.get("peer", ("127.0.0.1", 50000)))
-    with caplog.at_level(logging.WARNING, logger="mcp_gateway.enrollment"):
+    with caplog.at_level(logging.WARNING, logger="mcp_gateway.edge.zones"):
         response = client.request(method, path, headers=outside.get("headers", {}))
 
     assert (response.status_code, response.json()) == (404, {"error": "not found"})

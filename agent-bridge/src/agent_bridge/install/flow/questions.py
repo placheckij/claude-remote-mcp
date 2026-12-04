@@ -201,7 +201,7 @@ def _gateway_lost(system: System, enrolled: Gateway) -> bool:
     trusted."""
     _, result = system.bridge("check", capture=True)
     line = next((line for line in result.splitlines() if "the gateway at" in line), "")
-    # Only these two say so (enrollment.py's not_enrolled and unauthorized).
+    # Only these two say so (lan/enrollment.py's not_enrolled and unauthorized).
     if (
         "isn't enrolled with the gateway" in line
         or "isn't this agent host's token" in line

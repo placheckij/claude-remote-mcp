@@ -1,7 +1,8 @@
 """webhook.json: the gateway key's hash and the one registration.
 
 `mcp-gateway webhook key` (cli.py) makes the key; a service registers with it on the LAN
-(webhook.py), giving its URL, a secret to sign with, and the tools it wants events for.
+(lan/webhook.py), giving its URL, a secret to sign with, and the tools it wants events
+for.
 """
 
 import logging
