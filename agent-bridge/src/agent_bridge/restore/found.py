@@ -12,7 +12,8 @@ from agent_bridge.restore.probe import (
     _runs_by_command_line,
     _unread,
 )
-from agent_bridge.saved_agents import SavedAgent, read_agent
+from agent_bridge.saved.models import SavedAgent
+from agent_bridge.saved.snapshot import read_agent
 
 
 @dataclass

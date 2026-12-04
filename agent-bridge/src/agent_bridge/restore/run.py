@@ -26,7 +26,8 @@ from agent_bridge.restore.probe import (
     _status_now,
     _still_there,
 )
-from agent_bridge.saved_agents import SavedAgent, snapshot
+from agent_bridge.saved.models import SavedAgent
+from agent_bridge.saved.snapshot import snapshot
 from agent_bridge.state import StateError
 
 log = logging.getLogger(__name__)

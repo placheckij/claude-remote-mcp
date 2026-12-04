@@ -1,3 +1,4 @@
+import contextlib
 import os
 import sys
 import time
@@ -6,9 +7,11 @@ from pathlib import Path
 import psutil
 import pytest
 
-from agent_bridge import saved_agents
 from agent_bridge.herdr import Herdr, HerdrError
-from agent_bridge.saved_agents import SavedAgent, SavedAgents
+from agent_bridge.infra.paths import Paths
+from agent_bridge.saved import snapshot as snapshots
+from agent_bridge.saved.models import SavedAgent, SavedAgents, merge
+from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.state import StateError, state_file
 from fakes import FakeRunner, err, ok
 
@@ -92,7 +95,7 @@ async def test_snapshot_reads_name_cwd_account_args_and_session(
     ]
     herdr = herdr_with([claude_agent()], argv)
 
-    [saved] = await saved_agents.snapshot(herdr)
+    [saved] = await snapshots.snapshot(herdr)
 
     assert saved.args == ["--permission-mode", "auto", "--remote-control", "webapp"]
     assert saved.session_id == UUID
@@ -111,7 +114,7 @@ async def test_snapshot_reads_name_cwd_account_args_and_session(
         "source": "herdr:claude",
         "value": OTHER,
     }
-    [saved] = await saved_agents.snapshot(herdr_with([claude_agent(session)], argv))
+    [saved] = await snapshots.snapshot(herdr_with([claude_agent(session)], argv))
     assert saved.session_id == OTHER
 
 
@@ -121,7 +124,7 @@ async def test_snapshot_skips_non_claude_agents(
 ) -> None:
     monkeypatch.setattr(psutil.Process, "environ", lambda self: {})
     other = {**claude_agent(), "agent": "codex"}
-    assert await saved_agents.snapshot(herdr_with([other])) == []
+    assert await snapshots.snapshot(herdr_with([other])) == []
 
 
 @pytest.mark.asyncio
@@ -132,7 +135,7 @@ async def test_snapshot_unreadable_environ_marks_config_unknown(
         raise psutil.AccessDenied(self.pid)
 
     monkeypatch.setattr(psutil.Process, "environ", denied)
-    [saved] = await saved_agents.snapshot(
+    [saved] = await snapshots.snapshot(
         herdr_with([claude_agent()], ["claude", "--model", "opus"])
     )
     assert saved.config_dir is None
@@ -172,7 +175,7 @@ async def test_snapshot_skips_a_pane_whose_process_info_fails(
             }
         )
     )
-    assert [saved.terminal_id for saved in await saved_agents.snapshot(herdr)] == ["t2"]
+    assert [saved.terminal_id for saved in await snapshots.snapshot(herdr)] == ["t2"]
 
 
 @pytest.mark.asyncio
@@ -184,7 +187,7 @@ async def test_snapshot_skips_an_agent_without_cwd_or_terminal(
     lacking = {key: value for key, value in claude_agent().items() if key != missing}
     nulled = {**claude_agent(), "pane_id": "w2:p1", missing: None}
     second = {**claude_agent(), "pane_id": "w3:p1", "terminal_id": "t3"}
-    snapshot = await saved_agents.snapshot(herdr_with([lacking, nulled, second]))
+    snapshot = await snapshots.snapshot(herdr_with([lacking, nulled, second]))
     assert [saved.terminal_id for saved in snapshot] == ["t3"]
 
 
@@ -192,11 +195,11 @@ async def test_snapshot_skips_an_agent_without_cwd_or_terminal(
 async def test_snapshot_lets_a_failing_agent_list_propagate() -> None:
     herdr = Herdr(runner=FakeRunner({("agent", "list"): err("server_down")}))
     with pytest.raises(HerdrError):
-        await saved_agents.snapshot(herdr)
+        await snapshots.snapshot(herdr)
 
 
 def test_merge_new_entry_and_seen_resets_misses() -> None:
-    merged = saved_agents.merge(
+    merged = merge(
         [entry("t1", misses=1)], [entry("t1", name="renamed"), entry("t2")], False
     )
     assert {saved.terminal_id: (saved.name, saved.misses) for saved in merged} == {
@@ -210,41 +213,39 @@ def test_a_seen_agent_whose_account_couldnt_be_read_keeps_the_saved_account() ->
     # folder's account, and may not find its conversation there.
     saved = entry("t1", config_dir="/cfg")
     seen = entry("t1", name="renamed", config_dir=None, config_dir_unknown=True)
-    [merged] = saved_agents.merge([saved], [seen], False)
+    [merged] = merge([saved], [seen], False)
     assert (merged.name, merged.config_dir, merged.config_dir_unknown) == (
         "renamed",
         "/cfg",
         False,
     )
     # Unknown before too, it stays unknown.
-    [merged] = saved_agents.merge([entry("t1", config_dir_unknown=True)], [seen], False)
+    [merged] = merge([entry("t1", config_dir_unknown=True)], [seen], False)
     assert merged.config_dir_unknown is True
 
 
 def test_one_miss_keeps_entry() -> None:
-    [kept] = saved_agents.merge([entry("t1")], [], False)
+    [kept] = merge([entry("t1")], [], False)
     assert kept.misses == 1
 
 
 def test_two_misses_drop_entry() -> None:
-    assert saved_agents.merge([entry("t1", misses=1)], [], False) == []
+    assert merge([entry("t1", misses=1)], [], False) == []
 
 
 def test_restart_keeps_misses() -> None:
-    [kept] = saved_agents.merge([entry("t1", misses=1)], [], True)
+    [kept] = merge([entry("t1", misses=1)], [], True)
     assert kept.misses == 1
 
 
 def test_a_failed_restore_entry_is_kept_unchanged_however_often_it_is_missed() -> None:
     failed = entry("t1", misses=1, restore_failed=True)
-    assert saved_agents.merge([failed], [], False) == [failed]
-    assert saved_agents.merge([failed], [], True) == [failed]
+    assert merge([failed], [], False) == [failed]
+    assert merge([failed], [], True) == [failed]
 
 
 def test_a_failed_restore_entry_that_is_seen_is_replaced_by_what_is_seen() -> None:
-    [merged] = saved_agents.merge(
-        [entry("t1", restore_failed=True)], [entry("t1")], False
-    )
+    [merged] = merge([entry("t1", restore_failed=True)], [entry("t1")], False)
     assert merged.restore_failed is False
 
 
@@ -257,7 +258,7 @@ def test_corrupt_file_reads_as_empty(
 ) -> None:
     path = tmp_path / "agents.json"
     path.write_bytes(content)
-    assert saved_agents.load(path) == SavedAgents()
+    assert SavedAgentsStore(path).load() == SavedAgents()
     assert len(caplog.records) == 1
 
 
@@ -278,7 +279,7 @@ def test_a_newer_agent_bridges_file_reads_as_empty(
 ) -> None:
     path = tmp_path / "agents.json"
     newer_file(path)
-    assert saved_agents.load(path) == SavedAgents()
+    assert SavedAgentsStore(path).load() == SavedAgents()
     assert "newer agent-bridge" in caplog.text
 
 
@@ -287,7 +288,7 @@ def test_writers_never_overwrite_a_newer_agent_bridges_file(tmp_path: Path) -> N
     path = tmp_path / "agents.json"
     content = newer_file(path)
     with pytest.raises(StateError):
-        saved_agents.forget(path, "t1")
+        SavedAgentsStore(path).forget("t1")
     assert path.read_bytes() == content
 
 
@@ -295,7 +296,7 @@ def test_writers_never_overwrite_a_file_they_couldnt_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "agents.json"
-    saved_agents.save(path, SavedAgents(agents=[entry("t1"), entry("t2")]))
+    SavedAgentsStore(path).save(SavedAgents(agents=[entry("t1"), entry("t2")]))
     content = path.read_bytes()
     real_read = Path.read_bytes
 
@@ -306,7 +307,7 @@ def test_writers_never_overwrite_a_file_they_couldnt_read(
 
     monkeypatch.setattr(Path, "read_bytes", denied)
     with pytest.raises(StateError):
-        saved_agents.forget(path, "t1")
+        SavedAgentsStore(path).forget("t1")
     monkeypatch.undo()
     assert path.read_bytes() == content
 
@@ -315,45 +316,45 @@ def test_writers_replace_a_corrupt_file(tmp_path: Path) -> None:
     # Nothing in it can be restored, so writing over it is how it recovers.
     path = tmp_path / "agents.json"
     path.write_bytes(b"{")
-    saved_agents.forget(path, "t1")
-    assert saved_agents.load(path) == SavedAgents()
+    SavedAgentsStore(path).forget("t1")
+    assert SavedAgentsStore(path).load() == SavedAgents()
 
 
 def test_missing_file_reads_as_empty_without_warning(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    assert saved_agents.load(tmp_path / "agents.json") == SavedAgents()
+    assert SavedAgentsStore(tmp_path / "agents.json").load() == SavedAgents()
     assert not caplog.records
 
 
 def test_unknown_fields_in_a_version_1_file_are_ignored(tmp_path: Path) -> None:
     path = tmp_path / "agents.json"
     path.write_text('{"version": 1, "future": 1, "agents": []}')
-    assert saved_agents.load(path) == SavedAgents()
+    assert SavedAgentsStore(path).load() == SavedAgents()
 
 
 def test_save_and_load_round_trip(tmp_path: Path) -> None:
     path = tmp_path / "agents.json"
     saved = SavedAgents(agents=[entry("t1", misses=1)])
-    saved_agents.save(path, saved)
-    assert saved_agents.load(path) == saved
+    SavedAgentsStore(path).save(saved)
+    assert SavedAgentsStore(path).load() == saved
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
 def test_save_is_private(tmp_path: Path) -> None:
     path = tmp_path / "agents.json"
-    saved_agents.save(path, SavedAgents())
+    SavedAgentsStore(path).save(SavedAgents())
     assert path.stat().st_mode & 0o777 == 0o600
 
 
 def test_agents_file_is_beside_state_file() -> None:
-    assert saved_agents.agents_file().name == "agents.json"
-    assert saved_agents.agents_file().parent == state_file().parent
+    assert Paths.from_environment().agents_file.name == "agents.json"
+    assert Paths.from_environment().agents_file.parent == state_file().parent
 
 
 def test_lock_is_removed_on_exit(tmp_path: Path) -> None:
     path = tmp_path / "agents.json"
-    with saved_agents.locked(path):
+    with SavedAgentsStore(path).locked():
         assert path.with_name("agents.json.lock").exists()
     assert not path.with_name("agents.json.lock").exists()
 
@@ -364,13 +365,106 @@ def test_stale_lock_is_taken_over(tmp_path: Path) -> None:
     lock.touch()
     old = time.time() - 60
     os.utime(lock, (old, old))
-    with saved_agents.locked(path):
+    with SavedAgentsStore(path).locked():
         pass
     assert not lock.exists()
 
 
 def test_forget_removes_by_terminal_id(tmp_path: Path) -> None:
     path = tmp_path / "agents.json"
-    saved_agents.save(path, SavedAgents(agents=[entry("t1"), entry("t2")]))
-    saved_agents.forget(path, "t1")
-    assert [saved.terminal_id for saved in saved_agents.load(path).agents] == ["t2"]
+    SavedAgentsStore(path).save(SavedAgents(agents=[entry("t1"), entry("t2")]))
+    SavedAgentsStore(path).forget("t1")
+    assert [saved.terminal_id for saved in SavedAgentsStore(path).load().agents] == [
+        "t2"
+    ]
+
+
+def test_merge_and_write_reads_after_seen_under_the_lock(tmp_path: Path) -> None:
+    # What `seen` learns under the lock (e.g. which terminals herdr still has) comes before
+    # the file is read, so nothing written meanwhile is lost.
+    path = tmp_path / "agents.json"
+    store = SavedAgentsStore(path)
+    store.save(SavedAgents(agents=[entry("t1")]))
+    order: list[str] = []
+    real_locked, real_load = store.locked, store.load_for_writing
+
+    @contextlib.contextmanager
+    def recording():
+        with real_locked():
+            order.append("locked")
+            yield
+        order.append("unlocked")
+
+    def load_for_writing() -> SavedAgents:
+        order.append("load")
+        return real_load()
+
+    def seen() -> list[SavedAgent]:
+        order.append("seen")
+        return [entry("t2")]
+
+    def keep(saved: list[SavedAgent], seen: list[SavedAgent]) -> list[SavedAgent]:
+        order.append("keep")
+        return saved
+
+    store.locked = recording  # type: ignore[method-assign]
+    store.load_for_writing = load_for_writing  # type: ignore[method-assign]
+    store.merge_and_write(seen, True, keep)
+    assert order == ["locked", "seen", "load", "keep", "unlocked"]
+
+
+def test_merge_and_write_returns_what_it_wrote(tmp_path: Path) -> None:
+    path = tmp_path / "agents.json"
+    store = SavedAgentsStore(path)
+    store.save(SavedAgents(agents=[entry("t1"), entry("t2")]))
+    written = store.merge_and_write(lambda: [entry("t3")], False)
+    assert [agent.terminal_id for agent in written] == ["t3", "t1", "t2"]
+    assert written[1].misses == 1
+    assert store.load().agents == written
+
+
+def test_merge_and_write_gives_keep_the_saved_and_the_seen(tmp_path: Path) -> None:
+    store = SavedAgentsStore(tmp_path / "agents.json")
+    store.save(SavedAgents(agents=[entry("t1"), entry("t2")]))
+    given: list[tuple[list[str], list[str]]] = []
+
+    def keep(saved: list[SavedAgent], seen: list[SavedAgent]) -> list[SavedAgent]:
+        given.append(([a.terminal_id for a in saved], [a.terminal_id for a in seen]))
+        return [agent for agent in saved if agent.terminal_id != "t1"]
+
+    written = store.merge_and_write(lambda: [entry("t3")], True, keep)
+    assert given == [(["t1", "t2"], ["t3"])]
+    assert [agent.terminal_id for agent in written] == ["t3", "t2"]
+
+
+def test_each_read_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "agents.json"
+    store = SavedAgentsStore(path)
+    store.save(SavedAgents(agents=[entry("t1")]))
+    real_read = Path.read_bytes
+
+    def denied(self: Path) -> bytes:
+        if self == path:
+            raise PermissionError(13, "Permission denied")
+        return real_read(self)
+
+    # Unreadable: only load reads it as empty.
+    monkeypatch.setattr(Path, "read_bytes", denied)
+    assert store.load() == SavedAgents()
+    with pytest.raises(StateError, match=r"Can't read .*, so it isn't written either"):
+        store.load_for_writing()
+    with pytest.raises(StateError, match=r"Can't read .*\(Permission denied\)\.$"):
+        store.load_strict()
+    monkeypatch.undo()
+
+    # Newer: only load_for_writing refuses.
+    newer_file(path)
+    assert store.load() == SavedAgents()
+    assert store.load_strict() == SavedAgents()
+    with pytest.raises(StateError, match="newer agent-bridge"):
+        store.load_for_writing()
+
+    # Corrupt: all three read it as empty.
+    path.write_bytes(b"{")
+    assert store.load() == store.load_strict() == store.load_for_writing()
+    assert store.load() == SavedAgents()

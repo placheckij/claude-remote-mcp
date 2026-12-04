@@ -8,14 +8,8 @@ from pathlib import Path
 
 from agent_bridge.herdr.models import HerdrPane
 from agent_bridge.restore.found import _Found, _terminal
-from agent_bridge.saved_agents import (
-    SavedAgent,
-    forget,
-    load,
-    locked,
-    merge,
-    save,
-)
+from agent_bridge.saved.models import SavedAgent
+from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.state import StateError
 
 log = logging.getLogger(__name__)
@@ -51,7 +45,7 @@ async def _adopt(
 async def _forget(path: Path, entry: SavedAgent, stopped: set[str]) -> None:
     """Take `entry` out of agents.json for good."""
     try:
-        await asyncio.to_thread(forget, path, entry.terminal_id)
+        await asyncio.to_thread(SavedAgentsStore(path).forget, entry.terminal_id)
     except (OSError, StateError):
         # As for a restored agent whose entry couldn't be written: the watcher's next write
         # drops it, whose old pane id, should a new server hand it to another terminal, would
@@ -70,7 +64,7 @@ async def _keep_failed(path: Path, entry: SavedAgent, found: _Found) -> None:
             entry.name or entry.cwd,
             entry.session_id,
         )
-        await asyncio.to_thread(forget, path, entry.terminal_id)
+        await asyncio.to_thread(SavedAgentsStore(path).forget, entry.terminal_id)
         return
     failed = entry.model_copy(update={"restore_failed": True, "misses": 0})
     await asyncio.to_thread(
@@ -84,43 +78,7 @@ def _replace(
     restarted: SavedAgent,
     stopped_sessions: Collection[str] = frozenset(),
 ) -> None:
-    """Put `restarted` where the entry for `terminal_id` was, or at the end if it's gone; not a
-    restore-failed one whose conversation was stopped through the bridge."""
-    with locked(path):
-        if restarted.restore_failed and restarted.session_id in stopped_sessions:
-            # Checked under the lock, which stop_agent's forget takes too.
-            saved = load(path, for_writing=True)
-            save(
-                path,
-                saved.model_copy(
-                    update={
-                        "agents": [
-                            agent
-                            for agent in saved.agents
-                            if agent.terminal_id != terminal_id
-                        ]
-                    }
-                ),
-            )
-            return
-        saved = load(path, for_writing=True)
-        # Any other entry with the new terminal id is a stale duplicate; the one being
-        # replaced may share it (a failed start keeps its id) and stays where it is.
-        agents = [
-            agent
-            for agent in saved.agents
-            if agent.terminal_id != restarted.terminal_id
-            or agent.terminal_id == terminal_id
-        ]
-        at = next(
-            (i for i, agent in enumerate(agents) if agent.terminal_id == terminal_id),
-            None,
-        )
-        if at is None:
-            agents.append(restarted)
-        else:
-            agents[at] = restarted
-        save(path, saved.model_copy(update={"agents": agents}))
+    SavedAgentsStore(path).replace(terminal_id, restarted, stopped_sessions)
 
 
 def _saved(path: Path) -> list[SavedAgent]:
@@ -128,8 +86,9 @@ def _saved(path: Path) -> list[SavedAgent]:
     replaces the file fails. In a thread: the lock may be waited for. A read that fails
     anyway raises: taken for no saved agents, it would end a restore that restored nothing,
     or answer the restart check wrongly."""
-    with locked(path):
-        return load(path, must_read=True).agents
+    store = SavedAgentsStore(path)
+    with store.locked():
+        return store.load_strict().agents
 
 
 def _write(
@@ -140,13 +99,17 @@ def _write(
     stopped_sessions: set[str] | None = None,
     unforgotten: set[str] | None = None,
 ) -> None:
-    with locked(path):
+    gone: frozenset[str] = frozenset()
+
+    def seen_now() -> list[SavedAgent]:
         # Agents stopped through the bridge since the snapshot began are gone for good. Read
         # under the lock: stop_agent adds to `stopped` before its forget takes the lock, so
         # either it's in the set now or its forget runs after this write.
+        nonlocal gone
         gone = frozenset(stopped)
-        seen = [agent for agent in seen if agent.terminal_id not in gone]
-        saved = load(path, for_writing=True)
+        return [agent for agent in seen if agent.terminal_id not in gone]
+
+    def keep(saved: list[SavedAgent], seen: list[SavedAgent]) -> list[SavedAgent]:
         # Also saved ones: a restore may have written an agent that a stop then closed before
         # its forget could find it.
         # And entries for a conversation stopped through the bridge that would bring it
@@ -159,7 +122,7 @@ def _write(
         unforgotten_now = frozenset(unforgotten or ()) & ended
         kept = [
             agent
-            for agent in saved.agents
+            for agent in saved
             if agent.terminal_id not in gone
             and not (
                 agent.session_id in ended
@@ -169,4 +132,6 @@ def _write(
         if unforgotten is not None:
             # Taken out now, as the stop would have; any written later is on purpose.
             unforgotten.difference_update(unforgotten_now | running)
-        save(path, saved.model_copy(update={"agents": merge(kept, seen, restarted)}))
+        return kept
+
+    SavedAgentsStore(path).merge_and_write(seen_now, restarted, keep)

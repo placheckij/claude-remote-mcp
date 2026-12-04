@@ -19,7 +19,7 @@ from agent_bridge import cli as bridge_cli, gateway as bridge_gateway
 from agent_bridge.app import create_app as bridge_app
 from agent_bridge.config import Settings as BridgeSettings
 from agent_bridge.herdr import Herdr
-from agent_bridge.state import load, load_or_create
+from agent_bridge.state import HostStateStore
 from mcp_gateway import cli as gateway_cli
 from mcp_gateway.app import create_app as gateway_app
 from mcp_gateway.infra.settings import Settings as GatewaySettings
@@ -147,7 +147,7 @@ class Bridge:
         app = bridge_app(
             settings,
             Herdr(runner=self.herdr),
-            load_or_create(self.state_file),
+            HostStateStore(self.state_file).load_or_create(),
             self.state_file,
         )
         self.served = Served(sock, app)
@@ -359,4 +359,4 @@ def test_a_bridge_on_a_new_port_reports_it_and_one_leaves(
     beta.use()
     assert bridge_cli.main(["unenroll"]) == 0
     assert [host["name"] for host in gateway.hosts()] == ["alpha"]
-    assert load(beta.state_file).gateway is None
+    assert HostStateStore(beta.state_file).load().gateway is None

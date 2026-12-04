@@ -30,7 +30,8 @@ from agent_bridge.herdr.models import (
 )
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION, host_name, platform_name
 from agent_bridge.names import herdr_name, is_project_name, project_of
-from agent_bridge.saved_agents import SavedAgent, forget
+from agent_bridge.saved.models import SavedAgent
+from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.schemas import (
     AgentSummary,
     ContextUse,
@@ -80,7 +81,7 @@ class AgentService:
         self.herdr = herdr
         self.bridge_id = bridge_id
         # agents.json, which a stopped agent is taken out of so a restore doesn't bring it back.
-        self.saved_path = saved_path
+        self.saved = SavedAgentsStore(saved_path) if saved_path else None
         # Terminal ids of agents stopped here, which the saving of running agents leaves out.
         self.stopped: set[str] = set()
         # Conversations those agents ran: an entry a restore kept for one under an old
@@ -566,12 +567,12 @@ class AgentService:
                 if stopping_session:
                     self.stopped_sessions.discard(stopping_session)
                 raise
-        if self.saved_path is None or not terminal_id:
+        if self.saved is None or not terminal_id:
             return
         try:
             # In a thread: the file's lock may be waited for.
             await asyncio.to_thread(
-                forget, self.saved_path, terminal_id, session_id, stopped=True
+                self.saved.forget, terminal_id, session_id, stopped=True
             )
         except (OSError, StateError) as error:
             # The agent is stopped all the same; the restore and the watcher's writes drop its
@@ -581,7 +582,7 @@ class AgentService:
             log.warning(
                 "Stopped %s but couldn't take it out of %s: %s",
                 agent_id,
-                self.saved_path,
+                self.saved.path,
                 error,
             )
 

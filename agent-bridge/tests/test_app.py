@@ -14,16 +14,18 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
-from agent_bridge import agents as agents_module, host
+from agent_bridge import host
 from agent_bridge.agents import AgentService
 from agent_bridge.app import create_app
 from agent_bridge.config import Settings
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import Herdr, HerdrError, subprocess_runner
 from agent_bridge.host import host_name, platform_name
-from agent_bridge.saved_agents import SavedAgent, SavedAgents, agents_file, load, save
+from agent_bridge.saved.models import SavedAgent, SavedAgents
+from agent_bridge.saved.store import SavedAgentsStore, agents_file
 from agent_bridge.state import State, StateError
 from fakes import FakeRunner, err, ok
+from stores import load_agents as load, save_agents as save
 
 TOKEN = "t" * 32
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -1514,10 +1516,10 @@ def test_stop_agent_succeeds_when_agents_json_cant_be_written(
         }
     )
 
-    def unwritable(path: Path, terminal_id: str, *args, **kwargs) -> None:
-        raise StateError(f"Can't write {path} (No space left on device).")
+    def unwritable(self: SavedAgentsStore, terminal_id: str, *args, **kwargs) -> None:
+        raise StateError(f"Can't write {self.path} (No space left on device).")
 
-    monkeypatch.setattr(agents_module, "forget", unwritable)
+    monkeypatch.setattr(SavedAgentsStore, "forget", unwritable)
     service = AgentService(
         Settings(token=TOKEN, allowed_roots=(root.resolve(),)),
         Herdr(runner=runner),

@@ -28,7 +28,7 @@ from agent_bridge.install.flow.questions import _decide, _enrolled, _installed
 from agent_bridge.install.herdr_config import (
     hook_config_dirs,
 )
-from agent_bridge.state import StateError, load
+from agent_bridge.state import HostStateStore, StateError
 
 
 def setup(options: Options, system: System, service: Service, read: Read) -> int:
@@ -88,7 +88,7 @@ def uninstall(system: System, service: Service) -> int:
     # the gateway can't be reached.
     print("\n==> Leaving the gateway")
     try:
-        state = load(service.state_file)
+        state = HostStateStore(service.state_file).load()
     except StateError:
         state = None
     name = state.gateway.name if state is not None and state.gateway is not None else ""
@@ -146,7 +146,7 @@ def uninstall(system: System, service: Service) -> int:
 
 def remove_with_temporary(path: Path) -> None:
     """Removes `path`, the temporary file write_file leaves beside it when interrupted, and a
-    lock left beside it (saved_agents.locked)."""
+    lock left beside it (SavedAgentsStore.locked)."""
     remove_with_leftovers(path)
 
 

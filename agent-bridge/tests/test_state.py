@@ -6,12 +6,10 @@ import pytest
 
 from agent_bridge.state import (
     Gateway,
+    HostStateStore,
     State,
     StateError,
     env_file,
-    load,
-    load_or_create,
-    save,
     state_file,
 )
 
@@ -77,11 +75,11 @@ def test_overrides(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 def test_state_is_made_once_with_a_bridge_id(tmp_path: Path) -> None:
     path = tmp_path / "folder" / "state.json"
-    first = load_or_create(path)
+    first = HostStateStore(path).load_or_create()
 
     assert len(first.bridge_id) == 32
-    assert load_or_create(path) == first
-    assert load(path) == first
+    assert HostStateStore(path).load_or_create() == first
+    assert HostStateStore(path).load() == first
 
 
 @pytest.mark.skipif(
@@ -93,7 +91,7 @@ def test_state_is_readable_only_by_the_user(tmp_path: Path) -> None:
     (tmp_path / "state.json.tmp").write_text("x")
     (tmp_path / "state.json.tmp").chmod(0o644)
 
-    save(path, State(bridge_id="1" * 32))
+    HostStateStore(path).save(State(bridge_id="1" * 32))
 
     assert path.stat().st_mode & 0o777 == 0o600
     assert not (tmp_path / "state.json.tmp").exists()
@@ -103,22 +101,21 @@ def test_a_failed_write_keeps_the_old_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "state.json"
-    save(path, State(bridge_id="1" * 32))
+    HostStateStore(path).save(State(bridge_id="1" * 32))
 
     def fail(*args) -> None:
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(os, "replace", fail)
     with pytest.raises(StateError, match="No space left"):
-        save(
-            path,
+        HostStateStore(path).save(
             State(
                 bridge_id="1" * 32,
                 gateway=Gateway(url="http://g", gateway_id="g", name="mac"),
             ),
         )
 
-    assert load(path) == State(bridge_id="1" * 32)
+    assert HostStateStore(path).load() == State(bridge_id="1" * 32)
     assert not (tmp_path / "state.json.tmp").exists()
 
 
@@ -127,4 +124,22 @@ def test_unreadable_state_is_refused(tmp_path: Path) -> None:
     path.write_text("{not json")
 
     with pytest.raises(StateError, match="isn't agent-bridge state"):
-        load_or_create(path)
+        HostStateStore(path).load_or_create()
+
+
+def test_host_state_store_rename_leaves_another_gateways_file(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    store = HostStateStore(path)
+    enrolled = Gateway(url="http://g", gateway_id="g", name="mac")
+    elsewhere = Gateway(url="http://other", gateway_id="o", name="mac")
+    store.save(State(bridge_id="1" * 32, gateway=elsewhere))
+    before = path.read_bytes()
+
+    store.rename(enrolled, "studio")
+    assert path.read_bytes() == before
+
+    store.save(State(bridge_id="1" * 32, gateway=enrolled))
+    store.rename(enrolled, "studio")
+    state = store.load()
+    assert state is not None and state.gateway is not None
+    assert state.gateway.name == "studio"

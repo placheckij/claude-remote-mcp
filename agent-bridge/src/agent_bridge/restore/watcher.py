@@ -10,7 +10,7 @@ from agent_bridge.agents import AgentService
 from agent_bridge.herdr import SERVER_NOT_RUNNING, Herdr, HerdrError
 from agent_bridge.restore.agents_json import _saved, _write
 from agent_bridge.restore.run import restore
-from agent_bridge.saved_agents import snapshot
+from agent_bridge.saved.snapshot import snapshot
 
 log = logging.getLogger(__name__)
 
