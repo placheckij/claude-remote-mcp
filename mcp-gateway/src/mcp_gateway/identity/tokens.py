@@ -33,9 +33,16 @@ class TokenStore:
     replace them. Refreshing or revoking ends the grant's current tokens together.
     """
 
-    def __init__(self, path: Path, clock: Callable[[], float]):
+    def __init__(
+        self,
+        path: Path,
+        clock: Callable[[], float],
+        refresh_ttl_s: int = REFRESH_TOKEN_TTL_S,
+    ):
         self.path = path
         self.clock = clock
+        # Applies to refresh tokens issued from now on; those already issued keep theirs.
+        self.refresh_ttl_s = refresh_ttl_s
         self.clients: dict[str, OAuthClientInformationFull] = {}
         # sha256 of the token -> {kind, client_id, grant, scopes, expires_at}
         self.tokens: dict[str, dict] = {}
@@ -106,7 +113,7 @@ class TokenStore:
         access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         for token, kind, ttl in (
             (access, "access", ACCESS_TOKEN_TTL_S),
-            (refresh, "refresh", REFRESH_TOKEN_TTL_S),
+            (refresh, "refresh", self.refresh_ttl_s),
         ):
             tokens[hash_secret(token)] = {
                 "kind": kind,

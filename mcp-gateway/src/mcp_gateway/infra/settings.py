@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     state_dir: Path
     # Host header the tunnel forwards, e.g. mcp.example.com; checked against DNS rebinding.
     public_host: str
+    # How long a connector stays signed in without being used: each refresh starts it again.
+    refresh_token_days: int = Field(default=90, ge=1, le=365)
 
     @classmethod
     def from_env(cls) -> "Settings":

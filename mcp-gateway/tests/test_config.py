@@ -76,6 +76,21 @@ def test_refuses_a_short_passphrase(env: pytest.MonkeyPatch) -> None:
         Settings.from_env()
 
 
+def test_the_sign_in_lasts_90_days_unless_set(env: pytest.MonkeyPatch) -> None:
+    assert Settings.from_env().refresh_token_days == 90
+    env.setenv("MCP_GATEWAY_REFRESH_TOKEN_DAYS", "30")
+    assert Settings.from_env().refresh_token_days == 30
+
+
+@pytest.mark.parametrize("days", ["0", "366", "thirty", "1.5"])
+def test_refuses_a_sign_in_lifetime_outside_1_to_365_days(
+    env: pytest.MonkeyPatch, days: str
+) -> None:
+    env.setenv("MCP_GATEWAY_REFRESH_TOKEN_DAYS", days)
+    with pytest.raises(RuntimeError, match="MCP_GATEWAY_REFRESH_TOKEN_DAYS: "):
+        Settings.from_env()
+
+
 def test_reads_a_dotenv_file_under_the_environment(env: pytest.MonkeyPatch) -> None:
     env.delenv("MCP_GATEWAY_STATE_DIR")
     Path(".env").write_text(

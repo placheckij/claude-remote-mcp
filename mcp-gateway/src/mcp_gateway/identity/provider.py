@@ -39,7 +39,11 @@ class GatewayOAuth:
         )
         self._lock = StateDirLock(settings.state_dir)
         try:
-            self.store = TokenStore(settings.state_dir / "oauth.json", clock)
+            self.store = TokenStore(
+                settings.state_dir / "oauth.json",
+                clock,
+                settings.refresh_token_days * 24 * 3600,
+            )
         except BaseException:
             self.close()
             raise

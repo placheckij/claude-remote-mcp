@@ -106,6 +106,7 @@ other `MCP_GATEWAY_*` variables are ignored.
 | `MCP_GATEWAY_OAUTH_PASSPHRASE` | required, 16+ chars; typed on the [sign-in page](#oauth-sign-in) when the connector is added |
 | `MCP_GATEWAY_STATE_DIR` | required; where the gateway keeps its state, all mode 600: signed-in clients and token hashes (`oauth.json`), agent hosts (`bridges.json`), the enrollment window (`enrollment.json`) and the webhook's key hash and registration (`webhook.json`), e.g. `/var/lib/mcp-gateway`. The running gateway locks it (`oauth.lock`); see [One process](#one-process) |
 | `MCP_GATEWAY_PUBLIC_HOST` | required; the tunnel hostname in lowercase, e.g. `mcp.example.com`, as the `Host` check is exact (the setup script lowercases it). `/mcp` refuses any other `Host` but `127.0.0.1:*` and `localhost:*`. The OAuth issuer is `https://<host>` and the connector URL `https://<host>/mcp` |
+| `MCP_GATEWAY_REFRESH_TOKEN_DAYS` | optional, 1–365, default 90; how long the connector stays signed in without being used (the refresh token's lifetime; each refresh starts it again). A change applies to refresh tokens issued after the restart. The setup script passes it on and keeps it on later runs |
 | `MCP_GATEWAY_PORT` | optional, CLI only, and read from the environment only, not from `.env`; the port `mcp-gateway enroll` puts in the enrollment string (default 8766; the setup script's wrapper sets it to `PORT`) |
 
 ## Agent hosts
@@ -326,7 +327,7 @@ the connector is added, claude.ai:
 | | |
 |---|---|
 | Access token | 1 hour; claude.ai refreshes it by itself |
-| Refresh token | 90 days; replaced on every refresh (the old one stops working) |
+| Refresh token | 90 days (`MCP_GATEWAY_REFRESH_TOKEN_DAYS`); replaced on every refresh (the old one stops working) |
 | Sign-in link | 10 minutes, and the code it hands claude.ai 5 minutes. An expired or used link answers `400` with *This sign-in link has expired or was already used. Connect again from the Claude app.* |
 | Callback | only `https://claude.ai/api/mcp/auth_callback` can be registered, so a sign-in can't hand a code to anyone else. Claude Code's loopback callback isn't accepted |
 | Wrong passphrases | logged with the source address; a sign-in link dies after 5, and an address with 10 within 15 minutes is refused until they age out, so one stranger guessing doesn't lock you out. The address is Cloudflare's `CF-Connecting-IP` when the request comes from the local cloudflared, the last `X-Forwarded-For` entry from another reverse proxy on this host, else the peer's; IPv6 counts by /64. Changing addresses doesn't buy more: 100 from all sources together stop every sign-in for those 15 minutes (tokens already issued keep working) |
@@ -695,7 +696,7 @@ claude.ai → **Customize → Connectors → Add → Add custom connector**:
 Then click **Add**, then **Connect**. A page from your gateway asks for the passphrase
 (`MCP_GATEWAY_OAUTH_PASSPHRASE`); after **Allow** you are back in claude.ai, connected.
 claude.ai keeps the connector signed in by refreshing its token; if it was signed out
-(e.g. after 90 days unused, or `oauth.json` was deleted, by hand or after a revocation
+(e.g. after 90 days unused, see `MCP_GATEWAY_REFRESH_TOKEN_DAYS`; or `oauth.json` was deleted, by hand or after a revocation
 that couldn't be saved; see [Failed saves](#oauth-sign-in)), it asks you to connect again.
 See [Claude's connector docs](https://claude.com/docs/connectors/custom/add-unlisted).
 
