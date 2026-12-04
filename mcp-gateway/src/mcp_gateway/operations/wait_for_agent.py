@@ -8,6 +8,7 @@ from mcp_gateway.operations.params import (
     Lines,
     WaitSeconds,
 )
+from mcp_gateway.operations.speech import report
 
 
 class WaitForAgent(Operation):
@@ -23,6 +24,6 @@ class WaitForAgent(Operation):
     ) -> Reply:
         """Wait until an agent finishes its current work or needs an approval, then return
         its status and latest output. Returns at once if it is already idle or done."""
-        host, bare = await self.fleet.route(agent_id)
-        result = await self._call(host.bridge.wait(bare, wait_seconds, lines))
-        return Reply(self._reported(host, result, wait_seconds))
+        agent = await self.fleet.route(agent_id)
+        result = await self._call(agent.wait(wait_seconds, lines))
+        return Reply(report(result, wait_seconds))

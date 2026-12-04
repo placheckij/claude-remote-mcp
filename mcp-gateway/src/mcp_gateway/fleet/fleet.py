@@ -16,30 +16,13 @@ from mcp_gateway.fleet.errors import (
     NoHosts,
     UnknownHost,
 )
+from mcp_gateway.fleet.host import AgentHandle, Host
 from mcp_gateway.fleet.versions import version_problem
 from mcp_gateway.state.registry import Bridge, Registry
 
 log = logging.getLogger(__name__)
 
 T = TypeVar("T")
-
-
-class Host:
-    def __init__(self, record: Bridge, bridge: AgentBridge):
-        self.record = record
-        self.bridge = bridge
-        # What the client was made with: `record` follows the registry and may already show
-        # a new URL or token by the time _sync compares them.
-        self.made_for = (record.url, record.token)
-
-    @property
-    def name(self) -> str:
-        return self.record.name
-
-    @property
-    def api_version(self) -> int | None:
-        """None until the bridge first answers."""
-        return self.record.info["api_version"] if self.record.info else None
 
 
 @dataclass(frozen=True)
@@ -103,14 +86,14 @@ class Fleet:
             raise NoHosts()
         raise UnknownHost(name, self.registry.names())
 
-    async def route(self, agent_id: str) -> tuple[Host, str]:
-        """The host an agent id names and the id the bridge knows it by. A bare id is
+    async def route(self, agent_id: str) -> AgentHandle:
+        """The agent an id names, on a host whose bridge the gateway calls. A bare id is
         taken while one host is set up, as before there were several."""
-        host, bare = self.host_of(agent_id)
-        await self.usable(host)
-        return host, bare
+        agent = self.locate(agent_id)
+        await self.usable(agent.host)
+        return agent
 
-    def host_of(self, agent_id: str) -> tuple[Host, str]:
+    def locate(self, agent_id: str) -> AgentHandle:
         """route() without asking whether the host's bridge can be called."""
         name, bare = addressing.parse(agent_id)
         hosts = self.all()
@@ -122,11 +105,7 @@ class Fleet:
             raise NoHosts()
         else:
             raise AmbiguousAgentId(bare, [host.name for host in hosts])
-        return host, bare
-
-    def show(self, host: Host, agent_id: str) -> str:
-        """An agent id as the user sees it: with its host only when there are several."""
-        return addressing.show(host.name, agent_id, len(self.registry.bridges) > 1)
+        return host.agent(bare)
 
     async def info(self, host: Host) -> Info:
         """Asks the bridge about itself and records the answer."""
@@ -186,6 +165,9 @@ class Fleet:
 
     # --- Clients -----------------------------------------------------------------------
 
+    def _several(self) -> bool:
+        return len(self.registry.bridges) > 1
+
     def _host(self, record: Bridge) -> Host:
         host = self._hosts[record.bridge_id]
         host.record = record
@@ -215,7 +197,7 @@ class Fleet:
         for bridge_id, record in wanted.items():
             if bridge_id not in self._hosts:
                 self._hosts[bridge_id] = Host(
-                    record, self.connect(record.url, record.token)
+                    record, self.connect(record.url, record.token), self._several
                 )
         if self.on_change:
             self.on_change(self.registry.names())

@@ -17,7 +17,7 @@ from mcp_gateway.fleet import (
 from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import AnySender
 from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
-from mcp_gateway.operations.speech import Listed, by_host, count, notes
+from mcp_gateway.operations.speech import Listed, by_host, count, describe, notes
 from mcp_gateway.state.registry import NAME_PATTERN
 
 
@@ -29,7 +29,7 @@ class ListAgents(Operation):
         async def agents_on(host: Host, info: Info) -> Listed:
             """The host's wanted agents, one line each. Described here, inside ask_each,
             so one host's odd answer fails that host only, not the whole list."""
-            agents = await host.bridge.list_agents()
+            agents = await host.list_agents()
             note = None
             if wanted.account is not None:
                 if wanted.account not in [name.lower() for name in info.accounts]:
@@ -40,9 +40,7 @@ class ListAgents(Operation):
                     1 for a in agents if a.account is None and wanted.in_project(a)
                 ):
                     note = f"{host.name} has {count(unknown, 'agent')} not known to be on any account."
-            lines = [
-                self._shown(host, agent) for agent in agents if wanted.matches(agent)
-            ]
+            lines = [describe(agent) for agent in agents if wanted.matches(agent)]
             return Listed(lines, note)
 
         return agents_on

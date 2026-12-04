@@ -22,6 +22,6 @@ class ReadOutput(Operation):
         sender: AnySender = None,
     ) -> Reply:
         """Read the latest lines of an agent's terminal (its recent answer or question)."""
-        host, bare = await self.fleet.route(agent_id)
-        output = await self._call(host.bridge.read_output(bare, lines))
+        agent = await self.fleet.route(agent_id)
+        output = await self._call(agent.read_output(lines))
         return Reply(with_truncation_note(output))

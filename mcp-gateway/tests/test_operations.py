@@ -9,7 +9,7 @@ import pytest
 
 from mcp_gateway import operations
 from mcp_gateway.bridge import BridgeError, BridgeTimeout, Output
-from mcp_gateway.fleet import API_VERSION, NoHosts
+from mcp_gateway.fleet import API_VERSION, AgentHandle, Host, NoHosts
 from mcp_gateway.operations import (
     AgentDetails,
     AnswerAgent,
@@ -49,6 +49,14 @@ class _Host:
     def __init__(self, bridge: _Bridge):
         self.bridge = bridge
 
+    def show(self, bare: str) -> str:
+        return bare
+
+    def agent(self, bare: str) -> AgentHandle:
+        return AgentHandle(self, bare)  # type: ignore[arg-type]
+
+    start_agent = Host.start_agent
+
 
 class _Fleet:
     """Just what the operations under test ask of a Fleet."""
@@ -62,15 +70,12 @@ class _Fleet:
     async def info(self, host: _Host) -> SimpleNamespace:
         return SimpleNamespace(api_version=API_VERSION)
 
-    async def route(self, agent_id: str) -> tuple[_Host, str]:
+    async def route(self, agent_id: str) -> AgentHandle:
+        return self.locate(agent_id)
+
+    def locate(self, agent_id: str) -> AgentHandle:
         assert self.host is not None
-        return self.host, agent_id
-
-    def host_of(self, agent_id: str) -> tuple[_Host | None, str]:
-        return self.host, agent_id
-
-    def show(self, host: _Host | None, agent_id: str) -> str:
-        return agent_id
+        return self.host.agent(agent_id)
 
 
 def test_an_operation_runs_on_a_fleet_alone() -> None:

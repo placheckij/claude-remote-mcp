@@ -1,44 +1,11 @@
-"""What several tools use: the bridge-call and reply steps over the hosts, and the project
-and account filter."""
+"""What several tools use: the project and account filter, and how long listing takes."""
 
-from collections.abc import Awaitable, Callable
-from typing import Any
-
-from mcp_gateway.bridge import Agent, BridgeError, PromptResult
-from mcp_gateway.fleet import Fleet, Host, Refusal
-from mcp_gateway.operations.speech import describe, folder, report
+from mcp_gateway.bridge import Agent
+from mcp_gateway.operations.speech import folder
 
 # Asking every host for its agents (and about itself first) takes at most this long in all;
 # a slower host is named as not answering.
 LIST_TIMEOUT_S = 8
-
-
-def helpers(
-    fleet: Fleet,
-) -> tuple[
-    Callable[[Any], Awaitable[Any]],
-    Callable[[Host, Agent], str],
-    Callable[[Host, PromptResult, int], str],
-]:
-    """The tools' shared steps over `fleet`: a bridge call whose BridgeError becomes a
-    Refusal, an agent's line, and a prompt's or wait's report."""
-
-    async def call(coro):
-        try:
-            return await coro
-        except BridgeError as error:
-            raise Refusal(str(error)) from error
-
-    def shown(host: Host, agent: Agent) -> str:
-        """describe() with the agent's id as the user gives it back."""
-        return describe(agent.model_copy(update={"id": fleet.show(host, agent.id)}))
-
-    def reported(host: Host, result: PromptResult, wait_seconds: int) -> str:
-        agent = result.agent
-        agent = agent.model_copy(update={"id": fleet.show(host, agent.id)})
-        return report(result.model_copy(update={"agent": agent}), wait_seconds)
-
-    return call, shown, reported
 
 
 class _Wanted:
