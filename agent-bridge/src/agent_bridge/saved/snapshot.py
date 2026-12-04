@@ -2,8 +2,8 @@
 
 import asyncio
 
-from agent_bridge.claude_args import clean_args, session_id_in
-from agent_bridge.claude_process import claude_environ, claude_process
+from agent_bridge.agents.policy.claude_args import clean_args, session_id_in
+from agent_bridge.agents.policy.claude_process import claude_environ, claude_process
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrPane, ProcessInfo
 from agent_bridge.saved.models import SavedAgent

@@ -14,7 +14,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent_bridge.app import create_app
-from agent_bridge.config import Settings
 from agent_bridge.herdr import (
     Herdr,
     HerdrError,
@@ -23,6 +22,7 @@ from agent_bridge.herdr import (
     start_agent,
     subprocess_runner,
 )
+from agent_bridge.settings import Settings
 from fakes import FakeRunner
 
 TOKEN = "t" * 32

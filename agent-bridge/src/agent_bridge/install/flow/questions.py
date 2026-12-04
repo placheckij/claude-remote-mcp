@@ -10,7 +10,6 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from agent_bridge.config import check_host, check_name_format, check_token_format
 from agent_bridge.gateway import parse_enrollment
 from agent_bridge.install.common import (
     PREFIX,
@@ -24,6 +23,7 @@ from agent_bridge.install.common import (
     warn_about_settings_in_env,
 )
 from agent_bridge.install.flow.model import Installed, Options, Plan, Service, System
+from agent_bridge.settings import check_host, check_name_format, check_token_format
 from agent_bridge.state import Gateway, HostStateStore, StateError
 
 DEFAULT_PORT = 8765

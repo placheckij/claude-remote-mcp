@@ -10,9 +10,13 @@ import uuid
 from collections.abc import Awaitable
 from pathlib import Path, PurePath
 
-from agent_bridge.claude_args import has_remote_control, picks_session
-from agent_bridge.claude_process import claude_environ, claude_process  # noqa: F401 - still importable from here
-from agent_bridge.config import Settings, claude_env
+from agent_bridge.agents.policy.access import Access
+from agent_bridge.agents.policy.accounts import Accounts, claude_env
+from agent_bridge.agents.policy.claude_args import has_remote_control, picks_session
+from agent_bridge.agents.policy.claude_process import claude_environ
+from agent_bridge.agents.policy.limit import check_agent_limit
+from agent_bridge.agents.policy.projects import Projects
+from agent_bridge.agents.policy.trust import Trust
 from agent_bridge.context.reader import read_context
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import (
@@ -45,8 +49,8 @@ from agent_bridge.schemas import (
     summarize,
 )
 from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question, read_approval
+from agent_bridge.settings import Settings
 from agent_bridge.state import StateError
-from agent_bridge.trust import CONFIG_FILE, TrustError, trust_folder
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +83,10 @@ class AgentService:
         saved_path: Path | None = None,
     ):
         self.settings = settings
+        self.access = Access(settings.allowed_roots)
+        self.projects = Projects(self.access)
+        self.accounts = Accounts.from_settings(settings)
+        self.trust = Trust(settings.trust_root)
         self.herdr = herdr
         self.bridge_id = bridge_id
         # agents.json, which a stopped agent is taken out of so a restore doesn't bring it back.
@@ -114,26 +122,12 @@ class AgentService:
             bridge_version=BRIDGE_VERSION,
             herdr_version=herdr_version,
             roots=roots,
-            accounts=sorted(self.settings.accounts),
+            accounts=self.accounts.names(),
             max_agents=self.settings.max_agents,
         )
 
     def find_project(self, name: str) -> Path | None:
-        """The folder `name` under the first allowed root that has one, if `name` is a
-        plain folder name."""
-        if not is_project_name(name):
-            return None
-        for root in self.settings.allowed_roots:
-            # Resolved and checked again: a link in a root may point out of every root.
-            # Not found either: a name too long for the file system (OSError), or a symlink
-            # loop (RuntimeError before Python 3.13).
-            try:
-                folder = (root / name).resolve()
-                if self.settings.is_allowed(folder) and folder.is_dir():
-                    return folder
-            except (OSError, RuntimeError):
-                continue
-        return None
+        return self.projects.find(name)
 
     def _summarize(self, agent: HerdrAgent) -> AgentSummary:
         summary = summarize(agent)
@@ -151,22 +145,12 @@ class AgentService:
         use = await asyncio.to_thread(
             read_context,
             found.session_id(kind_checked=True),
-            self._claude_configs(),
+            self.accounts.configs(),
         )
         context = (
             ContextUse(percent=use[0], tokens=use[1], window=use[2]) if use else None
         )
         return agent.model_copy(update={"context": context})
-
-    def _claude_configs(self) -> list[Path]:
-        """Every Claude config an agent here may run on: the agents', each account's, the default."""
-        default = Path.home() / ".claude"
-        configs = [
-            self.settings.claude_config_dir,
-            *(a.config_dir for a in self.settings.accounts.values()),
-            None,
-        ]
-        return list(dict.fromkeys(config or default for config in configs))
 
     async def _detailed(self, agent: AgentSummary) -> AgentSummary:
         question, account = await asyncio.gather(
@@ -191,7 +175,7 @@ class AgentService:
         """The account whose config the agent's Claude Code runs on, from its
         CLAUDE_CONFIG_DIR: also right for an agent started by hand, or with another account
         than its folder's. None when no account has that config or it can't be read."""
-        if not self.settings.accounts:
+        if not self.accounts.names():
             return None
         try:
             info = await self.herdr.process_info(agent.id)
@@ -201,15 +185,7 @@ class AgentService:
         environ = await asyncio.to_thread(claude_environ, info)
         if environ is None:
             return None
-        config_dir = environ.get("CLAUDE_CONFIG_DIR")
-        if not config_dir:
-            return self.settings.account_using(None)
-        # A relative one is relative to wherever that claude was started, unknown here.
-        return (
-            self.settings.account_using(Path(config_dir))
-            if Path(config_dir).is_absolute()
-            else None
-        )
+        return self.accounts.of_environ(environ)
 
     async def read_output(self, agent_id: str, lines: int, source: str) -> Output:
         return cap(
@@ -385,15 +361,15 @@ class AgentService:
         project: str,
         remote_control: bool = False,
     ) -> StartedAgent:
-        asked, folder = project, self._project_folder(project)
-        account, config_dir = self._account(folder, account)
+        asked, folder = project, self.projects.folder(project)
+        account, config_dir = self.accounts.choose(folder, account)
         # Named after the folder as given, not where a link to it leads.
         given = PurePath(asked).name
         default_name = given if is_project_name(given) else folder.name
         async with self._start_lock:
             running = await self._check_agent_limit()
             name = herdr_name(name or default_name, {agent.name for agent in running})
-            await self._trust(folder, config_dir)
+            await self.trust.ensure(folder, config_dir)
             args = list(self.settings.claude_args)
             # AGENT_BRIDGE_CLAUDE_ARGS may turn it on for every agent already.
             on = has_remote_control(args)
@@ -432,64 +408,7 @@ class AgentService:
         return agent
 
     def config_dir_of(self, saved: SavedAgent) -> Path | None:
-        """The CLAUDE_CONFIG_DIR `saved` is restarted with; None for Claude Code's default."""
-        if saved.config_dir_unknown:
-            # Its environment couldn't be read: the account it would get if started now.
-            account = self.settings.account_for(Path(saved.cwd))
-            return (
-                self.settings.accounts[account].config_dir
-                if account is not None
-                else self.settings.claude_config_dir
-            )
-        return Path(saved.config_dir) if saved.config_dir is not None else None
-
-    def _project_folder(self, project: str) -> Path:
-        """The folder `project` names: an absolute path as given, or a folder name under
-        the first allowed root that has it."""
-        if Path(project).is_absolute():
-            return self._allowed_folder(project)
-        if not is_project_name(project):
-            raise BridgeError(
-                422,
-                "bad_project",
-                'Give the project as one folder name, like "webapp", or as an absolute path.',
-            )
-        folder = self.find_project(project)
-        if folder is None:
-            roots = " or ".join(str(root) for root in self.settings.allowed_roots)
-            raise BridgeError(
-                404,
-                "project_not_found",
-                f"There is no project named {project!r} in {roots}.",
-            )
-        return folder
-
-    def _account(
-        self, folder: Path, asked: str | None
-    ) -> tuple[str | None, Path | None]:
-        """The account to start in `folder` with and its config dir: the one asked for,
-        else the one whose folders hold it, else AGENT_BRIDGE_CLAUDE_CONFIG_DIR (named after
-        the account with that config dir, if one has it)."""
-        accounts = self.settings.accounts
-        if asked is not None:
-            name = asked.strip().lower()
-            if name not in accounts:
-                known = (
-                    f"The accounts are {', '.join(sorted(accounts))}."
-                    if accounts
-                    else "No accounts are set up (AGENT_BRIDGE_ACCOUNTS)."
-                )
-                raise BridgeError(
-                    422,
-                    "unknown_account",
-                    f"There is no account named {asked!r}. {known}",
-                )
-            return name, accounts[name].config_dir
-        owner = self.settings.account_for(folder)
-        if owner is not None:
-            return owner, accounts[owner].config_dir
-        config_dir = self.settings.claude_config_dir
-        return self.settings.account_using(config_dir), config_dir
+        return self.accounts.config_dir_of(saved)
 
     async def _start_with_one_retry(
         self,
@@ -515,7 +434,9 @@ class AgentService:
             except HerdrError as error:
                 if error.code == HerdrErrorCode.FOLDER_NOT_TRUSTED:
                     raise BridgeError(
-                        409, error.code, self._untrusted_message(folder, config_dir)
+                        409,
+                        error.code,
+                        self.trust.untrusted_message(folder, config_dir),
                     ) from error
                 if not error.message.startswith("expected claude, detected"):
                     raise
@@ -594,17 +515,8 @@ class AgentService:
         return self._check_controllable(agent_id, await self.herdr.get_agent(agent_id))
 
     def _check_controllable(self, agent_id: str, found: HerdrAgent) -> AgentSummary:
-        """The agent herdr gave as `found`, if it works under the allowed roots. Every herdr
-        agent can be read, but only those may be prompted, answered, renamed or stopped."""
         agent = summarize(found)
-        if not agent.cwd or not self.settings.is_allowed(Path(agent.cwd)):
-            raise BridgeError(
-                403,
-                "agent_not_allowed",
-                f"Agent {agent_id} works in {agent.cwd or 'an unknown folder'}, outside the "
-                "allowed folders, so it can be read but not prompted, answered, renamed or "
-                "stopped.",
-            )
+        self.access.check_controllable(agent_id, agent.cwd)
         return agent
 
     def _timeout_ms(self, timeout_s: int | None) -> int:
@@ -661,69 +573,8 @@ class AgentService:
             unconfirmed=unconfirmed,
         )
 
-    def _allowed_folder(self, cwd: str) -> Path:
-        folder = Path(cwd).expanduser().resolve()
-        if not self.settings.is_allowed(folder):
-            raise BridgeError(
-                403, "path_not_allowed", f"{folder} is outside the allowed roots"
-            )
-        if not folder.is_dir():
-            raise BridgeError(404, "not_a_directory", f"{folder} is not a directory")
-        return folder
-
     async def _check_agent_limit(self) -> list[HerdrAgent]:
         """The running agents, unless there are already as many as the limit allows."""
         running = await self.herdr.list_agents()
-        limit = self.settings.max_agents
-        if len(running) >= limit:
-            raise BridgeError(
-                409,
-                "agent_limit_reached",
-                f"Refusing to start a new agent: {len(running)} agents are already running and "
-                f"the limit is {limit}. Stop an agent first.",
-            )
+        check_agent_limit(len(running), self.settings.max_agents)
         return running
-
-    def _in_trust_root(self, folder: Path) -> bool:
-        trust_root = self.settings.trust_root
-        return trust_root is not None and folder.is_relative_to(
-            trust_root.expanduser().resolve()
-        )
-
-    async def _trust(self, folder: Path, config_dir: Path | None) -> None:
-        trust_root = self.settings.trust_root
-        if not trust_root or not self._in_trust_root(folder):
-            return
-        # An account on Claude Code's default config (e.g. the user's own work login) is
-        # never edited: its folders must be trusted by hand, and if one isn't, the start
-        # stops at the trust dialog (folder_not_trusted) instead.
-        if config_dir is None:
-            return
-        try:
-            await asyncio.to_thread(trust_folder, config_dir, folder, trust_root)
-        except TrustError as error:
-            raise BridgeError(409, "trust_refused", str(error)) from error
-
-    def _untrusted_message(self, folder: Path, config_dir: Path | None) -> str:
-        """Why Claude Code doesn't trust `folder`, and what would fix it."""
-        head = f"Claude Code does not trust {folder}, so the agent was not started."
-        if self.settings.trust_root is None:
-            return (
-                f"{head} Automatic trust is off: trust the folder once by opening Claude Code "
-                "there, or set AGENT_BRIDGE_TRUST_ROOT and AGENT_BRIDGE_CLAUDE_CONFIG_DIR."
-            )
-        if config_dir is None:
-            return (
-                f"{head} Its account uses Claude Code's default config, which agent-bridge "
-                "never edits: trust the folder once by opening Claude Code there."
-            )
-        if not self._in_trust_root(folder):
-            return (
-                f"{head} It is outside the trust root {self.settings.trust_root}: trust it once "
-                "by opening Claude Code there."
-            )
-        return (
-            f"{head} It is trusted in {config_dir / CONFIG_FILE}, yet Claude Code still showed "
-            "the trust dialog: check the folder's entry there, or trust it once by opening "
-            "Claude Code there."
-        )

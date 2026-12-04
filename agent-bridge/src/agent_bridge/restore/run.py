@@ -5,7 +5,7 @@ import asyncio
 import logging
 from pathlib import Path
 
-from agent_bridge.agents import AgentService
+from agent_bridge.agents.service import AgentService
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import FINISHED, HerdrPane

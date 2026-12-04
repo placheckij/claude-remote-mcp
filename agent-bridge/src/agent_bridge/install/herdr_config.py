@@ -18,10 +18,10 @@ import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 
+from agent_bridge.claude_config import is_default_config
 from agent_bridge.infra import paths
 from agent_bridge.infra.atomic import HERDR_CONFIG, write_atomic
 from agent_bridge.install.common import PREFIX
-from agent_bridge.trust import is_default_config
 
 MARKER = "# agent-bridge: restores agents itself (setup --no-agent-restore undoes this)"
 KEY_LINE = "resume_agents_on_restore = false"

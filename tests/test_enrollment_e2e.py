@@ -17,8 +17,8 @@ import uvicorn
 
 from agent_bridge import cli as bridge_cli, gateway as bridge_gateway
 from agent_bridge.app import create_app as bridge_app
-from agent_bridge.config import Settings as BridgeSettings
 from agent_bridge.herdr import Herdr
+from agent_bridge.settings import Settings as BridgeSettings
 from agent_bridge.state import HostStateStore
 from mcp_gateway import cli as gateway_cli
 from mcp_gateway.app import create_app as gateway_app

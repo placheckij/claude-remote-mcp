@@ -18,8 +18,8 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from agent_bridge.claude_config import is_default_config
 from agent_bridge.state import env_file
-from agent_bridge.trust import is_default_config
 
 # What the service needs on top of what has a default; the env file always sets them.
 SERVICE_SETTINGS = ("host", "name", "herdr_bin")
@@ -111,7 +111,7 @@ class Settings(BaseSettings):
     claude_args: Annotated[tuple[str, ...], NoDecode] = ("--permission-mode", "auto")
     herdr_bin: str = "herdr"
     # Agents started under this folder get it marked trusted in the Claude config; None
-    # turns that off. Never applied to the default config (see trust.py).
+    # turns that off. Never applied to the default config (see agents/policy/trust.py).
     trust_root: Path | None = None
     max_output_chars: int = Field(default=8000, ge=1)
     # Counts every herdr agent, including ones started by hand.
@@ -135,8 +135,8 @@ class Settings(BaseSettings):
     def check_combination(self) -> None:
         """Raises RuntimeError for settings that are fine one by one but not together.
 
-        Not a model validator, so tests can still build this combination and show trust.py
-        refusing the default config on its own.
+        Not a model validator, so tests can still build this combination and show the trust
+        policy (agents/policy/trust.py) refusing the default config on its own.
         """
         if self.trust_root and not self.claude_config_dir:
             raise RuntimeError(
@@ -221,50 +221,6 @@ class Settings(BaseSettings):
             return None
         host = f"[{self.host}]" if ":" in self.host else self.host
         return f"http://{host}:{self.port}"
-
-    def account_for(self, folder: Path) -> str | None:
-        """The account whose folders hold `folder` most closely, if any."""
-        matches = [
-            (len(root.parts), name)
-            for name, account in self.accounts.items()
-            for root in account.folders
-            if folder.is_relative_to(root)
-        ]
-        return max(matches)[1] if matches else None
-
-    def account_using(self, config_dir: Path | None) -> str | None:
-        """The one account on `config_dir` (None: Claude Code's default config), if exactly
-        one is."""
-        same = [
-            name
-            for name, account in self.accounts.items()
-            if _same_config(account.config_dir, config_dir)
-        ]
-        return same[0] if len(same) == 1 else None
-
-    def is_allowed(self, path: Path) -> bool:
-        resolved = path.expanduser().resolve()
-        return any(resolved.is_relative_to(root) for root in self.allowed_roots)
-
-
-def claude_env(config_dir: Path | None) -> dict[str, str]:
-    return {} if config_dir is None else {"CLAUDE_CONFIG_DIR": str(config_dir)}
-
-
-def _same_config(one: Path | None, other: Path | None) -> bool:
-    """Whether two config dirs are the same folder, however spelled (case, links). None,
-    Claude Code's default config, is only itself: it logs in with ~/.claude.json, while a
-    CLAUDE_CONFIG_DIR, even ~/.claude, uses the .claude.json inside it."""
-    if one is None or other is None:
-        return one is other
-    one, other = one.expanduser(), other.expanduser()
-    try:
-        return one.resolve() == other.resolve() or os.path.samefile(one, other)
-    except (
-        OSError,
-        RuntimeError,
-    ):  # one missing, or a link loop (RuntimeError before 3.13)
-        return one == other
 
 
 def narrow_folder(folder: Path) -> Path:

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from agent_bridge.config import Settings
+from agent_bridge.settings import Settings
 from agent_bridge.state import HostStateStore, State, StateError
 
 log = logging.getLogger(__name__)
