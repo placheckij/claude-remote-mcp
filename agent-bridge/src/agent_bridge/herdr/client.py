@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from agent_bridge.herdr.models import (
     AgentAnswer,
@@ -113,13 +113,23 @@ class Herdr:
         return stdout
 
     async def _answer(self, model: type[Answer], *args: str) -> Answer:
-        """herdr's answer to `args`, as `model`. One that doesn't fit it raises a
-        ValidationError."""
-        return self._validate(model, await self._json(*args))
+        """herdr's answer to `args`, as `model`. One that doesn't fit it is a bad_output
+        HerdrError."""
+        return self._validate(model, await self._json(*args), _command(args))
 
     @staticmethod
-    def _validate(model: type[Answer], answer: object) -> Answer:
-        return model.model_validate(answer)
+    def _validate(model: type[Answer], answer: object, command: str) -> Answer:
+        try:
+            return model.model_validate(answer)
+        except ValidationError as error:
+            # Where it went wrong, never what herdr put there: that may be a prompt or a path.
+            where = ", ".join(
+                dict.fromkeys(
+                    ".".join(map(str, found["loc"])) or "the answer"
+                    for found in error.errors()
+                )
+            )
+            raise _lacks(command, where) from None
 
     async def _json(self, *args: str) -> dict:
         stdout = await self._run(*args)
@@ -137,6 +147,8 @@ class Herdr:
             ) from None
         if "error" in envelope:
             raise HerdrError(envelope["error"]["code"], envelope["error"]["message"])
+        if "result" not in envelope:
+            raise _lacks(_command(args), "result")
         return envelope["result"]
 
     async def version(self) -> str:
@@ -157,7 +169,7 @@ class Herdr:
                 HerdrErrorCode.BAD_OUTPUT,
                 f"herdr's server status isn't a JSON object: {stdout.strip()[:200]}",
             )
-        return self._validate(ServerStatus, status)
+        return self._validate(ServerStatus, status, "status server")
 
     async def list_agents(self) -> list[HerdrAgent]:
         return (await self._answer(AgentList, "agent", "list")).agents
@@ -307,6 +319,18 @@ class Herdr:
 
     async def close_pane(self, pane_id: str) -> None:
         await self._json("pane", "close", pane_id)
+
+
+def _command(args: Sequence[str]) -> str:
+    """The herdr command `args` run, e.g. `agent list`."""
+    return " ".join(args[:2])
+
+
+def _lacks(command: str, where: str) -> HerdrError:
+    return HerdrError(
+        HerdrErrorCode.BAD_OUTPUT,
+        f"herdr's answer to {command} lacks what the bridge reads: {where}",
+    )
 
 
 def _parse_error(stdout: str) -> HerdrError | None:

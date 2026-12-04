@@ -29,6 +29,7 @@ from agent_bridge.saved_agents import (
     save as save_agents,
 )
 from agent_bridge.state import Gateway, State, StateError, load, save
+from fakes import FakeRunner, ok
 
 TOKEN = "t" * 32
 STRING = "crm1@192.168.1.10:8766#" + "a" * 24
@@ -1448,6 +1449,21 @@ def test_save_agents_herdr_down_fails(
     assert code == 1
     assert out == ""
     assert "herdr isn't running" in err
+    assert not agents_file().exists()
+
+
+def test_save_agents_reports_a_bad_answer(
+    capsys, settings: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = FakeRunner({("agent", "list"): ok({"agents": [{"agent": "claude"}]})})
+    monkeypatch.setattr(services, "Herdr", lambda binary: Herdr(runner=runner))
+
+    code, out, err = run(capsys, "save-agents")
+
+    assert code == 1
+    assert out == ""
+    assert err.startswith("Couldn't save the agents: bad_output: ")
+    assert "agents.0.pane_id" in err
     assert not agents_file().exists()
 
 
