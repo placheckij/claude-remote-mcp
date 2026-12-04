@@ -16,10 +16,13 @@ entry point.
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any
 
 from mcp.server.transport_security import TransportSecuritySettings
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.applications import Starlette
+from starlette.types import ASGIApp
 
 from mcp_gateway.bridge import AgentBridge, BridgeError
 from mcp_gateway.edge import ALLOWED_ORIGINS, BearerAuth, McpGuard, ZoneGate
@@ -70,10 +73,9 @@ def create_app(
             allowed_origins=list(ALLOWED_ORIGINS),
         ),
     )
+    _start_and_stop(transport, fleet, oauth, deliverer, check_hosts)
     app = BearerAuth(
-        McpGuard(
-            Lifespan(transport, fleet, oauth, deliverer, check_hosts), fleet.refresh
-        ),
+        McpGuard(transport, fleet.refresh),
         oauth.load_access_token,
         oauth.resource_metadata_url,
     )
@@ -92,75 +94,53 @@ def create_app(
     return ZoneGate(app, lan)
 
 
-class Lifespan:
-    """Startup and shutdown, around the transport's own lifespan:
+def _start_and_stop(
+    transport: Starlette,
+    fleet: Fleet,
+    oauth: GatewayOAuth,
+    deliverer: Deliverer,
+    check_hosts: bool,
+) -> None:
+    """Startup and shutdown, around the transport's own lifespan (its session manager):
 
     - at startup the agent hosts are brought up to date with bridges.json, which
       `mcp-gateway bridges` may have changed;
     - at startup every host is asked about itself in the background, so an upgrade on
       either side shows in bridges.json without waiting for a tool call;
-    - on shutdown the agent-bridge and webhook clients are closed and the state folder
-      unlocked.
+    - on shutdown, or a startup or shutdown that failed, the agent-bridge and webhook
+      clients are closed and the state folder unlocked.
     """
+    transport_lifespan = transport.router.lifespan_context
 
-    def __init__(
-        self,
-        app: ASGIApp,
-        fleet: Fleet,
-        oauth: GatewayOAuth,
-        deliverer: Deliverer,
-        check_hosts: bool = True,
-    ):
-        self.app = app
-        self.fleet = fleet
-        self.oauth = oauth
-        self.deliverer = deliverer
-        self.check_hosts = check_hosts
-        self._checking: asyncio.Task | None = None
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "lifespan":
-            await self.app(
-                scope,
-                self._refreshing_hosts_on_startup(receive),
-                self._closing_hosts_on_shutdown(send),
-            )
-            return
-        await self.app(scope, receive, send)
-
-    def _refreshing_hosts_on_startup(self, receive: Receive) -> Receive:
-        async def wrapped() -> Message:
-            message = await receive()
-            if message["type"] == "lifespan.startup":
-                await self.fleet.refresh()
-                if self.check_hosts:
-                    # Not awaited: a sleeping host would hold up /mcp.
-                    self._checking = asyncio.create_task(self._checking_hosts())
-            return message
-
-        return wrapped
-
-    async def _checking_hosts(self) -> None:
+    @asynccontextmanager
+    async def lifespan(app: Starlette) -> AsyncIterator[Any]:
+        checking: asyncio.Task | None = None
         try:
-            for host, answer in await self.fleet.ask_all():
-                if isinstance(answer, BridgeError):
-                    log.warning(
-                        "%s didn't answer at the gateway's start (%s).",
-                        host.name,
-                        answer,
-                    )
-        except Exception:
-            log.exception("Couldn't ask the agent hosts about themselves at startup")
+            await fleet.refresh()
+            if check_hosts:
+                # Not awaited: a sleeping host would hold up /mcp.
+                checking = asyncio.create_task(_check_hosts(fleet))
+            async with transport_lifespan(app) as state:
+                yield state
+        finally:
+            if checking is not None:
+                checking.cancel()
+                await asyncio.gather(checking, return_exceptions=True)
+            await fleet.aclose()
+            await deliverer.aclose()
+            oauth.close()
 
-    def _closing_hosts_on_shutdown(self, send: Send) -> Send:
-        async def wrapped(message: Message) -> None:
-            if message["type"] == "lifespan.shutdown.complete":
-                if self._checking is not None:
-                    self._checking.cancel()
-                    await asyncio.gather(self._checking, return_exceptions=True)
-                await self.fleet.aclose()
-                await self.deliverer.aclose()
-                self.oauth.close()
-            await send(message)
+    transport.router.lifespan_context = lifespan
 
-        return wrapped
+
+async def _check_hosts(fleet: Fleet) -> None:
+    try:
+        for host, answer in await fleet.ask_all():
+            if isinstance(answer, BridgeError):
+                log.warning(
+                    "%s didn't answer at the gateway's start (%s).",
+                    host.name,
+                    answer,
+                )
+    except Exception:
+        log.exception("Couldn't ask the agent hosts about themselves at startup")
