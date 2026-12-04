@@ -88,7 +88,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeGateway:
     fake = FakeGateway()
     real = httpx.AsyncClient
     monkeypatch.setattr(
-        gateway.httpx,
+        gateway.client.httpx,
         "AsyncClient",
         lambda **kwargs: real(transport=httpx.MockTransport(fake), **kwargs),
     )
@@ -1275,7 +1275,7 @@ def test_check_without_settings_fails_in_one_line(capsys) -> None:
 def test_the_address_is_reported_on_start(
     fake: FakeGateway, monkeypatch: pytest.MonkeyPatch, caplog
 ) -> None:
-    monkeypatch.setattr(gateway, "REPORT_DELAYS", (0, 0, 0))
+    monkeypatch.setattr(gateway.address, "REPORT_DELAYS", (0, 0, 0))
     state = State(
         bridge_id="1" * 32, gateway=Gateway(url=GATEWAY, gateway_id="g", name="mac")
     )
@@ -1294,7 +1294,7 @@ def test_the_address_is_reported_on_start(
         httpx.Response(200, json={"name": "mac", "gateway_id": "g", "api_version": 2}),
     ]
 
-    asyncio.run(gateway.keep_address(state, settings))
+    asyncio.run(gateway.AddressKeeper.for_state(state, settings).run())
 
     assert len(fake.requests) == 2
     assert json.loads(fake.requests[-1].content) == {"url": "http://192.168.1.20:9000"}
@@ -1304,7 +1304,7 @@ def test_the_address_is_reported_on_start(
 def test_the_address_report_keeps_the_name_the_gateway_has_now(
     fake: FakeGateway, monkeypatch
 ) -> None:
-    monkeypatch.setattr(gateway, "REPORT_DELAYS", (0,))
+    monkeypatch.setattr(gateway.address, "REPORT_DELAYS", (0,))
     state = enrolled()
     settings = Settings(
         token=TOKEN, allowed_roots=(Path.cwd().resolve(),), host="192.168.1.20"
@@ -1313,19 +1313,27 @@ def test_the_address_report_keeps_the_name_the_gateway_has_now(
         200, json={"name": "studio", "gateway_id": "g", "api_version": 2}
     )
 
-    asyncio.run(gateway.keep_address(state, settings, state_path()))
+    asyncio.run(
+        gateway.AddressKeeper.for_state(
+            state, settings, HostStateStore(state_path())
+        ).run()
+    )
 
     assert load(state_path()).gateway.name == "studio"
     # Not over a state file enrolled with another gateway since.
     save(state_path(), State(bridge_id=state.bridge_id))
-    asyncio.run(gateway.keep_address(state, settings, state_path()))
+    asyncio.run(
+        gateway.AddressKeeper.for_state(
+            state, settings, HostStateStore(state_path())
+        ).run()
+    )
     assert load(state_path()).gateway is None
 
 
 def test_a_failed_address_report_says_how_to_enroll_again(
     fake: FakeGateway, monkeypatch, caplog
 ) -> None:
-    monkeypatch.setattr(gateway, "REPORT_DELAYS", (0, 0))
+    monkeypatch.setattr(gateway.address, "REPORT_DELAYS", (0, 0))
     state = State(
         bridge_id="1" * 32, gateway=Gateway(url=GATEWAY, gateway_id="g", name="mac")
     )
@@ -1333,7 +1341,7 @@ def test_a_failed_address_report_says_how_to_enroll_again(
         token=TOKEN, allowed_roots=(Path.cwd().resolve(),), host="192.168.1.20"
     )
 
-    asyncio.run(gateway.keep_address(state, settings))
+    asyncio.run(gateway.AddressKeeper.for_state(state, settings).run())
 
     assert len(fake.requests) == 2
     assert "agent-bridge enroll <string>" in caplog.text
@@ -1345,7 +1353,7 @@ def test_a_failed_address_report_says_how_to_enroll_again(
 def test_the_address_report_stops_when_retrying_cant_help(
     fake: FakeGateway, monkeypatch, caplog, status: int, code: str
 ) -> None:
-    monkeypatch.setattr(gateway, "REPORT_DELAYS", (0, 0, 0))
+    monkeypatch.setattr(gateway.address, "REPORT_DELAYS", (0, 0, 0))
     state = State(
         bridge_id="1" * 32, gateway=Gateway(url=GATEWAY, gateway_id="g", name="mac")
     )
@@ -1356,7 +1364,7 @@ def test_the_address_report_stops_when_retrying_cant_help(
         status, json={"error": {"code": code, "message": "x"}}
     )
 
-    asyncio.run(gateway.keep_address(state, settings))
+    asyncio.run(gateway.AddressKeeper.for_state(state, settings).run())
 
     assert len(fake.requests) == 1
     assert "agent-bridge enroll <string>" in caplog.text

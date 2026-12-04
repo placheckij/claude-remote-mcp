@@ -6,7 +6,7 @@ envelope with each domain error's status. agents/ holds the services, their answ
 (models.py), refusals (errors.py), the StopLedger (ledger.py) and the rules they apply
 (policy/); restore/ starts the saved agents again through Lifecycle. This module is the
 composition root that wires them. cli/ runs it as `agent-bridge serve` and enrolls it with
-a gateway (gateway.py), keeping what enrolling gives in the state file (state.py).
+a gateway (gateway/), keeping what enrolling gives in the state file (state.py).
 """
 
 import asyncio
@@ -28,12 +28,12 @@ from agent_bridge.agents.roster import Roster
 from agent_bridge.api.auth import require_token
 from agent_bridge.api.errors import install_error_handlers
 from agent_bridge.api.routes import router
-from agent_bridge.gateway import keep_address
+from agent_bridge.gateway import AddressKeeper
 from agent_bridge.herdr import Herdr
 from agent_bridge.restore import Restorer, Watcher
 from agent_bridge.saved.store import SavedAgentsStore, agents_file
 from agent_bridge.settings import Settings
-from agent_bridge.state import State
+from agent_bridge.state import HostStateStore, State
 
 log = logging.getLogger(__name__)
 
@@ -108,7 +108,13 @@ def create_app(
         # In the background: serving never waits for the gateway, which may be down.
         report = None
         if state is not None and state.gateway is not None and settings.url is not None:
-            report = asyncio.create_task(keep_address(state, settings, state_path))
+            report = asyncio.create_task(
+                AddressKeeper.for_state(
+                    state,
+                    settings,
+                    HostStateStore(state_path) if state_path is not None else None,
+                ).run()
+            )
         keep_saved = None
         if watcher is not None:
             keep_saved = asyncio.create_task(watcher.run())
