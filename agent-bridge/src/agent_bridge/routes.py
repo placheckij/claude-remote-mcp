@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 
+from agent_bridge.agents.prompter import Prompter
 from agent_bridge.agents.roster import Roster
 from agent_bridge.agents.service import AgentService
 from agent_bridge.errors import BridgeError
@@ -32,8 +33,13 @@ def get_roster(request: Request) -> Roster:
     return request.app.state.services.roster
 
 
+def get_prompter(request: Request) -> Prompter:
+    return request.app.state.services.prompter
+
+
 Agents = Annotated[AgentService, Depends(get_agents)]
 RosterDep = Annotated[Roster, Depends(get_roster)]
+PrompterDep = Annotated[Prompter, Depends(get_prompter)]
 # herdr pane ids, e.g. "w1:p1" or "w1F:p1". Anything else, notably a leading "-" that herdr
 # would read as an option, is refused before it reaches the CLI.
 AgentId = Annotated[str, Path(pattern=r"^w[0-9A-Za-z]+:p[0-9A-Za-z]+$")]
@@ -77,9 +83,9 @@ async def read_output(
 
 @router.post("/agents/{agent_id}/prompt")
 async def prompt(
-    agent_id: AgentId, body: PromptRequest, agents: Agents
+    agent_id: AgentId, body: PromptRequest, prompter: PrompterDep
 ) -> PromptResult:
-    return await agents.prompt(
+    return await prompter.prompt(
         agent_id,
         body.text,
         body.timeout_s,
@@ -90,13 +96,17 @@ async def prompt(
 
 
 @router.post("/agents/{agent_id}/wait")
-async def wait(agent_id: AgentId, body: WaitRequest, agents: Agents) -> PromptResult:
-    return await agents.wait(agent_id, body.timeout_s, body.lines, body.expect_change)
+async def wait(
+    agent_id: AgentId, body: WaitRequest, prompter: PrompterDep
+) -> PromptResult:
+    return await prompter.wait(agent_id, body.timeout_s, body.lines, body.expect_change)
 
 
 @router.post("/agents/{agent_id}/keys", status_code=204)
-async def send_keys(agent_id: AgentId, body: KeysRequest, agents: Agents) -> None:
-    await agents.send_keys(agent_id, body.keys)
+async def send_keys(
+    agent_id: AgentId, body: KeysRequest, prompter: PrompterDep
+) -> None:
+    await prompter.send_keys(agent_id, body.keys)
 
 
 @router.post("/agents", status_code=201)

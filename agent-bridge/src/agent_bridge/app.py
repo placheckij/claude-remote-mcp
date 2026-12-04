@@ -1,7 +1,7 @@
 """Private HTTP API that mcp-gateway calls; every route maps onto herdr CLI calls.
 
-Layout: routes.py (HTTP surface) → agents/roster.py (listing, output) and agents/service.py
-(what each call does) → herdr/ (the CLI).
+Layout: routes.py (HTTP surface) → agents/roster.py (listing, output), agents/prompter.py
+(prompts, waits, keys) and agents/service.py (what each call does) → herdr/ (the CLI).
 schemas.py, errors.py and auth.py hold the API's bodies, error envelope and token check.
 cli/ runs it as `agent-bridge serve` and enrolls it with a gateway (gateway.py), keeping
 what enrolling gives in the state file (state.py).
@@ -16,6 +16,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI
 
+from agent_bridge.agents.prompter import Prompter
 from agent_bridge.agents.roster import Roster
 from agent_bridge.agents.service import AgentService
 from agent_bridge.auth import require_token
@@ -35,6 +36,7 @@ log = logging.getLogger(__name__)
 class Services:
     agents: AgentService
     roster: Roster
+    prompter: Prompter
 
 
 def build_services(
@@ -45,7 +47,7 @@ def build_services(
 ) -> Services:
     """The one place that wires the services."""
     agents = AgentService(settings, herdr, bridge_id, saved_path=saved_path)
-    return Services(agents=agents, roster=agents.roster)
+    return Services(agents=agents, roster=agents.roster, prompter=agents.prompter)
 
 
 def create_app(
