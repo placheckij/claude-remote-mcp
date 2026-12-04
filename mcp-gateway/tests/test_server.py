@@ -1408,7 +1408,7 @@ def test_an_unexpected_startup_error_stops_too_and_keeps_its_traceback(
 
 def log_record(level: int, message: str, exc_info=None) -> logging.LogRecord:
     return logging.LogRecord(
-        "mcp_gateway.oauth", level, __file__, 1, message, (), exc_info
+        "mcp_gateway.identity", level, __file__, 1, message, (), exc_info
     )
 
 

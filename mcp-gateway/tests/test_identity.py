@@ -19,16 +19,16 @@ from mcp.shared.auth import OAuthClientInformationFull
 from starlette.requests import Request
 from starlette.testclient import TestClient
 
-from mcp_gateway.infra.settings import Settings, StartupError
-from mcp_gateway.oauth import GatewayOAuth, TokenStore
-from mcp_gateway.oauth.rules import (
+from mcp_gateway.identity import GatewayOAuth, TokenStore
+from mcp_gateway.identity.rules import (
     ACCESS_TOKEN_TTL_S,
     FAILURE_WINDOW_S,
     MAX_FAILURES,
     MAX_FAILURES_ALL,
     MAX_TRIES_PER_SIGN_IN,
 )
-from mcp_gateway.oauth.sign_in import _source
+from mcp_gateway.identity.sign_in import _source
+from mcp_gateway.infra.settings import Settings, StartupError
 from mcp_gateway.server import create_app
 
 HOST = "mcp.example.com"
@@ -363,7 +363,7 @@ def test_a_wrong_passphrase_issues_nothing(
 ) -> None:
     client_id = register(client)["client_id"]
     request_id = login_request_id(start_sign_in(client, client_id))
-    with caplog.at_level("WARNING", logger="mcp_gateway.oauth"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.identity"):
         response = sign_in(client, request_id, "wrong passphrase!")
     assert response.status_code == 403
     assert "Wrong passphrase." in response.text
@@ -797,7 +797,7 @@ def test_a_folder_that_wont_sync_still_hands_out_the_new_tokens(
     # would sign the client out. With no revocation at stake, it's only a warning.
     client_id, tokens = connect(client)
     folder_sync_failing(monkeypatch)
-    with caplog.at_level("WARNING", logger="mcp_gateway.oauth"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.identity"):
         renewed = refresh(client, client_id, tokens["refresh_token"])
     assert renewed.status_code == 200, renewed.text
     assert list_tools(client, renewed.json()["access_token"]).status_code == 200
@@ -859,7 +859,7 @@ def test_a_revocation_that_cant_be_saved_still_revokes(
     other_id, other = connect(client)
     with (
         monkeypatch.context() as patch,
-        caplog.at_level("WARNING", logger="mcp_gateway.oauth"),
+        caplog.at_level("WARNING", logger="mcp_gateway.identity"),
     ):
         patch.setattr(os, failing, full_disk)
         with pytest.raises(OSError, match="No space left"):
@@ -911,7 +911,7 @@ def test_a_revocation_that_cant_be_saved_survives_a_restart(
     client_id, tokens = connect(client)
     with (
         monkeypatch.context() as patch,
-        caplog.at_level("WARNING", logger="mcp_gateway.oauth"),
+        caplog.at_level("WARNING", logger="mcp_gateway.identity"),
     ):
         patch.setattr(os, "replace", full_disk)
         with pytest.raises(OSError, match="No space left"):
@@ -936,7 +936,7 @@ def test_a_revocation_that_cant_be_saved_or_deleted_says_what_to_do(
     client_id, tokens = connect(client)
     with (
         monkeypatch.context() as patch,
-        caplog.at_level("ERROR", logger="mcp_gateway.oauth"),
+        caplog.at_level("ERROR", logger="mcp_gateway.identity"),
     ):
         renames = read_only(patch)
         with pytest.raises(OSError, match="Read-only"):
@@ -968,7 +968,7 @@ def test_a_revocation_whose_folder_wont_sync_says_what_to_do(
     client_id, tokens = connect(client)
     with (
         monkeypatch.context() as patch,
-        caplog.at_level("ERROR", logger="mcp_gateway.oauth"),
+        caplog.at_level("ERROR", logger="mcp_gateway.identity"),
     ):
         folder_sync_failing(patch)
         response = revoke(client, client_id, tokens["refresh_token"])
@@ -998,7 +998,7 @@ def test_a_save_that_holds_the_only_record_of_a_revocation_is_an_error_until_one
     # The next save is its only record, so a folder that won't sync is an error.
     with (
         monkeypatch.context() as patch,
-        caplog.at_level("WARNING", logger="mcp_gateway.oauth"),
+        caplog.at_level("WARNING", logger="mcp_gateway.identity"),
     ):
         folder_sync_failing(patch)
         other = refresh(client, other_id, other["refresh_token"]).json()
@@ -1008,7 +1008,7 @@ def test_a_save_that_holds_the_only_record_of_a_revocation_is_an_error_until_one
     caplog.clear()
     with (
         monkeypatch.context() as patch,
-        caplog.at_level("WARNING", logger="mcp_gateway.oauth"),
+        caplog.at_level("WARNING", logger="mcp_gateway.identity"),
     ):
         folder_sync_failing(patch)
         refresh(client, other_id, other["refresh_token"])
@@ -1027,7 +1027,7 @@ def test_a_revocation_at_risk_stays_at_risk_across_a_restart(
     other_id, other = connect(client)
     with (
         monkeypatch.context() as patch,
-        caplog.at_level("WARNING", logger="mcp_gateway.oauth"),
+        caplog.at_level("WARNING", logger="mcp_gateway.identity"),
     ):
         folder_sync_failing(patch)
         assert revoke(client, client_id, tokens["refresh_token"]).status_code == 200
@@ -1040,7 +1040,7 @@ def test_a_revocation_at_risk_stays_at_risk_across_a_restart(
     restarted_again = make_client()
     with (
         monkeypatch.context() as patch,
-        caplog.at_level("WARNING", logger="mcp_gateway.oauth"),
+        caplog.at_level("WARNING", logger="mcp_gateway.identity"),
     ):
         folder_sync_failing(patch)
         refresh(restarted_again, other_id, other["refresh_token"])
@@ -1091,7 +1091,7 @@ HOLD_STATE = """
 import sys
 from pathlib import Path
 from mcp_gateway.infra.settings import Settings
-from mcp_gateway.oauth import GatewayOAuth
+from mcp_gateway.identity import GatewayOAuth
 GatewayOAuth(Settings(oauth_passphrase="p" * 16, state_dir=Path(sys.argv[1]),
                       public_host="host"))
 print("started", flush=True)

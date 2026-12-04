@@ -1,7 +1,5 @@
 """oauth.json: the signed-in clients and the hashes of their tokens."""
 
-import contextlib
-import json
 import logging
 import os
 import secrets
@@ -11,17 +9,18 @@ from typing import Annotated, Literal
 
 from mcp.server.auth.provider import TokenError
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
-from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_serializer
 
-from mcp_gateway.infra.secrets import hash_secret
-from mcp_gateway.infra.settings import StartupError
-from mcp_gateway.infra.state_lock import advice
-from mcp_gateway.oauth.rules import (
+from mcp_gateway.identity.rules import (
     ACCESS_TOKEN_TTL_S,
     REDIRECT_URIS,
     REFRESH_TOKEN_TTL_S,
     SCOPE,
 )
+from mcp_gateway.infra.json_state import InvalidState, JsonState
+from mcp_gateway.infra.secrets import hash_secret
+from mcp_gateway.infra.settings import StartupError
+from mcp_gateway.infra.state_lock import advice
 
 log = logging.getLogger(__name__)
 
@@ -56,29 +55,29 @@ class TokenStore:
                     path.parent,
                     error,
                 )
-        if path.exists():
-            try:
-                text = path.read_bytes()
-            except OSError as error:
-                # Not a reason to delete it: that would sign the connector out.
-                raise StartupError(
-                    f"Can't read {path} ({error.strerror}).{advice(error)}"
-                ) from None
-            # Checked whole here, so a bad record stops startup rather than a request later.
-            try:
-                state = _State.model_validate_json(text)
-                problem = state.inconsistency()
-            except ValidationError as error:
-                # Without the values: a client record may hold a secret.
-                problem = "; ".join(
-                    f"{_where(item['loc'])}: {item['msg']}"
-                    for item in error.errors(include_input=False, include_url=False)
-                )
-            if problem is not None:
-                raise StartupError(
-                    f"Can't read the OAuth state in {path} ({problem}). Deleting it signs the "
-                    "connector out; then connect it again in claude.ai."
-                )
+        # Written on one line, as oauth.json always was. Its lock file is never taken:
+        # oauth.lock is the state folder's lock (StateDirLock), which this process already
+        # holds, and no other process changes the file.
+        self._file = JsonState(path, _State, indent=None)
+        # Checked whole here, so a bad record stops startup rather than a request later.
+        try:
+            state = self._file.read()
+        except OSError as error:
+            # Not a reason to delete it: that would sign the connector out.
+            raise StartupError(
+                f"Can't read {path} ({error.strerror}).{advice(error)}"
+            ) from None
+        except InvalidState as error:
+            # Without the values: a client record may hold a secret.
+            problem: str | None = error.describe(_where)
+        else:
+            problem = None if state is None else state.inconsistency()
+        if problem is not None:
+            raise StartupError(
+                f"Can't read the OAuth state in {path} ({problem}). Deleting it signs the "
+                "connector out; then connect it again in claude.ai."
+            )
+        if state is not None:
             self.clients = state.clients
             self.tokens = {
                 key: record.model_dump() for key, record in state.tokens.items()
@@ -190,31 +189,9 @@ class TokenStore:
             for client_id, client in clients.items()
             if client_id in signed_in
         }
-        data = {
-            "clients": {
-                client_id: client.model_dump(mode="json", exclude_none=True)
-                for client_id, client in clients.items()
-            },
-            "tokens": tokens,
-        }
+        state = _State(clients=clients, tokens=tokens)
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        # Written beside it and renamed over it, so a crash never leaves half a file. A
-        # leftover temporary file is removed first: opening it would keep its old mode.
-        temporary = self.path.with_name(f"{self.path.name}.tmp")
-        temporary.unlink(missing_ok=True)
-        try:
-            with os.fdopen(
-                os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
-            ) as file:
-                json.dump(data, file)
-                file.flush()
-                os.fsync(file.fileno())
-            os.replace(temporary, self.path)
-        except BaseException:
-            # On a full disk it would hold the space the next save needs.
-            with contextlib.suppress(OSError):
-                temporary.unlink()
-            raise
+        self._file.write(state)
         self.tokens, self.clients = tokens, clients
         try:
             self._sync_folder()
@@ -303,6 +280,15 @@ class _State(BaseModel):
     tokens: dict[
         Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")], _TokenRecord
     ]
+
+    @field_serializer("clients")
+    def _clients_without_nones(
+        self, clients: dict[str, OAuthClientInformationFull]
+    ) -> dict[str, dict]:
+        return {
+            client_id: client.model_dump(mode="json", exclude_none=True)
+            for client_id, client in clients.items()
+        }
 
     def inconsistency(self) -> str | None:
         for client_id, client in self.clients.items():
