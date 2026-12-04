@@ -1,6 +1,7 @@
 """herdr argv and subprocess handling that differs on Windows. These run on every
 platform: Windows' rules are applied by setting `herdr.WINDOWS`."""
 
+import asyncio
 import json
 import os
 import subprocess
@@ -22,6 +23,7 @@ from agent_bridge.herdr import (
     start_agent,
     subprocess_runner,
 )
+from fakes import FakeRunner
 
 TOKEN = "t" * 32
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -223,3 +225,46 @@ async def test_a_failing_dialog_check_keeps_the_reason_the_start_failed() -> Non
         await start_agent(Herdr(runner=runner), "probe", "C:/p", {}, ())
     assert raised.value.code == "agent_not_ready"
     assert runner.calls[-1][1:] == ["workspace", "close", "w5"]
+
+
+def herdr_answering(**answers: tuple[int, str, str]) -> Herdr:
+    runner = FakeRunner(
+        {tuple(key.split("_")): value for key, value in answers.items()}
+    )
+    return Herdr(runner=runner)
+
+
+def test_an_envelope_without_result_is_bad_output() -> None:
+    client = herdr_answering(agent_list=(0, json.dumps({"id": "cli"}), ""))
+
+    with pytest.raises(HerdrError) as raised:
+        asyncio.run(client.list_agents())
+
+    assert raised.value.code == "bad_output"
+    assert raised.value.message == (
+        "herdr's answer to agent list lacks what the bridge reads: result"
+    )
+
+
+def test_bad_output_names_no_values() -> None:
+    agent = {"pane_id": 7, "name": "secret-name", "workspace_id": "secret-ws"}
+    client = herdr_answering(agent_get=ok({"agent": agent}))
+
+    with pytest.raises(HerdrError) as raised:
+        asyncio.run(client.get_agent("w1:p1"))
+
+    assert raised.value.code == "bad_output"
+    assert "agent.pane_id" in raised.value.message
+    assert "agent get" in raised.value.message
+    assert "secret" not in raised.value.message
+    assert "7" not in raised.value.message
+
+
+def test_a_server_status_without_what_the_bridge_reads_is_bad_output() -> None:
+    client = herdr_answering(status_server=(0, json.dumps({"running": "maybe"}), ""))
+
+    with pytest.raises(HerdrError) as raised:
+        asyncio.run(client.server_status())
+
+    assert raised.value.code == "bad_output"
+    assert raised.value.message.startswith("herdr's answer to status server lacks")

@@ -1361,6 +1361,15 @@ def test_output_from_herdr_that_is_not_json_is_reported_plainly(root: Path) -> N
     assert response.json()["error"]["code"] == "bad_output"
 
 
+def test_an_agent_herdr_lists_without_pane_id_is_bad_output(root: Path) -> None:
+    runner = FakeRunner({("agent", "list"): ok({"agents": [{"name": "webapp"}]})})
+    response = client(runner, root).get("/agents", headers=AUTH)
+    assert response.status_code == 502
+    error = response.json()["error"]
+    assert error["code"] == "bad_output"
+    assert "agents.0.pane_id" in error["message"]
+
+
 CONTROL = [
     ("POST", "/agents/w1:p1/prompt", {"text": "hi"}, ("agent", "prompt")),
     ("POST", "/agents/w1:p1/keys", {"keys": ["1"]}, ("agent", "send-keys")),

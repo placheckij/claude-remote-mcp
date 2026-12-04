@@ -10,6 +10,7 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
+from agent_bridge import saved_agents
 from agent_bridge.agents import AgentService
 from agent_bridge.app import create_app
 from agent_bridge.config import Settings
@@ -2548,6 +2549,35 @@ def test_a_live_entry_among_failed_ones_still_detects_a_restart(
     )
     rounds.watch(2)
     assert rounds.restores == [1, 2]
+
+
+def test_the_watcher_takes_a_bad_answer_as_one_failed_round(
+    monkeypatch: pytest.MonkeyPatch,
+    path: Path,
+    folder: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # herdr lists an agent without its pane id, twice: each round fails alone, logged
+    # without a traceback, and the watching goes on.
+    runner = FakeRunner({("agent", "list"): ok({"agents": [{"agent": "claude"}]})})
+    rounds = Rounds(monkeypatch, path, [], [])
+    rounds.rounds = 2
+    monkeypatch.setattr(watcher, "snapshot", saved_agents.snapshot)
+
+    async def watch_bad_answers() -> None:
+        await watch(rounds.service, Herdr(runner=runner), path, sleep=rounds.sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(watch_bad_answers())
+
+    warnings = [record for record in caplog.records if record.levelname == "WARNING"]
+    assert len(warnings) == 2
+    for record in warnings:
+        assert record.exc_info is None
+        message = record.getMessage()
+        assert message.startswith("Saving the running agents failed (bad_output: ")
+        assert message.endswith("); trying again in 30 s.")
+    assert rounds.files == [None, None]
 
 
 def test_a_round_that_fails_unexpectedly_does_not_end_the_watching(

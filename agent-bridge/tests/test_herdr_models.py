@@ -74,12 +74,6 @@ def test_no_process_info_reads_as_none_running() -> None:
     assert ProcessInfo().foreground_processes == []
 
 
-def test_an_agent_without_pane_id_is_not_handled_yet() -> None:
-    # PR 6b turns this into a refused answer.
-    with pytest.raises(ValidationError):
-        HerdrAgent.model_validate({"workspace_id": "w1"})
-
-
 def test_enums_equal_herdrs_strings() -> None:
     assert AgentStatus.IDLE == "idle"
     assert AgentStatus.BLOCKED == "blocked"
