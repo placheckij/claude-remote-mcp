@@ -13,9 +13,9 @@ from unittest import mock
 
 from agent_bridge.app import create_app
 from agent_bridge.cli.commands import _parser
-from agent_bridge.settings import Settings
 from agent_bridge.errors import HERDR_STATUS
 from agent_bridge.herdr import Herdr
+from agent_bridge.settings import Settings
 from fakes import FakeRunner
 
 # Read at import: the autouse fixture in conftest.py removes AGENT_BRIDGE_* before each test.

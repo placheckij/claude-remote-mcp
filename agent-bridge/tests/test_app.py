@@ -15,14 +15,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent_bridge import host
+from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.agents.service import AgentService
 from agent_bridge.app import create_app
-from agent_bridge.settings import Settings
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import Herdr, HerdrError, subprocess_runner
 from agent_bridge.host import host_name, platform_name
 from agent_bridge.saved.models import SavedAgent, SavedAgents
 from agent_bridge.saved.store import SavedAgentsStore, agents_file
+from agent_bridge.settings import Settings
 from agent_bridge.state import State, StateError
 from fakes import FakeRunner, err, ok
 from stores import load_agents as load, save_agents as save
@@ -1140,11 +1141,16 @@ def test_a_config_is_matched_however_it_is_spelled(
             "personal": {"config_dir": root / "personal-link"},
         },
     )
-    assert settings.account_using(root / ".claude-personal") == "personal"
-    assert settings.account_using(home / ".." / home.name / ".claude") == "alt"
+    assert (
+        Accounts.from_settings(settings).using(root / ".claude-personal") == "personal"
+    )
+    assert (
+        Accounts.from_settings(settings).using(home / ".." / home.name / ".claude")
+        == "alt"
+    )
     # No CLAUDE_CONFIG_DIR logs in with ~/.claude.json; CLAUDE_CONFIG_DIR=~/.claude with the
     # .claude.json inside it: two logins.
-    assert settings.account_using(None) is None
+    assert Accounts.from_settings(settings).using(None) is None
 
 
 def test_a_config_dir_in_a_link_loop_matches_only_as_written(
@@ -1164,8 +1170,8 @@ def test_a_config_dir_in_a_link_loop_matches_only_as_written(
         raise RuntimeError(f"Symlink loop from {self}")
 
     monkeypatch.setattr(Path, "resolve", loops)
-    assert settings.account_using(root / "loop") == "loop"
-    assert settings.account_using(root / "elsewhere") is None
+    assert Accounts.from_settings(settings).using(root / "loop") == "loop"
+    assert Accounts.from_settings(settings).using(root / "elsewhere") is None
 
 
 def test_a_relative_config_dir_names_no_account(root: Path, claude_process) -> None:

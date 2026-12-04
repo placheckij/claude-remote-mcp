@@ -16,46 +16,17 @@ Guard rails: only a separate config dir (CLAUDE_CONFIG_DIR) is ever written (nev
 and only when it lies under the trust root.
 """
 
+import asyncio
 import json
-import os
 from pathlib import Path
 
+from agent_bridge.claude_config import CONFIG_FILE, _is_inside, is_default_config
+from agent_bridge.errors import BridgeError
 from agent_bridge.infra.atomic import CLAUDE_SETTINGS, write_atomic
-
-CONFIG_FILE = ".claude.json"
 
 
 class TrustError(Exception):
     pass
-
-
-def is_default_config(config_dir: Path) -> bool:
-    """True if `config_dir` is Claude Code's default config, however it is spelled.
-
-    Folders are compared as files on disk, not as strings: on a case-insensitive disk (the
-    macOS default) `/USERS/ME/.CLAUDE` is `~/.claude`, and a `.claude.json` linked to
-    `~/.claude.json` would write the global config.
-    """
-    home = Path.home().resolve()
-    config_dir = config_dir.expanduser().resolve()
-    return (
-        config_dir == home
-        or config_dir.is_relative_to(home / ".claude")
-        or _same_file(config_dir, home)
-        or _is_inside(config_dir, home / ".claude")
-        or _same_file(config_dir / CONFIG_FILE, home / CONFIG_FILE)
-    )
-
-
-def _is_inside(path: Path, folder: Path) -> bool:
-    return any(_same_file(candidate, folder) for candidate in (path, *path.parents))
-
-
-def _same_file(a: Path, b: Path) -> bool:
-    try:
-        return os.path.samefile(a, b)
-    except OSError:  # either one missing
-        return False
 
 
 def trust_folder(config_dir: Path, folder: Path, trust_root: Path) -> bool:
@@ -109,3 +80,54 @@ def _replace_atomically(path: Path, content: str) -> None:
     # Running Claude sessions rewrite this file too; write a sibling and rename so a
     # reader never sees a half-written config.
     write_atomic(path, content.encode("utf-8"), CLAUDE_SETTINGS)
+
+
+class Trust:
+    """Whether and how folders are trusted in the agents' Claude config."""
+
+    def __init__(self, trust_root: Path | None):
+        self.trust_root = trust_root
+
+    def in_root(self, folder: Path) -> bool:
+        return self.trust_root is not None and folder.is_relative_to(
+            self.trust_root.expanduser().resolve()
+        )
+
+    async def ensure(self, folder: Path, config_dir: Path | None) -> None:
+        """Trust `folder` in `config_dir` when it lies under the trust root; 409
+        trust_refused when that can't be done."""
+        if not self.trust_root or not self.in_root(folder):
+            return
+        # An account on Claude Code's default config (e.g. the user's own work login) is
+        # never edited: its folders must be trusted by hand, and if one isn't, the start
+        # stops at the trust dialog (folder_not_trusted) instead.
+        if config_dir is None:
+            return
+        try:
+            await asyncio.to_thread(trust_folder, config_dir, folder, self.trust_root)
+        except TrustError as error:
+            raise BridgeError(409, "trust_refused", str(error)) from error
+
+    def untrusted_message(self, folder: Path, config_dir: Path | None) -> str:
+        """Why Claude Code doesn't trust `folder`, and what would fix it."""
+        head = f"Claude Code does not trust {folder}, so the agent was not started."
+        if self.trust_root is None:
+            return (
+                f"{head} Automatic trust is off: trust the folder once by opening Claude Code "
+                "there, or set AGENT_BRIDGE_TRUST_ROOT and AGENT_BRIDGE_CLAUDE_CONFIG_DIR."
+            )
+        if config_dir is None:
+            return (
+                f"{head} Its account uses Claude Code's default config, which agent-bridge "
+                "never edits: trust the folder once by opening Claude Code there."
+            )
+        if not self.in_root(folder):
+            return (
+                f"{head} It is outside the trust root {self.trust_root}: trust it once "
+                "by opening Claude Code there."
+            )
+        return (
+            f"{head} It is trusted in {config_dir / CONFIG_FILE}, yet Claude Code still showed "
+            "the trust dialog: check the folder's entry there, or trust it once by opening "
+            "Claude Code there."
+        )

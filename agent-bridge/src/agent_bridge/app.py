@@ -16,13 +16,13 @@ from fastapi import Depends, FastAPI
 
 from agent_bridge.agents.service import AgentService
 from agent_bridge.auth import require_token
-from agent_bridge.settings import Settings
 from agent_bridge.errors import install_error_handlers
 from agent_bridge.gateway import keep_address
 from agent_bridge.herdr import Herdr
 from agent_bridge.restore import watch
 from agent_bridge.routes import router
 from agent_bridge.saved.store import SavedAgentsStore, agents_file
+from agent_bridge.settings import Settings
 from agent_bridge.state import State
 
 log = logging.getLogger(__name__)

@@ -12,13 +12,13 @@ from fastapi.testclient import TestClient
 
 from agent_bridge.agents.service import AgentService
 from agent_bridge.app import create_app
-from agent_bridge.settings import Settings
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrPane
 from agent_bridge.restore import agents_json, probe, restore, watch, watcher
 from agent_bridge.saved.models import SavedAgent, SavedAgents
 from agent_bridge.saved.snapshot import snapshot
 from agent_bridge.saved.store import SavedAgentsStore, agents_file
+from agent_bridge.settings import Settings
 from agent_bridge.state import StateError
 from fakes import FakeRunner, err, ok
 from stores import load_agents as load, save_agents as save

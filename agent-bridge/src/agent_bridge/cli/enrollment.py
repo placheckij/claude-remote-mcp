@@ -15,7 +15,6 @@ from agent_bridge.cli.common import (
     _Refused,
     _settings,
 )
-from agent_bridge.settings import check_name_format
 from agent_bridge.gateway import (
     GatewayError,
     GatewayUnreachable,
@@ -25,6 +24,7 @@ from agent_bridge.gateway import (
     unenroll,
 )
 from agent_bridge.host import API_VERSION
+from agent_bridge.settings import check_name_format
 from agent_bridge.state import (
     Gateway,
     HostStateStore,

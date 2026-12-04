@@ -13,8 +13,8 @@ from agent_bridge.cli.common import FAILED, _format, _Refused
 from agent_bridge.cli.enrollment import _enroll, _rename, _unenroll
 from agent_bridge.cli.platforms import _setup, _uninstall, _upgrade
 from agent_bridge.cli.services import _save_agents, _serve, _start_herdr
-from agent_bridge.settings import check_name_format, check_token_format
 from agent_bridge.host import BRIDGE_VERSION
+from agent_bridge.settings import check_name_format, check_token_format
 from agent_bridge.state import (
     StateError,
 )

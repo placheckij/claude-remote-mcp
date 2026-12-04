@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from agent_bridge.settings import Settings, claude_env
+from agent_bridge.agents.policy.accounts import Accounts, claude_env
+from agent_bridge.settings import Settings
 
 TOKEN = "t" * 32
 
@@ -212,9 +213,14 @@ def test_reads_accounts_as_json(env: pytest.MonkeyPatch, tmp_path: Path) -> None
     assert settings.accounts["work"].config_dir is None
     assert settings.accounts["personal"].config_dir == tmp_path / ".claude-personal"
     # The closest folder wins: work's is inside personal's.
-    assert settings.account_for((tmp_path / "work" / "app").resolve()) == "work"
-    assert settings.account_for(tmp_path.resolve()) == "personal"
-    assert settings.account_for(Path("/elsewhere")) is None
+    assert (
+        Accounts.from_settings(settings).for_folder(
+            (tmp_path / "work" / "app").resolve()
+        )
+        == "work"
+    )
+    assert Accounts.from_settings(settings).for_folder(tmp_path.resolve()) == "personal"
+    assert Accounts.from_settings(settings).for_folder(Path("/elsewhere")) is None
 
 
 @pytest.mark.parametrize(

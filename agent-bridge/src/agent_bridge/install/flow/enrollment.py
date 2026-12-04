@@ -5,7 +5,6 @@ import contextlib
 import sys
 
 from agent_bridge.cli import NAME_TAKEN, OK, SAVE_FAILED, UNREACHABLE
-from agent_bridge.settings import check_name_format
 from agent_bridge.gateway import ENROLL_AGAIN, parse_enrollment
 from agent_bridge.install.common import (
     PREFIX,
@@ -16,6 +15,7 @@ from agent_bridge.install.common import (
     write_file,
 )
 from agent_bridge.install.flow.model import Enrolled, Options, Plan, Service, System
+from agent_bridge.settings import check_name_format
 
 # Half-second waits for a started bridge to answer.
 CHECKS = 30
