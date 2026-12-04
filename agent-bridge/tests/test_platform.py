@@ -283,7 +283,11 @@ def test_the_real_system_asks_its_platform(
     platform = HookPlatform(env_file)
     real = upgrade.RealSystem(platform)  # type: ignore[arg-type]
     install = upgrade.Install(
-        "uv", "/b/agent-bridge", (), tmp_path / "tool", ("/b/agent-bridge",)
+        upgrade.InstallKind.UV,
+        "/b/agent-bridge",
+        (),
+        tmp_path / "tool",
+        ("/b/agent-bridge",),
     )
 
     assert real.os is Os.WINDOWS

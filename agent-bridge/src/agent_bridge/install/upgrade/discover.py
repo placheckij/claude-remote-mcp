@@ -29,10 +29,10 @@ class InstallKind(enum.StrEnum):
 
 @dataclass(frozen=True)
 class Install:
-    """How agent-bridge is installed: "uv" (uv tool, from the package index), "source" (uv tool,
-    from a checkout, a wheel, git or a URL) or "Homebrew"."""
+    """How agent-bridge is installed: UV (uv tool, from the package index), SOURCE (uv tool,
+    from a checkout, a wheel, git or a URL) or HOMEBREW."""
 
-    kind: str
+    kind: InstallKind
     # The installed agent-bridge, which runs setup.
     command: str
     # What upgrades it, or moves it to the published package.
