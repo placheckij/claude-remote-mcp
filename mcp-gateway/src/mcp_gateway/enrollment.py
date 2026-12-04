@@ -28,7 +28,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route, Router
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from mcp_gateway.bridge import AgentBridge, BridgeError
+from mcp_gateway.bridge import AgentBridge, BridgeError, Info
 from mcp_gateway.hosts import API_VERSION
 from mcp_gateway.infra import network
 from mcp_gateway.infra.json_state import InvalidState, JsonState
@@ -186,15 +186,17 @@ def enrollment_routes(
         _check(check_token, body.token, "token")
         info = await _info_of(body.bridge_id, url, body.token)
         try:
-            record = registry.enroll(body.bridge_id, body.name, url, body.token, info)
+            record = registry.enroll(
+                body.bridge_id, body.name, url, body.token, info.answer
+            )
         except NameTaken as error:
             raise Refused(409, "name_taken", f"{error} Choose another name.") from None
         log.warning(
             "Enrolled %s at %s (%s, agent-bridge %s), from %s.",
             record.name,
             url,
-            info["platform"],
-            info["bridge_version"],
+            info.platform,
+            info.bridge_version,
             address,
         )
         return _joined(record.name)
@@ -221,7 +223,7 @@ def enrollment_routes(
                 )
         record = registry.move(bridge_id, url)
         if info is not None:
-            registry.update_info(bridge_id, info)
+            registry.update_info(bridge_id, info.answer)
         if before is not None and before.url != record.url:
             log.info("%s moved from %s to %s.", record.name, before.url, record.url)
         return _joined(record.name)
@@ -240,7 +242,7 @@ def enrollment_routes(
             log.warning("%s renamed itself %s.", before.name, record.name)
         return _joined(record.name)
 
-    async def _info_of(bridge_id: str, url: str, token: str) -> dict:
+    async def _info_of(bridge_id: str, url: str, token: str) -> Info:
         """The bridge's /info at `url`, refused unless it answers as `bridge_id`. Refusals
         don't say what it answered: `url` may be something other than a bridge."""
         bridge = connect(url, token)
@@ -259,7 +261,7 @@ def enrollment_routes(
             ) from None
         finally:
             await bridge.aclose()
-        if info["bridge_id"] != bridge_id:
+        if info.bridge_id != bridge_id:
             raise Refused(
                 422,
                 "bridge_mismatch",

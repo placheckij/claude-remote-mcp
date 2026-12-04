@@ -1,9 +1,9 @@
 """MCP server exposed to claude.ai as a custom connector.
 
-Layout: tools/ (the MCP tools) → hosts.py (which agent host an id names) → bridge.py
-(agent-bridge client); registry.py keeps the hosts in bridges.json, cli.py changes it, and
-enrollment.py lets bridges on the LAN add themselves.
-replies.py turns agent-bridge's JSON into short speakable text. oauth/ signs the
+Layout: tools/ (the MCP tools) → hosts.py (which agent host an id names) → bridge/
+(agent-bridge client and its typed answers); registry.py keeps the hosts in bridges.json,
+cli.py changes it, and enrollment.py lets bridges on the LAN add themselves.
+replies.py turns agent-bridge's answers into short speakable text. oauth/ signs the
 connector in and keeps its tokens; auth.py checks them in front of the MCP endpoint.
 webhook.py tells a LAN service about tool calls. infra/ holds what they all build on:
 state files, the state folder's lock, secret hashing, LAN address rules, settings, logging.

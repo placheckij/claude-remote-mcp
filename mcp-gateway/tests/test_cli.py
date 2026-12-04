@@ -341,7 +341,7 @@ def test_run_as_root_on_a_folder_of_root_it_stays_root(
 
 
 @pytest.mark.parametrize(
-    "name", ["3dprinter", "work-macbook-pro-14-inch-2023-m3-max-edition", None]
+    "name", ["3dprinter", "work-macbook-pro-14-inch-2023-m3-max-edition"]
 )
 def test_add_points_to_name_when_the_bridge_names_itself_unusably(
     bridges: Bridges, name

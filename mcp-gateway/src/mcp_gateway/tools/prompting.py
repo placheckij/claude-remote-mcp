@@ -96,8 +96,9 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
             ):
                 raise ToolError(not_sent_blocked(error.approval)) from error
             raise ToolError(str(error)) from error
-        if result["delivery"] in ("queued", "sent"):
-            agent = {**result["agent"], "id": hosts.show(host, result["agent"]["id"])}
+        if result.delivery in ("queued", "sent"):
+            agent = result.agent
+            agent = agent.model_copy(update={"id": hosts.show(host, agent.id)})
             return handed_over(result, agent)
         return reported(host, result, wait_seconds)
 
@@ -149,10 +150,10 @@ def register(mcp: MCPServer, hosts: Hosts) -> None:
 
         async def recipients_on(one: Host) -> list[str]:
             info = await hosts.info(one)
-            if problem := version_problem(one.name, info["api_version"]):
+            if problem := version_problem(one.name, info.api_version):
                 raise _Outdated(problem)
             agents = await one.bridge.list_agents()
-            return [agent["id"] for agent in agents if wanted.matches(agent)]
+            return [agent.id for agent in agents if wanted.matches(agent)]
 
         answers = await gather_hosts(asked, recipients_on, LIST_TIMEOUT_S)
         unreached = [
