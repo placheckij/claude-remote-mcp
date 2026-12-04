@@ -50,11 +50,27 @@ def create_app(
     """`connect` makes the client for a bridge's URL and token; `check_hosts` asks every
     host about itself at startup."""
     oauth = oauth or GatewayOAuth(settings)
+    # From here the state folder is locked: a start that fails unlocks it again. The
+    # clients made before that have opened no connection, so they hold nothing.
     try:
-        registry = Registry(settings.state_dir / "bridges.json")
+        return _build(settings, connect, oauth, enrollment, check_hosts, deliverer)
     except RegistryError as error:
         oauth.close()
         raise StartupError(str(error)) from None
+    except BaseException:
+        oauth.close()
+        raise
+
+
+def _build(
+    settings: Settings,
+    connect: Callable[[str, str], AgentBridge],
+    oauth: GatewayOAuth,
+    enrollment: Enrollment | None,
+    check_hosts: bool,
+    deliverer: Deliverer | None,
+) -> ASGIApp:
+    registry = Registry(settings.state_dir / "bridges.json")
     fleet = Fleet(registry, connect)
     deliverer = deliverer or Deliverer(
         WebhookState(settings.state_dir / "webhook.json")
