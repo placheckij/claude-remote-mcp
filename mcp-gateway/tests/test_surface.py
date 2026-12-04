@@ -5,6 +5,7 @@ always a deliberate one.
 To accept a change: MCP_GATEWAY_UPDATE_SNAPSHOT=1, run this test, commit the file.
 """
 
+import inspect
 import json
 import os
 from pathlib import Path
@@ -80,9 +81,13 @@ def surface(tmp_path: Path) -> dict:
             assert response.status_code == 200, response.text
             return response.json()["result"]
 
+        tools = rpc("tools/list", {})["tools"]
+        # Python 3.13 strips docstrings' indentation and 3.11 keeps it; the words are what count.
+        for tool in tools:
+            tool["description"] = inspect.cleandoc(tool["description"])
         return {
             "instructions": rpc("initialize", INITIALIZE)["instructions"],
-            "tools": rpc("tools/list", {})["tools"],
+            "tools": tools,
         }
 
 
