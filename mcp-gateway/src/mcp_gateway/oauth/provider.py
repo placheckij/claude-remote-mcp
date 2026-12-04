@@ -40,7 +40,6 @@ from mcp_gateway.oauth.rules import (
     MAX_TRIES_PER_SIGN_IN,
     REDIRECT_URIS,
     SCOPE,
-    STATIC_TOKEN_CLIENT,
 )
 from mcp_gateway.oauth.sign_in import _page, _sign_in_form, _SignIn, _source
 from mcp_gateway.oauth.state_dir import _lock_state_dir
@@ -54,7 +53,6 @@ class GatewayOAuth:
 
     def __init__(self, settings: Settings, clock: Callable[[], float] = time.time):
         self.passphrase = settings.oauth_passphrase.encode()
-        self.static_token = settings.token.encode() if settings.token else None
         self.issuer = f"https://{settings.public_host}"
         # The connector URL exactly as entered in claude.ai; tokens are only for it.
         self.resource = f"{self.issuer}/mcp"
@@ -255,14 +253,6 @@ class GatewayOAuth:
         return self.store.rotate(refresh_token.token, client, scopes)
 
     async def load_access_token(self, token: str) -> AccessToken | None:
-        # The static token is checked here too: the SDK takes one source of access tokens.
-        if self.static_token and hmac.compare_digest(token.encode(), self.static_token):
-            return AccessToken(
-                token=token,
-                client_id=STATIC_TOKEN_CLIENT,
-                scopes=[SCOPE],
-                resource=self.resource,
-            )
         record = self.store.find(token, "access")
         if record is None:
             return None

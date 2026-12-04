@@ -18,6 +18,7 @@ from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.config import Settings
 from mcp_gateway.registry import Registry
 from mcp_gateway.server import create_app
+from oauth_seed import seed_access_token
 
 # Read at import: the autouse fixture in conftest.py removes MCP_GATEWAY_* before each test.
 UPDATE = os.environ.get("MCP_GATEWAY_UPDATE_SNAPSHOT") == "1"
@@ -53,6 +54,7 @@ INITIALIZE = {
 @pytest.fixture
 def surface(tmp_path: Path) -> dict:
     Registry(tmp_path / "bridges.json").add("mac", BRIDGE_URL, "b" * 32, INFO)
+    seed_access_token(tmp_path, TOKEN)
     bridge = AgentBridge(
         httpx.AsyncClient(
             base_url=BRIDGE_URL,
@@ -60,7 +62,6 @@ def surface(tmp_path: Path) -> dict:
         )
     )
     settings = Settings(
-        token=TOKEN,
         oauth_passphrase="p" * 24,
         state_dir=tmp_path,
         public_host=HOST,

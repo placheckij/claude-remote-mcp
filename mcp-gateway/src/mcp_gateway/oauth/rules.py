@@ -26,5 +26,3 @@ FAILURE_WINDOW_S = 900
 # Sources tracked at once. A full table is never cleared early (that would forget a
 # guesser); a new source then only counts toward MAX_FAILURES_ALL.
 MAX_SOURCES = 1000
-# The client id that tokens accepted through the static MCP_GATEWAY_TOKEN carry.
-STATIC_TOKEN_CLIENT = "static-token"

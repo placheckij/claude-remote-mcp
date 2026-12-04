@@ -39,8 +39,8 @@ KNOWN_SCHEMES = frozenset({"bearer", "basic", "digest", "token"})
 
 class BearerAuth:
     """Rejects every request to the protected paths (the MCP endpoint) without a valid
-    token: an OAuth access token, or the static one while it is set. Everything else (the
-    OAuth endpoints, the sign-in page, the health check) passes; those check what they need.
+    token: an OAuth access token. Everything else (the OAuth endpoints, the sign-in page,
+    the health check) passes; those check what they need.
 
     The SDK checks the token again behind this; this layer is here so that each rejection
     is logged with the request's headers, secrets redacted, and so that what runs behind it

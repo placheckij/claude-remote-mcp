@@ -45,7 +45,7 @@ class UnknownBridge(RegistryError):
 
 
 def check_url(value: str) -> str:
-    """An agent-bridge's address a client can be made for; also checks the legacy setting."""
+    """An agent-bridge's address a client can be made for."""
     try:
         url = httpx.URL(value)
     except httpx.InvalidURL:

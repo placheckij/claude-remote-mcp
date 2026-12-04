@@ -35,7 +35,7 @@ HOST = "mcp.example.com"
 RESOURCE = f"https://{HOST}/mcp"
 CALLBACK = "https://claude.ai/api/mcp/auth_callback"
 PASSPHRASE = "correct horse battery staple"
-STATIC_TOKEN = "s" * 32
+RAW_TOKEN = "s" * 32
 VERIFIER = "v" * 64
 CHALLENGE = (
     base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest())
@@ -57,9 +57,8 @@ class Clock:
         return self.now
 
 
-def settings(state_dir: Path, token: str | None = None) -> Settings:
+def settings(state_dir: Path) -> Settings:
     return Settings(
-        token=token,
         oauth_passphrase=PASSPHRASE,
         state_dir=state_dir,
         public_host=HOST,
@@ -78,10 +77,10 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 def make_client(tmp_path: Path, clock: Clock):
     clients = []
 
-    def make(token: str | None = None) -> TestClient:
-        oauth = GatewayOAuth(settings(tmp_path, token), clock=clock)
+    def make() -> TestClient:
+        oauth = GatewayOAuth(settings(tmp_path), clock=clock)
         client = TestClient(
-            create_app(settings(tmp_path, token), oauth=oauth),
+            create_app(settings(tmp_path), oauth=oauth),
             base_url=f"https://{HOST}",
             follow_redirects=False,
             # Requests come through the local cloudflared.
@@ -685,7 +684,7 @@ def test_a_state_file_error_shows_no_values(tmp_path: Path) -> None:
             client_secret=CLIENT_SECRET, redirect_uris=CLIENT_SECRET
         )
         # A token written by hand where its hash belongs.
-        state["tokens"][STATIC_TOKEN] = state["tokens"].pop(TOKEN_HASH)
+        state["tokens"][RAW_TOKEN] = state["tokens"].pop(TOKEN_HASH)
 
     (tmp_path / "oauth.json").write_text(json.dumps(state_file(change)))
     with pytest.raises(RuntimeError) as error:
@@ -693,9 +692,7 @@ def test_a_state_file_error_shows_no_values(tmp_path: Path) -> None:
     assert "clients.c1.redirect_uris" in str(error.value) and "tokens.<token>" in str(
         error.value
     )
-    assert CLIENT_SECRET not in str(error.value) and STATIC_TOKEN not in str(
-        error.value
-    )
+    assert CLIENT_SECRET not in str(error.value) and RAW_TOKEN not in str(error.value)
 
 
 def test_a_leftover_temporary_file_does_not_loosen_the_mode(
@@ -1223,14 +1220,3 @@ def test_a_state_dir_that_cant_be_made_says_so(tmp_path: Path) -> None:
         StartupError, match="MCP_GATEWAY_STATE_DIR must be a writable folder"
     ):
         GatewayOAuth(settings(tmp_path / "file" / "state"))
-
-
-# --- The static token -------------------------------------------------------------------
-
-
-def test_the_static_token_works_while_set(make_client) -> None:
-    assert list_tools(make_client(token=STATIC_TOKEN), STATIC_TOKEN).status_code == 200
-
-
-def test_the_static_token_is_refused_once_unset(client: TestClient) -> None:
-    assert list_tools(client, STATIC_TOKEN).status_code == 401

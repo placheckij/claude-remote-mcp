@@ -17,8 +17,7 @@
 # or export them; mcp-gateway setup passes them on. Optional: AGENT_BRIDGE_URL
 # (an agent host to add now; its token is asked for, or AGENT_BRIDGE_TOKEN), TUNNEL_NAME
 # (claude-remote), PORT (8766), MCP_GATEWAY_OAUTH_PASSPHRASE (use this sign-in passphrase
-# instead of generating one), ROTATE_PASSPHRASE=1, MCP_GATEWAY_TOKEN (also accept this
-# static token, from before OAuth), REMOVE_TOKEN=1 (stop accepting the static token).
+# instead of generating one), ROTATE_PASSPHRASE=1.
 
 set -euo pipefail
 
@@ -75,24 +74,6 @@ if [[ -z ${PUBLIC_HOST:-} ]]; then
   PUBLIC_HOST="$(env_value MCP_GATEWAY_PUBLIC_HOST)"
   [[ -z $PUBLIC_HOST ]] || kept+=("PUBLIC_HOST=$PUBLIC_HOST")
 fi
-# The one agent-bridge from before bridges.json: kept in the env file until the gateway
-# has imported it into the registry at its first start, then dropped (see the end).
-LEGACY_URL=""
-LEGACY_TOKEN=""
-if [[ ! -e $STATE_DIR/bridges.json ]]; then
-  LEGACY_URL="$(env_value MCP_GATEWAY_BRIDGE_URL)"
-  LEGACY_TOKEN="$(env_value MCP_GATEWAY_BRIDGE_TOKEN)"
-  # The legacy bridge is imported with a new AGENT_BRIDGE_TOKEN if given, with or without
-  # its URL given again. Another URL is refused before anything changes: replacing the
-  # legacy bridge here would lose it, and its token, if adding the new one then failed.
-  if [[ -n $LEGACY_URL ]]; then
-    [[ -z ${AGENT_BRIDGE_URL:-} || ${AGENT_BRIDGE_URL%/} == "${LEGACY_URL%/}" ]] \
-      || die "$ENV_FILE still has the agent-bridge at $LEGACY_URL. Re-run without AGENT_BRIDGE_URL to import it, then change it with: sudo mcp-gateway bridges remove <name>, sudo mcp-gateway bridges add $AGENT_BRIDGE_URL"
-    LEGACY_TOKEN="${AGENT_BRIDGE_TOKEN:-$LEGACY_TOKEN}"
-    unset AGENT_BRIDGE_URL AGENT_BRIDGE_TOKEN
-  fi
-  [[ -z $LEGACY_URL ]] || kept+=("MCP_GATEWAY_BRIDGE_URL=$LEGACY_URL, to import as an agent host")
-fi
 if [[ ${#kept[@]} -gt 0 ]]; then
   log "Keeping from $ENV_FILE (pass a variable to change it):"
   printf '    %s\n' "${kept[@]}"
@@ -112,13 +93,6 @@ if [[ -n ${MCP_GATEWAY_OAUTH_PASSPHRASE:-} ]]; then
   # systemd strips them from the env file, so the passphrase typed with them would be wrong.
   [[ $MCP_GATEWAY_OAUTH_PASSPHRASE != " "* && $MCP_GATEWAY_OAUTH_PASSPHRASE != *" " ]] \
     || die "MCP_GATEWAY_OAUTH_PASSPHRASE can't start or end with a space"
-fi
-if [[ -n ${MCP_GATEWAY_TOKEN:-} ]]; then
-  [[ -z ${REMOVE_TOKEN:-} ]] || die "set MCP_GATEWAY_TOKEN or REMOVE_TOKEN, not both"
-  [[ ${#MCP_GATEWAY_TOKEN} -ge 32 ]] || die "MCP_GATEWAY_TOKEN must be at least 32 characters"
-  # The characters a bearer token may have (RFC 6750), which also keep the env file plain.
-  [[ $MCP_GATEWAY_TOKEN =~ ^[A-Za-z0-9._~+/-]+=*$ ]] \
-    || die "MCP_GATEWAY_TOKEN may only contain letters, digits, . _ ~ + / - and trailing ="
 fi
 
 # --- Packages ------------------------------------------------------------------------
@@ -191,19 +165,11 @@ if [[ -z $PASSPHRASE ]]; then
   PASSPHRASE="$(openssl rand -hex 12 | sed 's/..../&-/g; s/-$//')"
   PASSPHRASE_SOURCE=new
 fi
-# The static token is only kept for connectors added before OAuth; none is made any more.
-TOKEN="${MCP_GATEWAY_TOKEN:-}"
-if [[ -z $TOKEN && -z ${REMOVE_TOKEN:-} ]]; then
-  TOKEN="$(env_value MCP_GATEWAY_TOKEN)"
-fi
 umask 027
 cat >"$ENV_FILE" <<EOF
 MCP_GATEWAY_OAUTH_PASSPHRASE=$PASSPHRASE
 MCP_GATEWAY_STATE_DIR=$STATE_DIR
-${TOKEN:+MCP_GATEWAY_TOKEN=$TOKEN}
 MCP_GATEWAY_PUBLIC_HOST=$PUBLIC_HOST
-${LEGACY_URL:+MCP_GATEWAY_BRIDGE_URL=$LEGACY_URL}
-${LEGACY_URL:+MCP_GATEWAY_BRIDGE_TOKEN=$LEGACY_TOKEN}
 EOF
 umask 022
 chown root:"$SERVICE_USER" "$ENV_FILE"
@@ -418,15 +384,6 @@ fi
 # Without mcp-gateway or the DNS route the tunnel can't answer: then don't wait for it below.
 tunnel_wait=30
 [[ ${#FAILED[@]} -eq 0 ]] || tunnel_wait=0
-# The gateway imports the legacy agent-bridge before it answers: once it is in
-# bridges.json, the env file no longer needs it.
-if [[ -n $LEGACY_URL && -e $STATE_DIR/bridges.json ]]; then
-  sed -i '/^MCP_GATEWAY_BRIDGE_URL=/d; /^MCP_GATEWAY_BRIDGE_TOKEN=/d' "$ENV_FILE"
-  echo "ok    imported $LEGACY_URL as an agent host; dropped it from $ENV_FILE"
-elif [[ -n $LEGACY_URL ]]; then
-  echo "FAIL  importing $LEGACY_URL as an agent host (see the logs; it is kept in $ENV_FILE)"
-  FAILED+=("import of the agent host")
-fi
 if [[ ${#FAILED[@]} -eq 0 ]]; then
   if [[ -z ${AGENT_BRIDGE_URL:-} && -n ${AGENT_BRIDGE_TOKEN:-} ]]; then
     echo "FAIL  AGENT_BRIDGE_TOKEN is only used with AGENT_BRIDGE_URL, to add that host"
@@ -486,10 +443,6 @@ if [[ $PASSPHRASE_SOURCE != kept && -s $STATE_DIR/oauth.json ]]; then
   # Stopped first: a running gateway writes the file back from memory on its next save.
   echo "Connectors already signed in stay signed in. To sign them out:"
   echo "  sudo systemctl stop mcp-gateway && sudo rm -f $STATE_DIR/oauth.json && sudo systemctl start mcp-gateway"
-fi
-if [[ -n $TOKEN ]]; then
-  echo "The static MCP_GATEWAY_TOKEN is still accepted. Once the connector is signed in with"
-  echo "OAuth, re-run with REMOVE_TOKEN=1 to stop accepting it."
 fi
 echo "Agent hosts: sudo mcp-gateway enroll (lets them add themselves), or bridges add <url> | list | rename <name> <new name> | remove <name>"
 echo "Webhook: sudo mcp-gateway webhook key (the key to register a consumer with)"
