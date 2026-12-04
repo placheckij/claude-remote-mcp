@@ -32,7 +32,7 @@ CHECKS = 30
 def _enrollment(options: Options, plan: Plan, progress: Progress, read: Read) -> str:
     """Asked for until this host is enrolled, and again with a new token or a new name."""
     if options.enrollment is not None:
-        enrollment = options.enrollment.strip()  # checked in _decide
+        enrollment = options.enrollment.strip()  # checked in decide.plan
     elif not plan.enrolled_as or plan.new_token or progress.renaming(plan):
         print(
             "\nTo enroll with the gateway, run on the gateway host: sudo mcp-gateway enroll",

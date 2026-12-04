@@ -1,38 +1,37 @@
-"""Deciding, before anything changes: setup's questions and checks, from the options
-passed, what is installed, and the answers."""
+"""Setup's questions: each setting passed in, else installed, else asked for (or found),
+with what it says on the way; and what is installed and enrolled already."""
 
 import ipaddress
 import os
 import re
-import secrets
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypeVar
 
 from dotenv import dotenv_values
 
 from agent_bridge.check_lines import GATEWAY_AT, HAS_THIS_HOST, Mark, start
-from agent_bridge.gateway import parse_enrollment
 from agent_bridge.install.common import (
     Read,
     Refused,
     absolute,
     ask,
     ask_optional,
-    check_settings,
     default_name,
-    warn_about_settings_in_env,
 )
-from agent_bridge.install.flow.config import InstallConfig
 from agent_bridge.install.flow.model import (
+    Answers,
     Installed,
     Options,
-    Plan,
     Service,
-    ServiceFacts,
     System,
 )
-from agent_bridge.settings import check_host, check_name_format, check_token_format
+from agent_bridge.settings import check_host, check_name_format
 from agent_bridge.state import Gateway, HostStateStore, StateError
+
+T = TypeVar("T")
+A = TypeVar("A")
 
 DEFAULT_PORT = 8765
 
@@ -50,36 +49,38 @@ project folders by opening claude in each one.
 """
 
 
-def _decide(
-    options: Options, system: System, service: Service, read: Read
-) -> tuple[Plan, ServiceFacts]:
-    if system.is_root():
-        raise Refused(
-            "run as your own user, not with sudo: agent-bridge must run next to your herdr server"
-        )
-    if system.in_checkout():
-        raise Refused(
-            f"this agent-bridge runs from a checkout of claude-remote-mcp, and the {service.runner} must run an "
-            "installed one: install the package (uv tool install claude-remote-mcp-agent-bridge, or from the "
-            "checkout uv tool install --editable ./agent-bridge) and run its agent-bridge setup"
-        )
-    if system.in_uv_cache():
-        raise Refused(
-            "this agent-bridge runs from uv's cache (uvx), which uv cleans away: install the package "
-            "(uv tool install claude-remote-mcp-agent-bridge) and run its agent-bridge setup"
-        )
-    installed = _installed(service)
-    enrolled = _enrolled(service)
-    warn_about_settings_in_env()
+def pick(
+    passed: T | None, installed: Callable[[], T | None], ask: Callable[[], A]
+) -> T | A:
+    """Where a setting comes from: `passed` when it was, else `installed()` when that has one,
+    else `ask()`. Neither is called once an earlier one answered. `ask` may answer None too,
+    as folder trust's does: asked later, with both of its settings."""
+    if passed is not None:
+        return passed
+    kept = installed()
+    if kept is not None:
+        return kept
+    return ask()
 
+
+def ask_all(
+    options: Options,
+    installed: Installed,
+    enrolled: Gateway | None,
+    system: System,
+    service: Service,
+    read: Read,
+) -> Answers:
+    """Every setting, in the order setup asks for them, and whether the gateway lost this host."""
     roots = _roots(
-        options.roots
-        if options.roots is not None
-        else installed.get("ALLOWED_ROOTS")
-        or ask(
-            read,
-            f"Folders agents may start in, {os.pathsep}-separated",
-            str(Path.home() / "Projects"),
+        pick(
+            options.roots,
+            lambda: installed.get("ALLOWED_ROOTS") or None,
+            lambda: ask(
+                read,
+                f"Folders agents may start in, {os.pathsep}-separated",
+                str(Path.home() / "Projects"),
+            ),
         )
     )
     gone = False
@@ -114,66 +115,26 @@ def _decide(
             file=sys.stderr,
         )
     # Never asked for (it's JSON); passed in, or kept.
-    accounts = (
-        options.accounts if options.accounts is not None else installed.get("ACCOUNTS")
+    accounts = pick(options.accounts, lambda: installed.get("ACCOUNTS"), lambda: "")
+    restore = pick(
+        options.restore_agents,
+        lambda: installed.get("RESTORE_AGENTS").strip().lower() not in FALSE,
+        lambda: True,
     )
-    if options.restore_agents is not None:
-        restore = options.restore_agents
-    else:
-        restore = installed.get("RESTORE_AGENTS").strip().lower() not in FALSE
-
-    # Kept, unless rotating. Nobody copies it: enrolling hands it to the gateway.
-    installed_token = installed.get("TOKEN")
-    new_token = options.rotate_token or not installed_token
-    token = secrets.token_hex(32) if new_token else installed_token
-    try:
-        check_token_format(token)
-    except ValueError:
-        raise Refused(
-            "the installed token won't do; run again with --rotate-token"
-        ) from None
-
-    config = InstallConfig(
-        token=token,
+    return Answers(
         roots=tuple(roots),
+        name=name,
         host=host,
         port=port,
-        name=name,
         herdr_bin=herdr,
         claude_config_dir=config_dir,
         trust_root=trust_root,
+        login_hint=login_hint,
+        accounts=accounts,
         restore_agents=restore,
-        accounts=accounts or "",
-        others=tuple(installed.others().items()),
+        gone=gone,
+        enrolled=enrolled,
     )
-    check_settings(config.values())
-    # Here, not where it's used: a rename on the gateway comes first.
-    if options.enrollment:
-        try:
-            parse_enrollment(options.enrollment)
-        except ValueError as error:
-            raise Refused(str(error)) from None
-    enrolled_as = enrolled.name if enrolled is not None and not gone else ""
-    # A new name is renamed on the gateway with the installed token. Not with a new token,
-    # which needs enrolling again, and that renames it too.
-    rename = (
-        options.name is not None
-        and bool(enrolled_as)
-        and name != enrolled_as
-        and not new_token
-        and installed.source == "env_file"
-    )
-    plan = Plan(
-        config,
-        login_hint,
-        installed_token,
-        new_token,
-        options.rotate_token,
-        enrolled_as,
-        gone,
-        rename,
-    )
-    return plan, service.check(plan, options)
 
 
 def _installed(service: Service) -> Installed:
@@ -198,9 +159,11 @@ def _enrolled(service: Service) -> Gateway | None:
 
 def _kept(passed: str | None, installed: Installed, key: str) -> str | None:
     """Passed in, else the installed answer (even none), else None to ask."""
-    if passed is not None:
-        return passed
-    return installed.get(key) if installed.answered(key) else None
+    return pick(
+        passed,
+        lambda: installed.get(key) if installed.answered(key) else None,
+        lambda: None,
+    )
 
 
 def _gateway_lost(system: System, enrolled: Gateway) -> bool:
@@ -250,23 +213,31 @@ def _name(
     """Passed in, else the gateway's or the installed one, else asked."""
     if passed is not None:
         try:
-            return check_name_format(passed)
+            passed = check_name_format(passed)
         except ValueError as error:
             raise Refused(f"--name {error}") from None
-    if installed:
+
+    def kept() -> str | None:
+        if not installed:
+            return None
         try:
             return check_name_format(installed)
         except ValueError as error:
             print(f"The installed name {error}.", file=sys.stderr)
-    default = default_name(system.hostname(), service.name_fallback)
-    while True:
-        name = ask(
-            read, f"This host's name in agent ids, like {default}/w1:p1", default
-        )
-        try:
-            return check_name_format(name)
-        except ValueError as error:
-            print(f"The name {error}.", file=sys.stderr)
+            return None
+
+    def asked() -> str:
+        default = default_name(system.hostname(), service.name_fallback)
+        while True:
+            name = ask(
+                read, f"This host's name in agent ids, like {default}/w1:p1", default
+            )
+            try:
+                return check_name_format(name)
+            except ValueError as error:
+                print(f"The name {error}.", file=sys.stderr)
+
+    return pick(passed, kept, asked)
 
 
 def canonical(address: str) -> str:
@@ -280,20 +251,21 @@ def canonical(address: str) -> str:
 
 def _host(passed: str | None, installed: str, system: System, service: Service) -> str:
     """Passed in, else the installed address while this host still has it, else its current one."""
-    if passed is not None:
-        host = passed
-    else:
-        installed = canonical(installed)
-        if installed and system.has_address(installed):
-            host = installed
-        else:
-            host = system.lan_address() or ""
-            if not host:
-                host = installed  # offline: kept, with the warning below
-            elif installed:
-                print(
-                    f"The LAN address is now {host} (was {installed}).", file=sys.stderr
-                )
+    installed = canonical(installed)
+
+    def current() -> str:
+        found = system.lan_address() or ""
+        if not found:
+            return installed  # offline: kept, with the warning below
+        if installed:
+            print(f"The LAN address is now {found} (was {installed}).", file=sys.stderr)
+        return found
+
+    host = pick(
+        passed,
+        lambda: installed if installed and system.has_address(installed) else None,
+        current,
+    )
     if not host:
         raise Refused(
             f"couldn't find this {service.machine}'s LAN address; pass it, e.g. --host 192.168.1.20"
@@ -316,20 +288,34 @@ def _port_number(value: str) -> int:
     return int(value)
 
 
-def _port(passed: str | None, installed: str, system: System, read: Read) -> int:
-    # A port in use is fine only when this service holds it, e.g. the version being replaced.
-    if passed is not None:
-        try:
-            port = _port_number(passed)
-        except ValueError as error:
-            raise Refused(f"--port {error}") from None
-        if (holder := system.port_holder(port)) and not system.serves(port):
-            raise Refused(f"Port {port} is in use by {holder}; pass another --port")
-        return port
+def _passed_port(passed: str, system: System) -> int:
     try:
-        port = _port_number(installed) if installed else DEFAULT_PORT
+        port = _port_number(passed)
+    except ValueError as error:
+        raise Refused(f"--port {error}") from None
+    if (holder := system.port_holder(port)) and not system.serves(port):
+        raise Refused(f"Port {port} is in use by {holder}; pass another --port")
+    return port
+
+
+def _installed_port(installed: str) -> int | None:
+    if not installed:
+        return None
+    try:
+        return _port_number(installed)
     except ValueError as error:
         raise Refused(f"the installed port {error}; pass another --port") from None
+
+
+def _port(passed: str | None, installed: str, system: System, read: Read) -> int:
+    # A port in use is fine only when this service holds it, e.g. the version being replaced.
+    port = pick(
+        None if passed is None else _passed_port(passed, system),
+        lambda: _installed_port(installed),
+        lambda: DEFAULT_PORT,
+    )
+    if passed is not None:
+        return port
     while (holder := system.port_holder(port)) and not system.serves(port):
         print(f"Port {port} is in use by {holder}.", file=sys.stderr)
         free = port + 1
@@ -350,13 +336,11 @@ def executable(path: str) -> bool:
 
 def _herdr(passed: str | None, installed: str, system: System) -> str:
     """Passed in, else the installed one, else the one found."""
-    herdr: str | None
-    if passed is not None:
-        herdr = passed
-    else:
-        herdr = (
-            installed if installed and executable(installed) else system.find_herdr()
-        )
+    herdr = pick(
+        passed,
+        lambda: installed if installed and executable(installed) else None,
+        system.find_herdr,
+    )
     if not herdr:
         raise Refused(
             "herdr not found; install it, or pass --herdr-bin /full/path/to/herdr"

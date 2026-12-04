@@ -1,6 +1,6 @@
 """What setup works with: its options, what a host and its service do, what is
-installed already, the plan setup carries out, what a service's check found, and what setup
-did since deciding."""
+installed already, the answers to its questions, the plan setup carries out, what a service's
+check found, and what setup did since deciding."""
 
 import argparse
 from collections.abc import Iterable
@@ -12,6 +12,7 @@ from agent_bridge.install.common import (
     PREFIX,
 )
 from agent_bridge.install.flow.config import InstallConfig
+from agent_bridge.state import Gateway
 
 # The AGENT_BRIDGE_* settings setup writes; the env file's others are kept.
 MANAGED = (
@@ -112,6 +113,29 @@ class Installed:
             for key, value in self.values.items()
             if value is not None and key not in managed
         }
+
+
+@dataclass(frozen=True)
+class Answers:
+    """Each setting as passed in, installed, asked for or found, checked; and what the gateway
+    said of this host."""
+
+    roots: tuple[str, ...]
+    name: str
+    host: str
+    port: int
+    herdr_bin: str
+    claude_config_dir: str
+    trust_root: str
+    # What to say at the end about logging in to Claude in the agents' config, or "".
+    login_hint: str
+    # "" for none.
+    accounts: str
+    restore_agents: bool
+    # The gateway said it has no record of this host with the installed token.
+    gone: bool
+    # The gateway this host is enrolled with, as the state file has it after the check.
+    enrolled: Gateway | None
 
 
 @dataclass(frozen=True)
