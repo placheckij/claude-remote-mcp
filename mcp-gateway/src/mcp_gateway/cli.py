@@ -29,11 +29,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from mcp_gateway.bridge import AgentBridge, BridgeError, Info
 from mcp_gateway.enrollment import PREFIX, WINDOW_S, Enrollment
+from mcp_gateway.events import WebhookState
 from mcp_gateway.fleet import Fleet, Host, version_problem
 from mcp_gateway.infra.network import is_lan
 from mcp_gateway.infra.settings import ENV_FILE
 from mcp_gateway.state.registry import NAME_PATTERN, Registry, RegistryError
-from mcp_gateway.webhook import WebhookState
 
 EXAMPLE_URL = "http://192.168.1.20:8765"
 # Where the gateway listens (setup.sh's PORT).

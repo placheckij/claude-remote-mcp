@@ -7,8 +7,9 @@ import pytest
 
 from mcp_gateway import cli
 from mcp_gateway.bridge import AgentBridge
+from mcp_gateway.events import WebhookState
 from mcp_gateway.state.registry import Registry
-from mcp_gateway.webhook import WebhookState
+from mcp_gateway.webhook import KeyCheck
 
 TOKEN = "b" * 32
 INFO = {
@@ -364,4 +365,4 @@ def test_webhook_key_prints_a_key_the_gateway_accepts(
         for word in out.split()
         if len(word) == 64 and all(c in "0123456789abcdef" for c in word)
     ]
-    WebhookState(tmp_path / "webhook.json").check_key(key, "192.168.1.20")
+    KeyCheck(WebhookState(tmp_path / "webhook.json")).check(key, "192.168.1.20")
