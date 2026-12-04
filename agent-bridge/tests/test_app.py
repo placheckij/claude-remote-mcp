@@ -1280,13 +1280,16 @@ def test_start_refuses_and_cleans_up_when_folder_untrusted(root: Path) -> None:
     assert "AGENT_BRIDGE_TRUST_ROOT and AGENT_BRIDGE_CLAUDE_CONFIG_DIR" in message
 
 
+# {anchor} is / or a drive such as D:\ (here and below): /etc has no drive, so it is not
+# an absolute path on Windows.
 @pytest.mark.parametrize(
-    "cwd", ["/etc", "{root}/../outside", "{root}/project/../../escape"]
+    "cwd", ["{anchor}etc", "{root}/../outside", "{root}/project/../../escape"]
 )
 def test_start_rejects_paths_outside_allowed_roots(root: Path, cwd: str) -> None:
     runner = FakeRunner({})
+    cwd = cwd.format(root=root, anchor=root.anchor)
     response = client(runner, root).post(
-        "/agents", headers=AUTH, json={"cwd": cwd.format(root=root), "name": "probe"}
+        "/agents", headers=AUTH, json={"cwd": cwd, "name": "probe"}
     )
     assert response.status_code == 403
     assert runner.calls == []
@@ -1743,9 +1746,9 @@ def strict_client(
 @pytest.mark.parametrize(
     "cwd",
     [
-        "/",
-        "/etc",
-        "/tmp",
+        "{anchor}",
+        "{anchor}etc",
+        "{anchor}tmp",
         "{home}",
         "{home}/other",
         "{home}/projects-evil",
@@ -1762,7 +1765,10 @@ def test_start_outside_allowed_roots_fails_without_side_effects(
     response = strict_client(runner, layout).post(
         "/agents",
         headers=AUTH,
-        json={"cwd": cwd.format(home=layout["home"]), "name": "probe"},
+        json={
+            "cwd": cwd.format(home=layout["home"], anchor=layout["home"].anchor),
+            "name": "probe",
+        },
     )
     assert response.status_code == 403
     error = response.json()["error"]
