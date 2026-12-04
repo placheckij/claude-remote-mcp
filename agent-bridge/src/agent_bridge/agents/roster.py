@@ -6,7 +6,7 @@ import asyncio
 
 from agent_bridge.agents.policy.access import Access
 from agent_bridge.agents.policy.accounts import Accounts
-from agent_bridge.agents.policy.claude_process import claude_environ
+from agent_bridge.claude_process import claude_environ
 from agent_bridge.context.reader import read_context
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import FINISHED, HerdrAgent
