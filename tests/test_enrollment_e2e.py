@@ -21,7 +21,7 @@ from agent_bridge.config import Settings as BridgeSettings
 from agent_bridge.herdr import Herdr
 from agent_bridge.state import load, load_or_create
 from mcp_gateway import cli as gateway_cli
-from mcp_gateway.config import Settings as GatewaySettings
+from mcp_gateway.infra.settings import Settings as GatewaySettings
 from mcp_gateway.server import create_app as gateway_app
 from oauth_seed import seed_access_token
 

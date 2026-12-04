@@ -19,7 +19,7 @@ from mcp.shared.auth import OAuthClientInformationFull
 from starlette.requests import Request
 from starlette.testclient import TestClient
 
-from mcp_gateway.config import Settings, StartupError
+from mcp_gateway.infra.settings import Settings, StartupError
 from mcp_gateway.oauth import GatewayOAuth, TokenStore
 from mcp_gateway.oauth.rules import (
     ACCESS_TOKEN_TTL_S,
@@ -1090,7 +1090,7 @@ def test_a_sign_in_that_cant_be_saved_changes_nothing(
 HOLD_STATE = """
 import sys
 from pathlib import Path
-from mcp_gateway.config import Settings
+from mcp_gateway.infra.settings import Settings
 from mcp_gateway.oauth import GatewayOAuth
 GatewayOAuth(Settings(oauth_passphrase="p" * 16, state_dir=Path(sys.argv[1]),
                       public_host="host"))
@@ -1175,7 +1175,7 @@ def test_a_lock_that_fails_otherwise_is_not_blamed_on_another_process(
     def no_locks(fd: int, operation: int) -> None:
         raise OSError(errno.ENOLCK, "No locks available")
 
-    monkeypatch.setattr("mcp_gateway.oauth.state_dir.fcntl.lockf", no_locks)
+    monkeypatch.setattr("mcp_gateway.infra.state_lock.fcntl.lockf", no_locks)
     with pytest.raises(
         StartupError, match=r"Can't lock .*oauth\.lock .*No locks available"
     ):

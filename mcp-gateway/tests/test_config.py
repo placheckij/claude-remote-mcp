@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from mcp_gateway.config import Settings
+from mcp_gateway.infra.settings import Settings
 
 REQUIRED = {
     "MCP_GATEWAY_OAUTH_PASSPHRASE": "p" * 24,

@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-from mcp_gateway.files import locked, read_bytes, write_json
+from mcp_gateway.infra.files import locked, read_bytes, write_json
 
 log = logging.getLogger(__name__)
 

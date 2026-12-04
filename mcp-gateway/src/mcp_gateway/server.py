@@ -5,14 +5,14 @@ Layout: tools/ (the MCP tools) → hosts.py (which agent host an id names) → b
 enrollment.py lets bridges on the LAN add themselves.
 replies.py turns agent-bridge's JSON into short speakable text. oauth/ signs the
 connector in and keeps its tokens; auth.py checks them in front of the MCP endpoint.
+webhook.py tells a LAN service about tool calls. infra/ holds what they all build on:
+state files, the state folder's lock, secret hashing, LAN address rules, settings, logging.
 """
 
 import asyncio
 import logging
-import os
 import sys
 from collections.abc import Callable
-from typing import ClassVar
 
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.datastructures import Headers
@@ -22,9 +22,10 @@ from uvicorn.config import STARTUP_FAILURE
 
 from mcp_gateway.auth import BearerAuth
 from mcp_gateway.bridge import AgentBridge, BridgeError
-from mcp_gateway.config import Settings, StartupError
 from mcp_gateway.enrollment import Enrollment, enrollment_routes
 from mcp_gateway.hosts import Hosts
+from mcp_gateway.infra.logging import configure_logging
+from mcp_gateway.infra.settings import Settings, StartupError
 from mcp_gateway.oauth import GatewayOAuth
 from mcp_gateway.registry import Registry, RegistryError
 from mcp_gateway.tools import build_server, instructions
@@ -191,42 +192,6 @@ class StatelessEdges:
             await send(message)
 
         return wrapped
-
-
-class LevelFormatter(logging.Formatter):
-    """Log lines with their level in front, like uvicorn's own (`WARNING:  …`).
-
-    Under systemd each line also starts with its syslog priority (`<4>`), which journald
-    takes off and files the line by, so `journalctl -p err` shows the errors. Every line of
-    a traceback gets it, since journald reads each line on its own.
-    """
-
-    PRIORITIES: ClassVar[dict[int, int]] = {
-        logging.DEBUG: 7,
-        logging.INFO: 6,
-        logging.WARNING: 4,
-        logging.ERROR: 3,
-        logging.CRITICAL: 2,
-    }
-
-    def __init__(self, journald: bool):
-        super().__init__("%(message)s")
-        self.journald = journald
-
-    def format(self, record: logging.LogRecord) -> str:
-        text = f"{record.levelname + ':':<10}{super().format(record)}"
-        if not self.journald:
-            return text
-        priority = self.PRIORITIES.get(record.levelno, 6)
-        return "\n".join(f"<{priority}>{line}" for line in text.splitlines())
-
-
-def configure_logging() -> None:
-    # Before the app: the MCP SDK sets up logging when its server is built, with bare
-    # messages, but only if nothing has yet. systemd sets JOURNAL_STREAM for the journal.
-    handler = logging.StreamHandler()
-    handler.setFormatter(LevelFormatter(journald="JOURNAL_STREAM" in os.environ))
-    logging.basicConfig(level=logging.INFO, handlers=[handler])
 
 
 def main() -> ASGIApp:

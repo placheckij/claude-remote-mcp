@@ -12,7 +12,6 @@ webhook_routes is POST/GET /webhook, the LAN-only way to register and to read it
 import asyncio
 import hashlib
 import hmac
-import ipaddress
 import json
 import logging
 import secrets
@@ -24,13 +23,15 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, field_validator
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from mcp_gateway.enrollment import _PRIVATE, Refused, _body, _error, _peer
-from mcp_gateway.files import locked, read_bytes, write_json
+from mcp_gateway.enrollment import Refused, _body, _error, _peer
+from mcp_gateway.infra.json_state import InvalidState, JsonState
+from mcp_gateway.infra.network import BadUrl, check_private_url
+from mcp_gateway.infra.secrets import hash_secret
 from mcp_gateway.registry import check_token
 
 log = logging.getLogger(__name__)
@@ -73,25 +74,25 @@ class WebhookState:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time):
         self.path = path
         self.clock = clock
-        self._lock_path = path.with_name("webhook.lock")
+        self._file = JsonState(path, _File)
         # Per address: wrong keys so far, and until when it is refused.
         self._failures: dict[str, int] = {}
         self._locked_until: dict[str, float] = {}
-        with locked(self._lock_path):
+        with self._file.locked():
             self._registration = self._read().registration
 
     def new_key(self) -> str:
         """A new gateway key, which replaces the old one. Only its hash is kept."""
         key = secrets.token_hex(32)
-        with locked(self._lock_path):
+        with self._file.locked():
             file = self._read()
-            file.key_sha256 = _hash(key)
-            write_json(self.path, file.model_dump())
+            file.key_sha256 = hash_secret(key)
+            self._file.write(file)
         return key
 
     def check_key(self, key: str, address: str) -> None:
         """Refuses a key that isn't the gateway's current one, counting it against `address`."""
-        with locked(self._lock_path):
+        with self._file.locked():
             key_sha256 = self._read().key_sha256
         if key_sha256 is None:
             raise Refused(
@@ -109,7 +110,7 @@ class WebhookState:
                 )
             del self._locked_until[address]
             self._failures.pop(address, None)
-        if hmac.compare_digest(_hash(key), key_sha256):
+        if hmac.compare_digest(hash_secret(key), key_sha256):
             self._failures.pop(address, None)
             return
         self._failures[address] = self._failures.get(address, 0) + 1
@@ -123,25 +124,20 @@ class WebhookState:
 
     def register(self, registration: Registration) -> None:
         """Saves `registration` in place of any earlier one."""
-        with locked(self._lock_path):
+        with self._file.locked():
             file = self._read()
             file.registration = registration
-            write_json(self.path, file.model_dump())
+            self._file.write(file)
         self._registration = registration
 
     def _read(self) -> _File:
         try:
-            return _File.model_validate_json(read_bytes(self.path))
-        except FileNotFoundError:
-            return _File()
-        except ValidationError:
+            file = self._file.read()
+        except InvalidState:
             # Unreadable: start over with no key and no registration.
             log.error("Can't read %s; starting it over.", self.path)
             return _File()
-
-
-def _hash(secret: str) -> str:
-    return hashlib.sha256(secret.encode()).hexdigest()
+        return _File() if file is None else file
 
 
 def signature(secret: str, body: bytes, timestamp: int) -> str:
@@ -340,7 +336,10 @@ def webhook_routes(
     async def register(request: Request) -> Response:
         state.check_key(_bearer(request), _peer(request))
         registration = await _body(request, Registration)
-        _check_url(registration.url)
+        try:
+            check_private_url(registration.url)
+        except BadUrl as error:
+            raise Refused(422, "bad_url", str(error)) from None
         known = await tool_names()
         for tool in registration.tools:
             if tool not in known:
@@ -388,37 +387,3 @@ def webhook_routes(
 def _bearer(request: Request) -> str:
     scheme, _, key = request.headers.get("authorization", "").partition(" ")
     return key if scheme.lower() == "bearer" else ""
-
-
-def _check_url(value: str) -> None:
-    """Refused unless an http:// URL with a private IP address as host (not loopback or
-    link-local: the gateway posts to it, and mustn't be made to post to itself or to a
-    metadata service), no credentials, query or fragment."""
-    try:
-        url = httpx.URL(value)
-    except httpx.InvalidURL:
-        url = None
-    if (
-        url is None
-        or url.scheme != "http"
-        or url.userinfo
-        or url.query
-        or url.fragment
-        or not _private(url.host)
-    ):
-        raise Refused(
-            422,
-            "bad_url",
-            "The url must be like http://192.168.1.20:9000/events: http, an IP address in a private range "
-            "(10/8, 172.16/12, 192.168/16, fc00::/7), no credentials, no query or fragment.",
-        )
-
-
-def _private(host: str) -> bool:
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    if ip.version == 6 and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-    return any(ip in network for network in _PRIVATE)
