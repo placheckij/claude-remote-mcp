@@ -6,7 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from agent_bridge.agents.service import AgentService
+from agent_bridge.agents.lifecycle import Lifecycle
 from agent_bridge.herdr import SERVER_NOT_RUNNING, Herdr, HerdrError
 from agent_bridge.restore.agents_json import _saved, _write
 from agent_bridge.restore.run import restore
@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 
 async def watch(
-    service: AgentService,
+    lifecycle: Lifecycle,
     herdr: Herdr,
     path: Path,
     interval_s: float = 30,
@@ -36,22 +36,14 @@ async def watch(
             pending = pending or await _restarted(herdr, path, answering)
             answering = True
             if pending:
-                await restore(service, herdr, path)
+                await restore(lifecycle, herdr, path)
                 # Only when it ran through: one cut short by an error starts over next round.
                 pending = False
                 seen = await snapshot(herdr)
                 restarted = True
             else:
                 restarted = False
-            await asyncio.to_thread(
-                _write,
-                path,
-                seen,
-                restarted,
-                service.stopped,
-                service.stopped_sessions,
-                service.unforgotten_sessions,
-            )
+            await asyncio.to_thread(_write, path, seen, restarted, lifecycle.ledger)
         except HerdrError as error:
             if error.code != SERVER_NOT_RUNNING:
                 # Its server still runs (a timeout, output it couldn't parse): only this round

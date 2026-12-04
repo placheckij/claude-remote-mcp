@@ -10,8 +10,8 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
-from agent_bridge.agents.service import AgentService
-from agent_bridge.app import create_app
+from agent_bridge.agents.ledger import StopLedger
+from agent_bridge.app import build_services, create_app
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrPane
 from agent_bridge.restore import agents_json, probe, restore, watch, watcher
@@ -197,7 +197,7 @@ def run(
     save(path, SavedAgents(agents=saved))
     settings.setdefault("allowed_roots", (tmp_path.resolve(),))
     herdr = Herdr(runner=runner)
-    service = AgentService(Settings(token=TOKEN, **settings), herdr)
+    service = build_services(Settings(token=TOKEN, **settings), herdr).lifecycle
     lines = asyncio.run(restore(service, herdr, path))
     assert len(lines) == len(saved)
     # A restored agent picks up where it was and waits: it is never sent a prompt.
@@ -1226,11 +1226,11 @@ def test_a_pane_stopped_while_the_restore_decides_to_keep_its_agent_doesnt_bring
     resumed = pane("w2:p1", "t-r", session=UUID, cwd=str(folder))
     runner = runner_for([resumed], **{"pane process-info --pane w2:p1": err("timeout")})
     herdr = Herdr(runner=runner)
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)),
         herdr,
         saved_path=path,
-    )
+    ).lifecycle
     save(
         path,
         SavedAgents(
@@ -1254,7 +1254,7 @@ def test_a_pane_stopped_while_the_restore_decides_to_keep_its_agent_doesnt_bring
 
     herdr.runner = stopping_during_the_second_read
     asyncio.run(restore(service, herdr, path))
-    agents_json._write(path, [], True, service.stopped, service.stopped_sessions)
+    agents_json._write(path, [], True, service.ledger)
 
     assert load(path).agents == []
 
@@ -1284,21 +1284,14 @@ def test_a_restore_kept_entry_for_a_stopped_conversation_goes_even_if_the_stops_
         raise TimeoutError("agents.json.lock is held by another process.")
 
     monkeypatch.setattr(SavedAgentsStore, "forget", held)
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)),
         Herdr(runner=runner_for([resumed])),
         saved_path=path,
-    )
+    ).lifecycle
     asyncio.run(service.stop_agent("w2:p1"))
     # The watcher's next write goes through.
-    agents_json._write(
-        path,
-        [],
-        False,
-        service.stopped,
-        service.stopped_sessions,
-        service.unforgotten_sessions,
-    )
+    agents_json._write(path, [], False, service.ledger)
 
     assert load(path).agents == []
 
@@ -1315,16 +1308,14 @@ def test_a_conversation_run_again_by_hand_after_its_stop_is_kept_when_its_restor
             agents=[entry(folder, terminal_id="t-a", pane_id="w1:p1", session_id=UUID)]
         ),
     )
-    service = AgentService(
+    service = build_services(
         settings,
         Herdr(runner=runner_for([pane(session=UUID, cwd=str(folder))])),
         saved_path=path,
-    )
+    ).lifecycle
     asyncio.run(service.stop_agent("w1:p1"))
     by_hand = entry(folder, terminal_id="t-h", pane_id="w2:p1", session_id=UUID)
-    agents_json._write(
-        path, [by_hand], False, service.stopped, service.stopped_sessions
-    )
+    agents_json._write(path, [by_hand], False, service.ledger)
     runner = runner_for(
         [pane("w2:p1", "t-h2", agent=None, cwd=str(folder))],
         **{"agent start": err("server_error")},
@@ -1332,7 +1323,7 @@ def test_a_conversation_run_again_by_hand_after_its_stop_is_kept_when_its_restor
     herdr = Herdr(runner=runner)
     service.herdr = herdr
     asyncio.run(restore(service, herdr, path))
-    agents_json._write(path, [], True, service.stopped, service.stopped_sessions)
+    agents_json._write(path, [], True, service.ledger)
 
     [kept] = load(path).agents
     assert (kept.session_id, kept.restore_failed) == (UUID, True)
@@ -1350,11 +1341,11 @@ def test_a_conversation_saved_again_by_hand_after_its_stop_is_restored(
             agents=[entry(folder, terminal_id="t-a", pane_id="w1:p1", session_id=UUID)]
         ),
     )
-    service = AgentService(
+    service = build_services(
         settings,
         Herdr(runner=runner_for([pane(session=UUID, cwd=str(folder))])),
         saved_path=path,
-    )
+    ).lifecycle
     asyncio.run(service.stop_agent("w1:p1"))
     save(
         path,
@@ -1384,9 +1375,9 @@ def test_herdrs_resume_stopped_before_the_restore_ran_isnt_started_again(
         ),
     )
     resumed = pane("w1:p1", "t-new", session=UUID, cwd=str(folder))
-    service = AgentService(
+    service = build_services(
         settings, Herdr(runner=runner_for([resumed])), saved_path=path
-    )
+    ).lifecycle
     asyncio.run(service.stop_agent("w1:p1"))
     runner = runner_for([])
     herdr = Herdr(runner=runner)
@@ -1609,9 +1600,9 @@ def test_a_pane_read_running_a_later_agents_conversation_that_exited_since_doesn
 
     save(path, SavedAgents(agents=[first, second]))
     herdr = Herdr(runner=exiting_after_the_first_start)
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)), herdr
-    )
+    ).lifecycle
     asyncio.run(restore(service, herdr, path))
 
     assert len(runner.called("agent", "start")) == 2
@@ -1645,9 +1636,9 @@ def test_a_pane_an_earlier_agent_read_running_a_later_agents_conversation_that_e
 
     save(path, SavedAgents(agents=[first, second]))
     herdr = Herdr(runner=exiting_after_the_first_start)
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)), herdr
-    )
+    ).lifecycle
     asyncio.run(restore(service, herdr, path))
 
     assert len(runner.called("agent", "start")) == 2
@@ -1689,9 +1680,9 @@ def test_a_pane_read_running_a_later_agents_conversation_that_cant_be_read_again
 
     save(path, SavedAgents(agents=[first, second]))
     herdr = Herdr(runner=failing_the_second_read)
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)), herdr
-    )
+    ).lifecycle
     asyncio.run(restore(service, herdr, path))
 
     assert len(runner.called("agent", "start")) == 1
@@ -2035,16 +2026,16 @@ def test_a_restored_agent_whose_entry_couldnt_be_written_drops_its_stale_entry(
     monkeypatch.setattr(agents_json, "_replace", unwritable)
     save(path, SavedAgents(agents=[entry(folder, session_id=UUID)]))
     herdr = Herdr(runner=runner_for([]))
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)), herdr
-    )
+    ).lifecycle
 
     [line] = asyncio.run(restore(service, herdr, path))
 
     assert "restored in w90:p1" in line and "No space left on device" in line
     # Gone for good: the watcher's next write drops it and saves the new agent instead.
-    assert service.stopped == {"t-old"}
-    agents_json._write(path, [], True, service.stopped)
+    assert service.ledger.stopped == {"t-old"}
+    agents_json._write(path, [], True, service.ledger)
     assert load(path).agents == []
 
 
@@ -2060,14 +2051,14 @@ def test_an_adopted_agent_whose_entry_couldnt_be_written_drops_its_stale_entry(
     busy = pane(session=UUID, cwd=str(folder)) | {"agent_status": "working"}
     save(path, SavedAgents(agents=[entry(folder, session_id=UUID)]))
     herdr = Herdr(runner=runner_for([busy], ["claude", "--resume", UUID]))
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)), herdr
-    )
+    ).lifecycle
 
     [line] = asyncio.run(restore(service, herdr, path))
 
     assert "No space left on device" in line
-    assert service.stopped == {"t-old"}
+    assert service.ledger.stopped == {"t-old"}
 
 
 def test_agents_json_is_read_under_its_lock_off_the_event_loop(
@@ -2119,7 +2110,7 @@ def test_the_watcher_leaves_out_an_agent_stopped_while_it_waited_for_the_file(
     @contextlib.contextmanager
     def stopped_meanwhile(self: SavedAgentsStore):
         # stop_agent marks the agent stopped and forgets it just before the watcher gets the lock.
-        rounds.service.stopped.add("t-gone")
+        rounds.service.ledger.mark_stopped("t-gone")
         with real_locked(self):
             yield
 
@@ -2150,11 +2141,11 @@ def test_an_agent_stopped_while_its_restore_starts_it_doesnt_come_back(
 
     save(path, SavedAgents(agents=[entry(folder, session_id=UUID)]))
     herdr = Herdr(runner=runner)
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)),
         herdr,
         saved_path=path,
-    )
+    ).lifecycle
 
     async def stop_meanwhile() -> None:
         await start_reached.wait()
@@ -2173,7 +2164,7 @@ def test_an_agent_stopped_while_its_restore_starts_it_doesnt_come_back(
     assert "restored in w90:p1" in line
     assert closed == ["w90:p1"]
     # The watcher's next write leaves nothing that a restart would bring back.
-    agents_json._write(path, [], True, service.stopped)
+    agents_json._write(path, [], True, service.ledger)
     assert load(path).agents == []
 
 
@@ -2189,10 +2180,10 @@ def test_an_agent_stopped_through_the_bridge_is_never_restored(
     )
     save(path, SavedAgents(agents=[entry(folder, session_id=UUID)]))
     herdr = Herdr(runner=runner)
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)), herdr
-    )
-    service.stopped.add(stopped)
+    ).lifecycle
+    service.ledger.mark_stopped(stopped)
 
     [line] = asyncio.run(restore(service, herdr, path))
 
@@ -2214,14 +2205,14 @@ def test_herdrs_resume_stopped_through_the_bridge_as_the_restore_closes_it_doesn
         **{"pane list": [ok({"panes": [resumed]}), ok({"panes": []})]},
     )
     herdr = Herdr(runner=None)
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)), herdr
-    )
+    ).lifecycle
 
     async def runner(argv) -> tuple[int, str, str]:
         if " ".join(argv[1:]).startswith(during):
             fake.calls.append(list(argv[1:]))
-            service.stopped.add("t-new")
+            service.ledger.mark_stopped("t-new")
             return err(
                 "pane_not_found" if during == "pane close" else "agent_not_found"
             )
@@ -2436,10 +2427,8 @@ class Rounds:
         self.round = 1
         self.rounds = 1
         self.restore_errors: list[Exception] = []
-        # What AgentService.stopped is to watch.
-        self.service = SimpleNamespace(
-            stopped=set(), stopped_sessions=set(), unforgotten_sessions=set()
-        )
+        # What the Lifecycle passed to watch holds.
+        self.service = SimpleNamespace(ledger=StopLedger())
         monkeypatch.setattr(watcher, "snapshot", self.snapshot)
         monkeypatch.setattr(watcher, "restore", self.restore)
 
@@ -2748,7 +2737,7 @@ def test_an_agent_stopped_during_the_snapshot_is_not_saved_again(
         found = await snapshot(herdr)
         if found:
             # stop_agent closes the pane and forgets the entry while the snapshot reads on.
-            rounds.service.stopped.add("t-gone")
+            rounds.service.ledger.mark_stopped("t-gone")
         return found
 
     monkeypatch.setattr(watcher, "snapshot", stopped_midway)
@@ -2763,7 +2752,9 @@ def test_the_watcher_drops_a_saved_agent_stopped_after_a_restore_wrote_it(
     # forget found nothing to remove.
     restored = entry(folder, terminal_id="t-restored")
     save(path, SavedAgents(agents=[restored]))
-    agents_json._write(path, [], True, {"t-restored"})
+    ledger = StopLedger()
+    ledger.mark_stopped("t-restored")
+    agents_json._write(path, [], True, ledger)
     assert load(path).agents == []
 
 
@@ -2861,9 +2852,9 @@ def watch_host(
     rounds that restored."""
     save(path, SavedAgents(agents=saved))
     herdr = Herdr(runner=host)
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)), herdr
-    )
+    ).lifecycle
     restores: list[int] = []
     current = [1]
     real_restore = watcher.restore
@@ -3044,16 +3035,17 @@ def test_an_entry_whose_forget_failed_is_dropped_by_the_next_write(
         stopped.add("t-new")
     save(path, SavedAgents(agents=saved))
     herdr = Herdr(runner=runner)
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),)), herdr
-    )
-    service.stopped |= stopped
+    ).lifecycle
+    for terminal_id in stopped:
+        service.ledger.mark_stopped(terminal_id)
 
     lines = asyncio.run(restore(service, herdr, path))
 
     assert "is held by another process" in lines[0]
-    assert "t-old" in service.stopped
-    agents_json._write(path, [], True, service.stopped)
+    assert "t-old" in service.ledger.stopped
+    agents_json._write(path, [], True, service.ledger)
     assert "t-old" not in [agent.terminal_id for agent in load(path).agents]
 
 

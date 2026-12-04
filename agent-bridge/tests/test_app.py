@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 
 from agent_bridge import host
 from agent_bridge.agents.policy.accounts import Accounts
-from agent_bridge.agents.service import AgentService
 from agent_bridge.app import build_services, create_app
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import Herdr, HerdrError, subprocess_runner
@@ -1463,7 +1462,7 @@ def test_stop_agent_forgets_saved_entry(root: Path, tmp_path: Path) -> None:
     path = tmp_path / "agents.json"
     save(path, SavedAgents(agents=[saved("t1"), saved("t2")]))
     settings = Settings(token=TOKEN, allowed_roots=(root.resolve(),))
-    service = AgentService(settings, Herdr(runner=runner), saved_path=path)
+    service = build_services(settings, Herdr(runner=runner), saved_path=path).lifecycle
 
     asyncio.run(service.stop_agent("w1:p1"))
 
@@ -1499,11 +1498,11 @@ def test_stop_agent_forgets_an_entry_a_restore_kept_for_its_conversation(
     if known_by == "saved entry":
         agents.append(saved("t1").model_copy(update={"session_id": session}))
     save(path, SavedAgents(agents=agents))
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(root.resolve(),)),
         Herdr(runner=runner),
         saved_path=path,
-    )
+    ).lifecycle
 
     asyncio.run(service.stop_agent("w1:p1"))
 
@@ -1526,15 +1525,15 @@ def test_stop_agent_succeeds_when_agents_json_cant_be_written(
         raise StateError(f"Can't write {self.path} (No space left on device).")
 
     monkeypatch.setattr(SavedAgentsStore, "forget", unwritable)
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(root.resolve(),)),
         Herdr(runner=runner),
         saved_path=tmp_path / "agents.json",
-    )
+    ).lifecycle
 
     # The pane is closed, so the stop worked; only the saved entry couldn't be dropped.
     asyncio.run(service.stop_agent("w1:p1"))
-    assert service.stopped == {"t1"}
+    assert service.ledger.stopped == {"t1"}
 
 
 def test_a_stop_that_fails_to_close_the_pane_leaves_the_agent_saved(
@@ -1550,16 +1549,16 @@ def test_a_stop_that_fails_to_close_the_pane_leaves_the_agent_saved(
     )
     path = tmp_path / "agents.json"
     save(path, SavedAgents(agents=[saved("t1")]))
-    service = AgentService(
+    service = build_services(
         Settings(token=TOKEN, allowed_roots=(root.resolve(),)),
         Herdr(runner=runner),
         saved_path=path,
-    )
+    ).lifecycle
 
     with pytest.raises(HerdrError):
         asyncio.run(service.stop_agent("w1:p1"))
     # Still running, so the watcher must keep saving it.
-    assert service.stopped == set()
+    assert service.ledger.stopped == set()
     assert [entry.terminal_id for entry in load(path).agents] == ["t1"]
 
 
@@ -2644,7 +2643,7 @@ def test_cancelling_a_start_still_closes_its_workspace(root: Path) -> None:
     settings = Settings(
         token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none"
     )
-    service = AgentService(settings, Herdr(runner=runner))
+    service = build_services(settings, Herdr(runner=runner)).lifecycle
 
     async def scenario() -> None:
         task = asyncio.create_task(

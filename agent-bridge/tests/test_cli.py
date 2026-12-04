@@ -227,7 +227,7 @@ def test_serve_reads_the_env_file_as_utf8(
     assert (
         run(capsys, "serve", run=lambda app, **options: served.update(app=app))[0] == 0
     )
-    assert served["app"].state.services.agents.settings.allowed_roots == (
+    assert served["app"].state.services.lifecycle.settings.allowed_roots == (
         root.resolve(),
     )
 

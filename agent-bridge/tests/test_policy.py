@@ -6,7 +6,7 @@ import pytest
 
 from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.agents.policy.trust import Trust
-from agent_bridge.agents.service import AgentService
+from agent_bridge.app import build_services
 from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import Herdr
 from agent_bridge.settings import Settings
@@ -27,7 +27,7 @@ def test_policy_is_built_from_settings(tmp_path: Path) -> None:
         trust_root=tmp_path,
     )
 
-    service = AgentService(settings, Herdr(runner=FakeRunner({})))
+    service = build_services(settings, Herdr(runner=FakeRunner({})))
 
     assert service.access.roots == settings.allowed_roots
     assert service.projects.access is service.access

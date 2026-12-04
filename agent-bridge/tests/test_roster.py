@@ -133,5 +133,5 @@ def test_build_services_shares_one_roster(tmp_path: Path) -> None:
 
     services = build_services(settings, Herdr(runner=FakeRunner({})), "b1")
 
-    assert services.agents.roster is services.roster
+    assert services.lifecycle.roster is services.roster
     assert services.roster.bridge_id == "b1"

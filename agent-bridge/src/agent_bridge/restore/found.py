@@ -1,6 +1,7 @@
 """What one restore found in herdr, and the searches through herdr's panes for one that
 runs a saved agent's conversation."""
 
+from collections.abc import Set
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,14 +39,14 @@ class _Found:
     # Saved agents (by terminal) whose conversation's pane was closed in this restore while
     # it still ran it: each is started whatever else may run it.
     replaced: set[str] = field(default_factory=set)
-    # Conversations stopped through the bridge (the service's set): an entry kept for one
+    # Conversations stopped through the bridge (the StopLedger's): an entry kept for one
     # would bring it back.
-    stopped_sessions: set[str] = field(default_factory=set)
+    stopped_sessions: Set[str] = field(default_factory=set)
     # Those stopped before this restore began; their stops took their entries out, so an
     # entry for one still in the file was written since, on purpose (save-agents).
     stopped_before: frozenset[str] = frozenset()
-    # Those whose stop couldn't take their entries out (the service's set).
-    unforgotten: set[str] = field(default_factory=set)
+    # Those whose stop couldn't take their entries out (the StopLedger's).
+    unforgotten: Set[str] = field(default_factory=set)
 
 
 def _terminal(pane: HerdrPane) -> str:
