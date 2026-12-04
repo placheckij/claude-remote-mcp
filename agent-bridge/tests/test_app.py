@@ -1270,7 +1270,7 @@ def test_an_untrusted_work_folder_says_to_trust_it_by_hand(
 def test_start_retries_while_the_new_shell_is_busy(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("agent_bridge.herdr.SHELL_READY_POLL_S", 0)
+    monkeypatch.setattr("agent_bridge.herdr.starting.SHELL_READY_POLL_S", 0)
     responses = start_responses(trust_dialog=False)
     responses[("agent", "start")] = [
         err("agent_pane_busy"),

@@ -5,24 +5,15 @@ parses its JSON envelopes (`{"result": ...}` or `{"error": {"code", "message"}}`
 """
 
 import asyncio
-import contextlib
 import json
 import subprocess
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import NamedTuple
 
-from agent_bridge.infra.platform import BREAKAWAY_FROM_JOB, NO_WINDOW, Os, current
+from agent_bridge.infra.platform import NO_WINDOW
 
 Runner = Callable[[Sequence[str]], Awaitable[tuple[int, str, str]]]
-
-SHELL_READY_TIMEOUT_S = 15
-SHELL_READY_POLL_S = 0.5
-TRUST_DIALOG_TEXT = "Yes, I trust this folder"
-# What Claude Code shows at startup when the account's organization turns Remote Control
-# off; the session then runs without it. Short, so a narrow pane doesn't wrap it.
-REMOTE_CONTROL_BLOCKED_TEXT = "Remote Control is disabled"
 
 WINDOWS = sys.platform == "win32"
 # Windows hands a program its arguments as one command line of at most 32,767 UTF-16
@@ -33,45 +24,9 @@ WINDOWS_COMMAND_LINE_MAX = 32_766
 ERROR_FILENAME_EXCED_RANGE = 206
 
 
-def spawn_server(binary: str, cwd: str) -> None:
-    """Starts `herdr server` in the background and leaves it running: in a new session on
-    POSIX; on Windows with a console no one sees, which the shells herdr runs share, and out
-    of the job of whatever started this (uv's launcher, a scheduled task), so it outlives it.
-    herdr refuses to start a second server, so a race costs nothing."""
-
-    def start(*, creationflags: int = 0, start_new_session: bool = False) -> None:
-        subprocess.Popen(
-            [binary, "server"],
-            cwd=cwd,
-            close_fds=True,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=creationflags,
-            start_new_session=start_new_session,
-        )
-
-    if current() is not Os.WINDOWS:
-        start(start_new_session=True)
-        return
-    # No CREATE_NEW_PROCESS_GROUP: it turns off Ctrl+C for the server and, inherited, for
-    # what runs in its panes. Its own console already keeps the starter's Ctrl+C from it.
-    try:
-        start(creationflags=NO_WINDOW | BREAKAWAY_FROM_JOB)
-    except PermissionError:
-        # A job that doesn't allow breakaway: then it starts in the job.
-        start(creationflags=NO_WINDOW)
-
-
 def command_line_length(argv: Sequence[str]) -> int:
     """How many of Windows' command-line units `argv` takes once quoted."""
     return len(subprocess.list2cmdline(argv).encode("utf-16-le")) // 2
-
-
-class Started(NamedTuple):
-    agent: dict
-    # Whether the notice start_agent was asked to watch for was on screen.
-    notice_shown: bool = False
 
 
 # herdr's code when no server answers at its socket: none is there, or the one there
@@ -254,123 +209,61 @@ class Herdr:
     async def rename_workspace(self, workspace_id: str, label: str) -> None:
         await self._json("workspace", "rename", workspace_id, label)
 
-    async def start_agent(
-        self,
-        name: str,
-        cwd: str,
-        env: dict[str, str],
-        agent_args: Sequence[str],
-        timeout_ms: int = 60_000,
-        notice: str | None = None,
-    ) -> Started:
-        """Create a workspace in `cwd` and start Claude Code in its root pane. With `notice`,
-        also say whether Claude Code showed that text while the trust dialog was looked for."""
+    async def create_workspace(self, cwd: str, label: str, env: dict[str, str]) -> dict:
         env_args = [
             arg for key, value in env.items() for arg in ("--env", f"{key}={value}")
         ]
-        created = await self._json(
+        return await self._json(
             "workspace",
             "create",
             "--cwd",
             cwd,
             "--label",
-            name,
+            label,
             "--no-focus",
             *env_args,
         )
-        workspace_id = created["workspace"]["workspace_id"]
-        pane_id = created["root_pane"]["pane_id"]
-        untrusted = HerdrError(
-            "folder_not_trusted", f"Claude Code does not trust {cwd}"
-        )
-        try:
-            try:
-                started = await self._start_when_shell_ready(
-                    name, pane_id, timeout_ms, agent_args
-                )
-            except HerdrError as error:
-                # On Windows herdr calls an agent on the trust dialog blocked, so the start
-                # fails as not ready during startup.
-                if error.code != "agent_not_ready":
-                    raise
-                try:
-                    shown = await self._on_screen(pane_id, TRUST_DIALOG_TEXT)
-                except HerdrError:
-                    raise error from None  # the start's failure, not the probe's
-                if shown == TRUST_DIALOG_TEXT:
-                    raise untrusted from error
-                raise
-            # On macOS herdr reports the agent ready while Claude's folder-trust dialog is
-            # on screen, and that dialog defaults to "No, exit": a prompt sent now would
-            # quit Claude. Refuse instead of leaving a trap. The notice is looked for in the
-            # same wait, so it costs no extra time.
-            shown = await self._on_screen(pane_id, TRUST_DIALOG_TEXT, notice)
-            if shown == TRUST_DIALOG_TEXT:
-                raise untrusted
-        except BaseException:
-            # Also on cancellation; shielded so the close itself isn't cancelled, and a
-            # failing close must not replace the reason the start failed.
-            with contextlib.suppress(Exception):
-                await asyncio.shield(self._json("workspace", "close", workspace_id))
-            raise
-        return Started(started["agent"], notice is not None and shown == notice)
 
-    async def _start_when_shell_ready(
+    async def close_workspace(self, workspace_id: str) -> None:
+        await self._json("workspace", "close", workspace_id)
+
+    async def start_in_pane(
         self, name: str, pane_id: str, timeout_ms: int, agent_args: Sequence[str]
     ) -> dict:
-        # A fresh pane's shell is still starting up, and herdr refuses `agent start`
-        # with agent_pane_busy until it considers the shell available; seen to take
-        # several seconds with a heavy zsh config.
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + SHELL_READY_TIMEOUT_S
-        while True:
-            try:
-                return await self._json(
-                    "agent",
-                    "start",
-                    name,
-                    "--kind",
-                    "claude",
-                    "--pane",
-                    pane_id,
-                    "--timeout",
-                    str(timeout_ms),
-                    "--",
-                    *agent_args,
-                )
-            except HerdrError as error:
-                if error.code != "agent_pane_busy" or loop.time() >= deadline:
-                    raise
-            await asyncio.sleep(SHELL_READY_POLL_S)
-
-    async def _on_screen(self, pane_id: str, *texts: str | None) -> str | None:
-        """The first of `texts` that shows up on the pane's screen within 5 s, else None.
-        The trust dialog comes first, so it wins when both are on screen. Each text must be
-        plain words: several are matched as one regular expression."""
-        wanted = [text for text in texts if text]
-        match = (
-            ("--match", wanted[0])
-            if len(wanted) == 1
-            else ("--regex", "|".join(wanted))
-        )
-        try:
-            result = await self._json(
-                "pane",
-                "wait-output",
+        return (
+            await self._json(
+                "agent",
+                "start",
+                name,
+                "--kind",
+                "claude",
+                "--pane",
                 pane_id,
-                "--source",
-                "visible",
-                *match,
                 "--timeout",
-                "5000",
+                str(timeout_ms),
+                "--",
+                *agent_args,
             )
-        except HerdrError as error:
-            if error.code == "timeout":
-                return None
-            raise
-        screen = f"{result.get('matched_line') or ''}\n{(result.get('read') or {}).get('text') or ''}"
-        # A match herdr doesn't describe is taken as the first text, as before notices.
-        return next((text for text in wanted if text in screen), wanted[0])
+        )["agent"]
+
+    async def wait_output(
+        self, pane_id: str, match: Sequence[str], timeout_ms: int
+    ) -> dict:
+        """Wait until the pane's visible screen shows `match`: one text is matched as it is,
+        several as one regular expression of plain words."""
+        pattern = (
+            ("--match", match[0]) if len(match) == 1 else ("--regex", "|".join(match))
+        )
+        return await self._json(
+            "pane",
+            "wait-output",
+            pane_id,
+            "--source",
+            "visible",
+            *pattern,
+            "--timeout",
+            str(timeout_ms),
+        )
 
     async def close_pane(self, pane_id: str) -> None:
         await self._json("pane", "close", pane_id)

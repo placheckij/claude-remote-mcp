@@ -15,7 +15,12 @@ from agent_bridge.claude_process import claude_environ, claude_process  # noqa: 
 from agent_bridge.config import Settings, claude_env
 from agent_bridge.context import read_context
 from agent_bridge.errors import BridgeError
-from agent_bridge.herdr import REMOTE_CONTROL_BLOCKED_TEXT, Herdr, HerdrError
+from agent_bridge.herdr import (
+    REMOTE_CONTROL_BLOCKED_TEXT,
+    Herdr,
+    HerdrError,
+    start_agent,
+)
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION, host_name, platform_name
 from agent_bridge.names import herdr_name, is_project_name, project_of
 from agent_bridge.saved_agents import SavedAgent, forget
@@ -494,8 +499,13 @@ class AgentService:
         # already closed, so one more try in a fresh workspace is safe.
         for attempt in (1, 2):
             try:
-                return await self.herdr.start_agent(
-                    name, str(folder), claude_env(config_dir), args, notice=notice
+                return await start_agent(
+                    self.herdr,
+                    name,
+                    str(folder),
+                    claude_env(config_dir),
+                    args,
+                    notice=notice,
                 )
             except HerdrError as error:
                 if error.code == "folder_not_trusted":

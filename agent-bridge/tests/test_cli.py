@@ -1122,7 +1122,7 @@ def test_start_herdr_fails_when_herdr_cant_run(
 def test_spawn_server_runs_herdr_server_detached(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from agent_bridge import herdr
+    from agent_bridge.herdr import server as herdr
 
     started: list[tuple[list[str], dict]] = []
     monkeypatch.setattr(
@@ -1154,7 +1154,7 @@ def test_spawn_server_runs_herdr_server_detached(
 def test_spawn_server_starts_in_the_job_when_it_cant_break_away(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from agent_bridge import herdr
+    from agent_bridge.herdr import server as herdr
 
     flags: list[int] = []
 
