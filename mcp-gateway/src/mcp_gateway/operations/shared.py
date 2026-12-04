@@ -4,10 +4,8 @@ and account filter, and how lists are read aloud."""
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from mcp.server.mcpserver.exceptions import ToolError
-
 from mcp_gateway.bridge import Agent, BridgeError, PromptResult
-from mcp_gateway.fleet import Fleet, Host
+from mcp_gateway.fleet import Fleet, Host, Refusal
 from mcp_gateway.replies import describe, folder, report
 
 # Asking every host for its agents (and about itself first) takes at most this long in all;
@@ -23,13 +21,13 @@ def helpers(
     Callable[[Host, PromptResult, int], str],
 ]:
     """The tools' shared steps over `fleet`: a bridge call whose BridgeError becomes a
-    ToolError, an agent's line, and a prompt's or wait's report."""
+    Refusal, an agent's line, and a prompt's or wait's report."""
 
     async def call(coro):
         try:
             return await coro
         except BridgeError as error:
-            raise ToolError(str(error)) from error
+            raise Refusal(str(error)) from error
 
     def shown(host: Host, agent: Agent) -> str:
         """describe() with the agent's id as the user gives it back."""

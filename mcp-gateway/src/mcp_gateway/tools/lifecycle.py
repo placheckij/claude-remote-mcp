@@ -25,9 +25,10 @@ from mcp_gateway.fleet import (
     NoHosts,
     version_problem,
 )
+from mcp_gateway.operations.params import AgentId, AnySender
+from mcp_gateway.operations.shared import _and, helpers
 from mcp_gateway.state.registry import NAME_PATTERN
-from mcp_gateway.tools.inputs import ACTION, RENAME, STOP, AgentId, AnySender
-from mcp_gateway.tools.shared import _and, helpers
+from mcp_gateway.tools.adapter import ACTION, RENAME, STOP
 
 
 def register(mcp: MCPServer, fleet: Fleet) -> None:
