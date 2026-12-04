@@ -20,8 +20,8 @@ from starlette.testclient import TestClient
 from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.enrollment import Refused
 from mcp_gateway.infra.settings import Settings
-from mcp_gateway.registry import Registry
 from mcp_gateway.server import create_app
+from mcp_gateway.state.registry import Registry
 from mcp_gateway.webhook import SEQ_MAX, Deliverer, Registration, WebhookState
 from oauth_seed import seed_access_token
 

@@ -7,7 +7,7 @@ import pytest
 
 from mcp_gateway import cli
 from mcp_gateway.bridge import AgentBridge
-from mcp_gateway.registry import Registry
+from mcp_gateway.state.registry import Registry
 from mcp_gateway.webhook import WebhookState
 
 TOKEN = "b" * 32

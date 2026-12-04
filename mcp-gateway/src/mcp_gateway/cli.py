@@ -32,7 +32,7 @@ from mcp_gateway.enrollment import PREFIX, WINDOW_S, Enrollment
 from mcp_gateway.hosts import Host, Hosts, version_problem
 from mcp_gateway.infra.network import is_lan
 from mcp_gateway.infra.settings import ENV_FILE
-from mcp_gateway.registry import NAME_PATTERN, Registry, RegistryError
+from mcp_gateway.state.registry import NAME_PATTERN, Registry, RegistryError
 from mcp_gateway.webhook import WebhookState
 
 EXAMPLE_URL = "http://192.168.1.20:8765"

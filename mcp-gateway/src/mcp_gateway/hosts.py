@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_gateway.bridge import INFO_TIMEOUT_S, AgentBridge, BridgeError, Info
-from mcp_gateway.registry import Bridge, Registry
+from mcp_gateway.state.registry import Bridge, Registry
 
 log = logging.getLogger(__name__)
 

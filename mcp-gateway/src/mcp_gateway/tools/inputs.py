@@ -6,7 +6,7 @@ from typing import Annotated, Any
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from mcp_gateway.registry import NAME_PATTERN
+from mcp_gateway.state.registry import NAME_PATTERN
 
 
 # Every tool sets all four hints: some directories (OpenAI's) reject a tool missing any.

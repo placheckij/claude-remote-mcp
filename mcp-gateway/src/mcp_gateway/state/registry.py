@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-from mcp_gateway.infra.files import locked, read_bytes, write_json
+from mcp_gateway.infra.json_state import InvalidState, JsonState, Stamp
 
 log = logging.getLogger(__name__)
 
@@ -111,7 +111,8 @@ class Registry:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time):
         self.path = path
         self.clock = clock
-        self._lock_path = path.with_name("bridges.lock")
+        # Changed under bridges.lock, beside bridges.json.
+        self._file = JsonState(path, _File)
         self.bridges, self._stamp = self._read()
         # The bridges as the file had them when last read, under any /info kept in memory.
         self._on_disk = self.bridges
@@ -338,15 +339,13 @@ class Registry:
         that leaves the records as they were isn't written. One that is refused or can't be
         saved leaves the file as it was, and memory takes in that file with the /info it kept
         over it before."""
-        with locked(self._lock_path):
+        with self._file.locked():
             before, stamp = self._read()
             unsaved = dict(self._unsaved)
             try:
                 bridges = change(before)
                 if bridges != before:
-                    write_json(
-                        self.path, _File(bridges=bridges).model_dump(mode="json")
-                    )
+                    self._file.write(_File(bridges=bridges))
             except BaseException:
                 self._unsaved = unsaved
                 self._take(before, stamp)
@@ -354,7 +353,7 @@ class Registry:
             # Also unwritten: `change` may have dropped /info kept in memory.
             self._take(bridges, self._file_stamp() if bridges != before else stamp)
 
-    def _take(self, bridges: list[Bridge], stamp: tuple | None) -> None:
+    def _take(self, bridges: list[Bridge], stamp: Stamp | None) -> None:
         """Memory takes in the file's bridges, with each /info update_info couldn't save on
         top while the file still has the /info it stands in for."""
         on_disk = {b.bridge_id: b.info for b in bridges}
@@ -373,35 +372,30 @@ class Registry:
         self._stamp = stamp
         self.generation += 1
 
-    def _read(self) -> tuple[list[Bridge], tuple | None]:
+    def _read(self) -> tuple[list[Bridge], Stamp | None]:
+        # Stamped first: a write after the read then shows as a change to reload().
         stamp = self._file_stamp()
         if stamp is None:
             return [], None
         try:
-            text = read_bytes(self.path)
+            state = self._file.read()
         except OSError as error:
             raise RegistryError(f"Can't read {self.path} ({error.strerror}).") from None
-        try:
-            state = _File.model_validate_json(text)
-        except ValidationError as error:
+        except InvalidState as error:
             # Without the values: a record holds a token.
-            problem = "; ".join(
-                f"{'.'.join(str(part) for part in item['loc']) or 'file'}: {item['msg']}"
-                for item in error.errors(include_input=False, include_url=False)
-            )
             raise RegistryError(
-                f"Can't read the agent hosts in {self.path} ({problem})."
+                f"Can't read the agent hosts in {self.path} ({error.describe()})."
             ) from None
+        # Gone since it was stamped: no hosts, as for a file never written.
+        if state is None:
+            return [], None
         return state.bridges, stamp
 
-    def _file_stamp(self) -> tuple | None:
+    def _file_stamp(self) -> Stamp | None:
         try:
-            status = self.path.stat()
-        except FileNotFoundError:
-            return None
+            return self._file.stamp()
         except OSError as error:
             raise RegistryError(f"Can't read {self.path} ({error.strerror}).") from None
-        return status.st_mtime_ns, status.st_size, status.st_ino
 
 
 def _check_name(name: str) -> None:

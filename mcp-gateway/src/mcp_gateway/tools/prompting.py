@@ -12,8 +12,8 @@ from pydantic import AfterValidator, Field
 
 from mcp_gateway.bridge import WAIT_MARGIN_S, BridgeError, BridgeTimeout
 from mcp_gateway.hosts import NO_HOSTS, Host, Hosts, gather_hosts, version_problem
-from mcp_gateway.registry import NAME_PATTERN
 from mcp_gateway.replies import count, handed_over, not_sent_blocked
+from mcp_gateway.state.registry import NAME_PATTERN
 from mcp_gateway.tools.inputs import (
     ACTION,
     DESTRUCTIVE,
