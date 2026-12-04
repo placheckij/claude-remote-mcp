@@ -18,6 +18,7 @@ from dotenv import dotenv_values
 from agent_bridge import cli
 from agent_bridge.cli import commands
 from agent_bridge.install import common, herdr_config, linux
+from agent_bridge.install.flow import InstallConfig, Plan, ServiceFacts
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the Linux setup uses POSIX paths"
@@ -950,3 +951,32 @@ def test_the_cli_runs_the_linux_setup_on_linux(
 
     assert (host.units / UNIT).exists()
     assert common.PREFIX + "TOKEN" in dotenv_values(host.env_file)
+
+
+def test_check_returns_facts_and_sets_no_field(host: FakeLinux) -> None:
+    service = linux.LinuxPlatform().service(host, lambda: None)
+    config = InstallConfig(
+        token="t" * 64,
+        roots=(str(host.home / "Projects"),),
+        host="192.168.1.20",
+        port=8765,
+        name="linux-2",
+        herdr_bin=str(host.herdr),
+        claude_config_dir="",
+        trust_root="",
+        restore_agents=True,
+    )
+    plan = Plan(config, "Log in to Claude", "", True, False, "", False, False)
+    before = dict(vars(service))
+
+    fresh = service.check(plan, linux.Options())
+    # An agent-bridge unit without a herdr unit: installed without a herdr service.
+    host.units.mkdir(parents=True)
+    (host.units / UNIT).write_text("[Service]\n")
+    kept = service.check(plan, linux.Options())
+    passed = service.check(plan, linux.Options(herdr_service=True))
+
+    assert vars(service) == before
+    assert fresh == ServiceFacts(herdr_service=True, login_hint="Log in to Claude")
+    assert kept == ServiceFacts(herdr_service=False, login_hint="Log in to Claude")
+    assert passed == ServiceFacts(herdr_service=True, login_hint="Log in to Claude")

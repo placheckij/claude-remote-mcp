@@ -10,10 +10,8 @@ from agent_bridge.context.relay import RELAY
 from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.infra.platform import Os, current
 from agent_bridge.install import statusline
-from agent_bridge.install.common import (
-    PREFIX,
-)
-from agent_bridge.install.flow.model import Plan, System
+from agent_bridge.install.flow.config import InstallConfig
+from agent_bridge.install.flow.model import System
 from agent_bridge.install.herdr_config import (
     default_claude_config,
     has_claude_hook,
@@ -29,11 +27,11 @@ HOOK_MISSING = (
 )
 
 
-def _herdr_resume(plan: Plan, system: System) -> None:
+def _herdr_resume(config: InstallConfig, system: System) -> None:
     """With agent-bridge bringing agents back, herdr's own resume goes off and its Claude hook
     goes into the agents' configs, so each comes back in its own conversation. Without, herdr's
     resume comes back on. Only warns: agents still start without either."""
-    if plan.values[f"{PREFIX}RESTORE_AGENTS"] != "true":
+    if not config.restore_agents:
         _give_herdr_its_resume_back()
         return
     for path in herdr_config_paths():
@@ -53,8 +51,8 @@ def _herdr_resume(plan: Plan, system: System) -> None:
                 "to false there, or herdr brings each agent back a second time",
                 file=sys.stderr,
             )
-    herdr = plan.values[f"{PREFIX}HERDR_BIN"]
-    for config_dir in hook_config_dirs(plan.values):
+    herdr = config.herdr_bin
+    for config_dir in hook_config_dirs(config.values()):
         if has_claude_hook(config_dir):
             continue
         code: int
@@ -96,7 +94,7 @@ def relay_path(command: str) -> Path:
     return Path(command).with_name(name)
 
 
-def _context_relay(values: dict[str, str], system: System) -> None:
+def _context_relay(config: InstallConfig, system: System) -> None:
     """The agents' configs' status line goes through the relay, so agent_details can say how full
     each agent's context is. Only warns: agents run the same without it."""
     relay = relay_path(system.command())
@@ -107,7 +105,7 @@ def _context_relay(values: dict[str, str], system: System) -> None:
             file=sys.stderr,
         )
         return
-    for config_dir in hook_config_dirs(values):
+    for config_dir in hook_config_dirs(config.values()):
         try:
             if statusline.install(config_dir, relay) == "written":
                 print(

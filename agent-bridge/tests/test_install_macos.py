@@ -20,6 +20,7 @@ from agent_bridge.cli import commands
 from agent_bridge.context.relay import encode
 from agent_bridge.gateway import ENROLL_AGAIN
 from agent_bridge.install import common, herdr_config, macos
+from agent_bridge.install.flow import InstallConfig, Plan, ServiceFacts
 from agent_bridge.settings import check_name_format
 
 # POSIX paths and file modes; the Windows setup is its own.
@@ -2317,3 +2318,30 @@ def test_setup_and_uninstall_are_not_for_other_platforms(
         f"agent-bridge {command} is for macOS, Linux and Windows"
         in capsys.readouterr().err
     )
+
+
+def test_check_returns_facts_and_sets_no_field(mac: FakeMac) -> None:
+    service = macos.MacPlatform().service(mac, lambda: None)
+    service.no_herdr_agent.parent.mkdir(parents=True)
+    service.no_herdr_agent.write_text("setup --no-herdr-service\n")
+    config = InstallConfig(
+        token="t" * 64,
+        roots=(str(mac.home / "Projects"),),
+        host="192.168.1.20",
+        port=8765,
+        name="studio",
+        herdr_bin=str(mac.herdr),
+        claude_config_dir="",
+        trust_root="",
+        restore_agents=True,
+    )
+    plan = Plan(config, "Log in to Claude", "", True, False, "", False, False)
+    before = dict(vars(service))
+
+    facts = service.check(plan, macos.Options())
+    passed = service.check(plan, macos.Options(herdr_service=True))
+
+    assert vars(service) == before
+    # Off after --no-herdr-service unless passed, as the herdr_service field was.
+    assert facts == ServiceFacts(herdr_service=False, login_hint="Log in to Claude")
+    assert passed == ServiceFacts(herdr_service=True, login_hint="Log in to Claude")

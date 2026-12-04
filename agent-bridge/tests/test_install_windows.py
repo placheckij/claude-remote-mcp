@@ -20,6 +20,7 @@ from agent_bridge import cli
 from agent_bridge.cli import commands
 from agent_bridge.install import common, herdr_config, windows
 from agent_bridge.install.common import Refused
+from agent_bridge.install.flow import InstallConfig, Plan, ServiceFacts
 from agent_bridge.install.windows import Listener, machine
 
 ENROLLMENT = "crm1@10.0.0.1:8766#" + "a" * 24
@@ -1606,9 +1607,20 @@ def test_a_marker_that_cant_be_written_stops_before_the_task_is_disabled(
 
     monkeypatch.setattr(Path, "write_text", full_disk)
     service = windows.WindowsService(host, lambda: None)
+    config = InstallConfig(
+        token="t" * 64,
+        roots=(str(host.home / "Projects"),),
+        host="192.168.1.20",
+        port=0,
+        name="windows",
+        herdr_bin=str(host.herdr),
+        claude_config_dir="",
+        trust_root="",
+        restore_agents=True,
+    )
 
     with pytest.raises(Refused, match="can't write"):
-        service.start()
+        service.start(config)
 
     assert host.ran("schtasks") == []
     assert host.task_on
@@ -1953,3 +1965,50 @@ def test_upgrade_as_another_account_than_the_desktops_is_refused(
         windows.stop_for_upgrade(host, *upgrade_paths(host))
 
     assert host.ran("schtasks") == []
+
+
+def windows_plan(host: FakeWindows, config_dir: str, login_hint: str) -> Plan:
+    config = InstallConfig(
+        token="t" * 64,
+        roots=(str(host.home / "Projects"),),
+        host="192.168.1.20",
+        port=8765,
+        name="windows",
+        herdr_bin=str(host.herdr),
+        claude_config_dir=config_dir,
+        trust_root="",
+        restore_agents=True,
+    )
+    return Plan(config, login_hint, "", True, False, "", False, False)
+
+
+def test_check_returns_facts_and_sets_no_field(host: FakeWindows) -> None:
+    service = windows.WindowsService(host, lambda: None)
+    host.paths.no_herdr_task.parent.mkdir(parents=True)
+    host.paths.no_herdr_task.write_text("setup --no-herdr-service\n")
+    plan = windows_plan(host, "", "")
+    before = dict(vars(service))
+
+    facts = service.check(plan, windows.Options())
+    passed = service.check(plan, windows.Options(herdr_service=True))
+
+    assert vars(service) == before
+    # Off after --no-herdr-service unless passed, as the herdr_service field was.
+    assert facts == ServiceFacts(herdr_service=False, login_hint="")
+    assert passed == ServiceFacts(herdr_service=True, login_hint="")
+
+
+def test_windows_facts_say_how_to_log_in_from_powershell(host: FakeWindows) -> None:
+    service = windows.WindowsService(host, lambda: None)
+    config_dir = str(host.home / ".claude-agents")
+
+    not_logged_in = service.check(
+        windows_plan(host, config_dir, "Log in to Claude"), windows.Options()
+    )
+    logged_in = service.check(windows_plan(host, config_dir, ""), windows.Options())
+
+    assert not_logged_in.login_hint == (
+        "Log in to Claude once in the agents' config, or new agents can't start. In "
+        f"PowerShell:\n  $env:CLAUDE_CONFIG_DIR = '{config_dir}'; claude"
+    )
+    assert logged_in.login_hint == ""

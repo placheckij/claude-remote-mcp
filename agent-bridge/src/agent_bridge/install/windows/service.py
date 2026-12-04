@@ -11,7 +11,7 @@ from dotenv import dotenv_values
 
 from agent_bridge.install import flow
 from agent_bridge.install.common import PREFIX, Read, Refused, ask
-from agent_bridge.install.flow import Options, Plan
+from agent_bridge.install.flow import InstallConfig, Options, Plan, ServiceFacts
 from agent_bridge.install.windows.firewall import (
     firewall_rule_commands,
     remove_rule_command,
@@ -41,17 +41,12 @@ class WindowsService:
     name_fallback: str = "pc"
     # How often the task tries again, e.g. until the LAN address exists.
     retries: str = "every minute"
-    host: str = ""
-    port: int = 0
     # The port the bridge being replaced had, to stop it there.
     installed_port: int = 0
     # The task as it was, to put back when setup stops after stopping it.
     previous: str | None = None
     # abandon() ran: flow's refusal handler and setup()'s finally both call it.
     abandoned: bool = False
-    # The task that starts herdr's server at logon, and the herdr it starts.
-    herdr_service: bool = True
-    herdr: str = ""
     # Lines for the end: what setup couldn't do.
     notes: list[str] = field(default_factory=list)
 
@@ -75,16 +70,16 @@ class WindowsService:
             self.paths.state,
         )
 
-    def _herdr_xml(self) -> str:
+    def _herdr_xml(self, herdr: str) -> str:
         return herdr_task_xml(
             self.system.user(),
             self.system.service_command(),
-            self.herdr,
+            herdr,
             self.paths.log,
             self.paths.state,
         )
 
-    def check(self, plan: Plan, options: Options) -> None:
+    def check(self, plan: Plan, options: Options) -> ServiceFacts:
         # The task gets your lasting environment, where these win over the env file.
         for scope, names in self.system.lasting_settings().items():
             target = "Machine" if scope == "machine" else "User"
@@ -111,24 +106,24 @@ class WindowsService:
                 "reinstall the package with agent-bridge stopped (uv tool install --reinstall "
                 "claude-remote-mcp-agent-bridge), then run agent-bridge setup again"
             )
-        # Kept as the last setup left it unless passed: off only after --no-herdr-service.
+        # The task that starts herdr's server at logon. Kept as the last setup left it unless
+        # passed: off only after --no-herdr-service.
         if options.herdr_service is not None:
-            self.herdr_service = options.herdr_service
+            herdr_service = options.herdr_service
         else:
-            self.herdr_service = not self.paths.no_herdr_task.exists()
-        self.herdr = plan.values[f"{PREFIX}HERDR_BIN"]
+            herdr_service = not self.paths.no_herdr_task.exists()
         # Refused here, before anything changes, rather than when the tasks are registered.
         self._xml()
-        if self.herdr_service:
-            self._herdr_xml()
+        if herdr_service:
+            self._herdr_xml(plan.config.herdr_bin)
+        login_hint = ""
         if plan.login_hint:
-            config = plan.values[f"{PREFIX}CLAUDE_CONFIG_DIR"]
-            plan.login_hint = (
+            config = plan.config.claude_config_dir
+            login_hint = (
                 "Log in to Claude once in the agents' config, or new agents can't start. In "
                 f"PowerShell:\n  $env:CLAUDE_CONFIG_DIR = {quoted(config)}; claude"
             )
-        self.host = plan.values[f"{PREFIX}HOST"]
-        self.port = int(plan.values[f"{PREFIX}PORT"])
+        return ServiceFacts(herdr_service=herdr_service, login_hint=login_hint)
 
     def prepare(self) -> None:
         self.previous = self.system.task()
@@ -163,22 +158,22 @@ class WindowsService:
                 file=sys.stderr,
             )
 
-    def install(self, plan: Plan) -> None:
-        self._firewall()
-        if self.herdr_service:
-            self._herdr_task()
+    def install(self, config: InstallConfig, facts: ServiceFacts) -> None:
+        self._firewall(config.host, config.port)
+        if facts.herdr_service:
+            self._herdr_task(config.herdr_bin)
         else:
             self._no_herdr_task()
 
-    def _herdr_task(self) -> None:
+    def _herdr_task(self, herdr: str) -> None:
         """Registers the task that starts herdr's server at logon. Registering it runs it once,
         which starts the server unless one runs; a running one is never restarted."""
         print(
             f"\n==> The scheduled task {HERDR_TASK}, which starts herdr's server at every logon"
         )
-        running = self.system.herdr_running(self.herdr)
+        running = self.system.herdr_running(herdr)
         if not self.system.register(
-            self._herdr_xml(), self.paths.herdr_task_file, HERDR_TASK
+            self._herdr_xml(herdr), self.paths.herdr_task_file, HERDR_TASK
         ):
             raise Refused(f"schtasks couldn't register the task {HERDR_TASK}")
         with contextlib.suppress(OSError):
@@ -189,7 +184,7 @@ class WindowsService:
         print("Starting herdr's server")
         for _ in range(HERDR_LOOKS):
             self.system.sleep(0.5)
-            if self.system.herdr_running(self.herdr):
+            if self.system.herdr_running(herdr):
                 print("ok")
                 return
         print(
@@ -230,8 +225,8 @@ class WindowsService:
                 f"The scheduled task {HERDR_TASK} is still there (see above)."
             )
 
-    def _firewall(self) -> None:
-        print(f"\n==> Firewall rule for TCP {self.port}, on Private networks only")
+    def _firewall(self, host: str, port: int) -> None:
+        print(f"\n==> Firewall rule for TCP {port}, on Private networks only")
         commands = []
         if self.system.firewall_rule() != (
             True,
@@ -239,14 +234,14 @@ class WindowsService:
             "Allow",
             "Private",
             "TCP",
-            str(self.port),
+            str(port),
         ):
-            commands.append(firewall_rule_commands(self.port))
-        network = self.system.network(self.host)
+            commands.append(firewall_rule_commands(port))
+        network = self.system.network(host)
         if network is not None and network[1] == "Public":
             index, _, name = network
             print(
-                f"Windows treats the network {self.host} is on ({name}) as Public, where the rule doesn't apply, "
+                f"Windows treats the network {host} is on ({name}) as Public, where the rule doesn't apply, "
                 "so the gateway couldn't reach agent-bridge. On your own network, make it Private."
             )
             if (
@@ -264,7 +259,7 @@ class WindowsService:
                 )
         elif network is not None and network[1] != "Private":
             print(
-                f"warning: the network {self.host} is on is {network[1]}; the rule applies only on Private "
+                f"warning: the network {host} is on is {network[1]}; the rule applies only on Private "
                 "networks",
                 file=sys.stderr,
             )
@@ -291,9 +286,9 @@ class WindowsService:
             "The firewall step wasn't done (see above), so the gateway can't reach agent-bridge yet."
         )
 
-    def start(self) -> None:
+    def start(self, config: InstallConfig) -> None:
         print(f"\n==> Starting the scheduled task {TASK}")
-        self._stop((self.port, self.installed_port))
+        self._stop((config.port, self.installed_port))
         print(
             "If Windows asks whether to let Python through the firewall, allow it on Private networks: Cancel "
             "adds a rule that blocks Python, which wins over setup's rule."
@@ -370,18 +365,18 @@ class WindowsService:
                     break
                 self.system.sleep(0.5)
 
-    def done(self, url: str) -> list[str]:
+    def done(self, url: str, config: InstallConfig, facts: ServiceFacts) -> list[str]:
         lines = [
             f"Done. agent-bridge listens on {url} and starts at every logon.",
             f"herdr's server starts at every logon too (the task {HERDR_TASK})."
-            if self.herdr_service
+            if facts.herdr_service
             else "Open herdr after each logon: its server must run for agents to start.",
             f"If a check failed: see its log, {self.paths.log} (herdr failing means its server isn't running).",
         ]
         program = next(
             (
                 listener.path
-                for listener in self.system.listeners(self.port)
+                for listener in self.system.listeners(config.port)
                 if is_bridge(listener.command_line) and listener.path
             ),
             "",

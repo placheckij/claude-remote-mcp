@@ -1,5 +1,6 @@
 """What setup works with: its options, what a host and its service do, what is
-installed already, and the plan setup carries out."""
+installed already, the plan setup carries out, what a service's check found, and what setup
+did since deciding."""
 
 import argparse
 from collections.abc import Iterable
@@ -10,6 +11,7 @@ from typing import Protocol
 from agent_bridge.install.common import (
     PREFIX,
 )
+from agent_bridge.install.flow.config import InstallConfig
 
 # The AGENT_BRIDGE_* settings setup writes; the env file's others are kept.
 MANAGED = (
@@ -112,11 +114,11 @@ class Installed:
         }
 
 
-@dataclass
+@dataclass(frozen=True)
 class Plan:
-    """What setup decided before changing anything, and what it did with the gateway since."""
+    """What setup decided before changing anything."""
 
-    values: dict[str, str]
+    config: InstallConfig
     login_hint: str
     installed_token: str
     new_token: bool
@@ -127,23 +129,40 @@ class Plan:
     gone: bool
     # A new name, to rename on the gateway with the installed token.
     rename: bool
+
+    @property
+    def name(self) -> str:
+        return self.config.name
+
+
+@dataclass
+class Progress:
+    """What setup did since deciding: the settings as written now, and what it did with the
+    gateway."""
+
+    config: InstallConfig
     enrollment: str = ""
     renamed: str = ""
     # Renamed on the gateway, but the state file still has the old name.
     unsaved_name: str = ""
 
-    @property
-    def name(self) -> str:
-        return self.values[f"{PREFIX}NAME"]
-
-    @property
-    def renaming(self) -> bool:
+    def renaming(self, plan: Plan) -> bool:
         """A new name the gateway doesn't have yet."""
         return (
-            bool(self.enrolled_as)
-            and self.name != self.enrolled_as
+            bool(plan.enrolled_as)
+            and self.config.name != plan.enrolled_as
             and not self.renamed
         )
+
+
+@dataclass(frozen=True)
+class ServiceFacts:
+    """What a service's check found, before anything changes."""
+
+    # A service (a task, a launch agent, a unit) starts herdr's server.
+    herdr_service: bool
+    # What to say at the end about logging in to Claude in the agents' config, or "".
+    login_hint: str
 
 
 @dataclass
@@ -173,18 +192,21 @@ class Service(Protocol):
     @property
     def state_file(self) -> Path: ...
 
-    # Refuses what this platform can't install; nothing has changed yet.
-    def check(self, plan: Plan, options: Options) -> None: ...
+    # Refuses what this platform can't install, and says what it found; nothing has changed
+    # yet.
+    def check(self, plan: Plan, options: Options) -> ServiceFacts: ...
     # Right before the env file is written, e.g. to stop a service that holds files open.
     def prepare(self) -> None: ...
     # When setup stops after prepare(), e.g. to put back what it stopped.
     def abandon(self) -> None: ...
     # Installs the service, once the env file is written.
-    def install(self, plan: Plan) -> None: ...
-    # (Re)starts the service with the env file as it is.
-    def start(self) -> None: ...
+    def install(self, config: InstallConfig, facts: ServiceFacts) -> None: ...
+    # (Re)starts the service with the env file as it is, which has `config`.
+    def start(self, config: InstallConfig) -> None: ...
     # The first lines of the summary: where it listens, when it starts, where its log is.
-    def done(self, url: str) -> list[str]: ...
+    def done(
+        self, url: str, config: InstallConfig, facts: ServiceFacts
+    ) -> list[str]: ...
     # Stops and removes the service, and its files but the env and state files.
     def remove(self) -> None: ...
     # The folders the env and state files are in, removed when nothing else is left there.
