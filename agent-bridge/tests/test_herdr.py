@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import sysconfig
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -148,7 +149,10 @@ def test_herdr_gets_no_console_window(tmp_path: Path) -> None:
         "open(sys.argv[1], 'w').write(f'{code} {stdout.strip()}')\n"
     )
     pythonw = Path(sys._base_executable).with_name("pythonw.exe")
-    env = {**os.environ, "PYTHONPATH": str(Path(herdr.__file__).parents[2])}
+    # The base interpreter doesn't see the venv: the package imports pydantic.
+    paths = {Path(herdr.__file__).parents[2]}
+    paths |= {Path(sysconfig.get_path(name)) for name in ("purelib", "platlib")}
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(map(str, sorted(paths)))}
     subprocess.run([pythonw, script, out], env=env, timeout=60, check=True)
     assert out.read_text() == "0 0"
 
