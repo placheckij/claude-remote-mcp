@@ -633,54 +633,6 @@ def test_a_herdr_unit_that_doesnt_start_is_a_warning(host: FakeLinux, capsys) ->
     )
 
 
-# --- Settings in ~/.env, which serve reads in the unit's working folder ----------------
-
-
-def test_settings_in_the_home_folders_env_are_checked_too(
-    host: FakeLinux, capsys
-) -> None:
-    (host.home / ".env").write_text("AGENT_BRIDGE_MAX_AGENTS=abc\n")
-
-    run = setup(host, capsys, *every_flag(host))
-
-    assert run.code == 1
-    assert f"with the settings in {host.home / '.env'}" in run.out
-    assert not host.env_file.exists()
-
-
-def test_valid_settings_in_the_home_folders_env_are_a_warning(
-    host: FakeLinux, capsys
-) -> None:
-    (host.home / ".env").write_text("AGENT_BRIDGE_MAX_AGENTS=3\nOTHER=x\n")
-
-    run = setup(host, capsys, *every_flag(host))
-
-    assert run.code == 0, run.out
-    assert f"also reads the settings in {host.home / '.env'}" in run.out
-
-
-def test_a_home_folder_env_that_isnt_utf_8_is_left_alone(
-    host: FakeLinux, capsys
-) -> None:
-    (host.home / ".env").write_bytes(b"NAME=caf\xe9\n")
-
-    run = setup(host, capsys, *every_flag(host))
-
-    assert run.code == 0, run.out
-    assert ".env" not in run.out
-
-
-def test_a_home_folder_env_without_settings_is_left_alone(
-    host: FakeLinux, capsys
-) -> None:
-    (host.home / ".env").write_text("OTHER=x\n")
-
-    run = setup(host, capsys, *every_flag(host))
-
-    assert run.code == 0, run.out
-    assert ".env" not in run.out
-
-
 # --- Re-runs and taking over a setup.sh install ---------------------------------------
 
 

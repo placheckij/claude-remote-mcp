@@ -948,32 +948,18 @@ class FakeSetup:
         self.killed = True
 
 
-@pytest.mark.parametrize(("platform", "cwd"), [("darwin", "/"), ("linux", "/")])
-def test_the_new_setup_runs_from_the_root_on_posix(
-    monkeypatch: pytest.MonkeyPatch, platform: str, cwd: str
+@pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
+def test_the_new_setup_runs_from_the_temp_folder(
+    monkeypatch: pytest.MonkeyPatch, platform: str
 ) -> None:
-    # Not the shared /tmp, where another user could plant the legacy .env agent-bridge reads.
     seen = {}
     monkeypatch.setattr(upgrade.subprocess, "Popen", FakeSetup(seen))
     real = upgrade.RealSystem()
     real.platform = platform
 
     assert real.run_installed("/b/agent-bridge", "setup") == 0
-    assert seen["cwd"] == cwd
-    assert seen["argv"] == ["/b/agent-bridge", "setup"]
-
-
-def test_the_new_setup_runs_from_the_temp_folder_on_windows(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen = {}
-    monkeypatch.setattr(upgrade.subprocess, "Popen", FakeSetup(seen))
-    real = upgrade.RealSystem()
-    real.platform = "win32"
-
-    real.run_installed("C:/b/agent-bridge.exe", "setup")
-
     assert seen["cwd"] == upgrade.tempfile.gettempdir()
+    assert seen["argv"] == ["/b/agent-bridge", "setup"]
 
 
 def test_ctrl_c_lets_the_new_setup_finish_putting_things_back(

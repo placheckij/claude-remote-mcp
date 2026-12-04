@@ -11,7 +11,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 from base64 import b64encode
 from pathlib import Path
@@ -412,7 +411,7 @@ class WindowsSystem:
 
     def bridge(self, *args: str, capture: bool = False) -> tuple[int, str]:
         """Runs the installed agent-bridge with no AGENT_BRIDGE_* in its environment, as the task
-        would, in UTF-8 mode and away from a .env in the current folder."""
+        would, in UTF-8 mode."""
         environment = {
             name: value
             for name, value in os.environ.items()
@@ -425,7 +424,6 @@ class WindowsSystem:
             result = subprocess.run(
                 [self.command(), *args],
                 env=environment,
-                cwd=tempfile.gettempdir(),
                 encoding="utf-8",
                 errors="replace",
                 stdout=subprocess.PIPE if capture else None,
