@@ -380,3 +380,54 @@ def test_setup_refuses_a_passphrase_starting_or_ending_with_a_space(
         int(refused),
         refused,
     )
+
+
+# setup.sh's check of a sign-in lifetime passed in, run on its own.
+DAYS_START = "if [[ -n ${MCP_GATEWAY_REFRESH_TOKEN_DAYS:-} ]]; then"
+DAYS_CHECK = (
+    DAYS_START
+    + SCRIPT.read_text().split(DAYS_START, 1)[1].split("\nfi\n", 1)[0]
+    + "\nfi"
+)
+
+
+@needs_bash
+@pytest.mark.parametrize(
+    ("days", "refused"),
+    [
+        ("1", False),
+        ("90", False),
+        ("365", False),
+        ("0", True),
+        ("366", True),
+        ("030", True),
+        ("1.5", True),
+        ("thirty", True),
+    ],
+)
+def test_setup_refuses_a_sign_in_lifetime_the_gateway_would_refuse(
+    days: str, refused: bool
+) -> None:
+    # Checked before installing anything: the gateway would otherwise fail to start.
+    script = "\n".join(['die() { echo "$*"; exit 1; }', DAYS_CHECK])
+    env = {**os.environ, "MCP_GATEWAY_REFRESH_TOKEN_DAYS": days}
+    result = subprocess.run(
+        ["bash", "-c", script], env=env, capture_output=True, text=True
+    )
+
+    assert (result.returncode, "from 1 to 365" in result.stdout) == (
+        int(refused),
+        refused,
+    )
+
+
+def test_setup_keeps_the_sign_in_lifetime_and_writes_it_only_when_set() -> None:
+    text = SCRIPT.read_text()
+    assert (
+        'REFRESH_TOKEN_DAYS="${MCP_GATEWAY_REFRESH_TOKEN_DAYS:-$(env_value '
+        'MCP_GATEWAY_REFRESH_TOKEN_DAYS)}"'
+    ) in text
+    assert (
+        '[[ -z $REFRESH_TOKEN_DAYS ]] || echo "MCP_GATEWAY_REFRESH_TOKEN_DAYS='
+        '$REFRESH_TOKEN_DAYS" >>"$ENV_FILE"'
+    ) in text

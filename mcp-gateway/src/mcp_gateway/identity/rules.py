@@ -8,6 +8,7 @@ SCOPE = "agents"
 REDIRECT_URIS = frozenset({"https://claude.ai/api/mcp/auth_callback"})
 LOGIN_PATH = "/login"
 ACCESS_TOKEN_TTL_S = 3600
+# The default; the gateway takes it from MCP_GATEWAY_REFRESH_TOKEN_DAYS (Settings).
 REFRESH_TOKEN_TTL_S = 90 * 24 * 3600
 CODE_TTL_S = 300
 LOGIN_TTL_S = 600

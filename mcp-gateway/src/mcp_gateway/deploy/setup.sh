@@ -17,7 +17,8 @@
 # or export them; mcp-gateway setup passes them on. Optional: AGENT_BRIDGE_URL
 # (an agent host to add now; its token is asked for, or AGENT_BRIDGE_TOKEN), TUNNEL_NAME
 # (claude-remote), PORT (8766), MCP_GATEWAY_OAUTH_PASSPHRASE (use this sign-in passphrase
-# instead of generating one), ROTATE_PASSPHRASE=1.
+# instead of generating one), ROTATE_PASSPHRASE=1, MCP_GATEWAY_REFRESH_TOKEN_DAYS (how long
+# the connector stays signed in unused, 1-365; default 90; kept by later runs).
 
 set -euo pipefail
 
@@ -94,6 +95,11 @@ if [[ -n ${MCP_GATEWAY_OAUTH_PASSPHRASE:-} ]]; then
   [[ $MCP_GATEWAY_OAUTH_PASSPHRASE != " "* && $MCP_GATEWAY_OAUTH_PASSPHRASE != *" " ]] \
     || die "MCP_GATEWAY_OAUTH_PASSPHRASE can't start or end with a space"
 fi
+if [[ -n ${MCP_GATEWAY_REFRESH_TOKEN_DAYS:-} ]]; then
+  DAYS_PROBLEM="MCP_GATEWAY_REFRESH_TOKEN_DAYS must be a whole number of days from 1 to 365"
+  [[ $MCP_GATEWAY_REFRESH_TOKEN_DAYS =~ ^[1-9][0-9]{0,2}$ ]] || die "$DAYS_PROBLEM"
+  ((MCP_GATEWAY_REFRESH_TOKEN_DAYS <= 365)) || die "$DAYS_PROBLEM"
+fi
 
 # --- Packages ------------------------------------------------------------------------
 
@@ -165,12 +171,16 @@ if [[ -z $PASSPHRASE ]]; then
   PASSPHRASE="$(openssl rand -hex 12 | sed 's/..../&-/g; s/-$//')"
   PASSPHRASE_SOURCE=new
 fi
+# A sign-in lifetime passed in wins; otherwise the last run's stays. Unset: the gateway's
+# default.
+REFRESH_TOKEN_DAYS="${MCP_GATEWAY_REFRESH_TOKEN_DAYS:-$(env_value MCP_GATEWAY_REFRESH_TOKEN_DAYS)}"
 umask 027
 cat >"$ENV_FILE" <<EOF
 MCP_GATEWAY_OAUTH_PASSPHRASE=$PASSPHRASE
 MCP_GATEWAY_STATE_DIR=$STATE_DIR
 MCP_GATEWAY_PUBLIC_HOST=$PUBLIC_HOST
 EOF
+[[ -z $REFRESH_TOKEN_DAYS ]] || echo "MCP_GATEWAY_REFRESH_TOKEN_DAYS=$REFRESH_TOKEN_DAYS" >>"$ENV_FILE"
 umask 022
 chown root:"$SERVICE_USER" "$ENV_FILE"
 chmod 0640 "$ENV_FILE"

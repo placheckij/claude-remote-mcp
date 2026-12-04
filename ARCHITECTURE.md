@@ -32,7 +32,7 @@ Cloudflare Tunnel. See [mcp-gateway/README.md](mcp-gateway/README.md).
 
 - **OAuth.** It is its own authorization server for one user: claude.ai registers
   itself, and the user signs in once with a passphrase. Access tokens last an hour and
-  refresh tokens 90 days, replaced on every refresh.
+  refresh tokens 90 days (configurable), replaced on every refresh.
 - **Authentication.** Every `/mcp` request needs a valid access token. The tunnel only
   publishes `/mcp` and the OAuth paths, and the server only accepts its own hostname (or
   a loopback one) and requests from claude.ai or claude.com (or with no origin).

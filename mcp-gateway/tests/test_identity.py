@@ -312,6 +312,27 @@ def test_an_expired_access_token_is_refused_and_refresh_still_works(
     assert list_tools(client, renewed["access_token"]).status_code == 200
 
 
+def test_a_refresh_token_lasts_the_configured_days(
+    tmp_path: Path, clock: Clock
+) -> None:
+    configured = settings(tmp_path).model_copy(update={"refresh_token_days": 2})
+    oauth = GatewayOAuth(configured, clock=clock)
+    with TestClient(
+        create_app(configured, oauth=oauth),
+        base_url=f"https://{HOST}",
+        follow_redirects=False,
+        client=("127.0.0.1", 50000),
+    ) as client:
+        client_id, tokens = connect(client)
+        clock.now += 2 * 24 * 3600 - 1
+        renewed = refresh(client, client_id, tokens["refresh_token"])
+        assert renewed.status_code == 200, renewed.text
+        # Each refresh starts the days again; unused for longer, the sign-in ends.
+        clock.now += 2 * 24 * 3600 + 1
+        expired = refresh(client, client_id, renewed.json()["refresh_token"])
+        assert (expired.status_code, expired.json()["error"]) == (400, "invalid_grant")
+
+
 def test_a_refresh_token_belongs_to_its_client(client: TestClient) -> None:
     _, tokens = connect(client)
     other = register(client)["client_id"]
