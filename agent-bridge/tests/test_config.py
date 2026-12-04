@@ -13,7 +13,7 @@ TOKEN = "t" * 32
 
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    # from_env reads .env from the working directory; start each test without one.
+    # Start each test in an empty working folder.
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("AGENT_BRIDGE_TOKEN", TOKEN)
     monkeypatch.setenv("AGENT_BRIDGE_ALLOWED_ROOTS", str(tmp_path))
@@ -120,10 +120,10 @@ def test_restore_agents_is_on_unless_turned_off(env: pytest.MonkeyPatch) -> None
     assert Settings.from_env().restore_agents is False
 
 
-def test_reads_a_dotenv_file_under_the_environment(
+def test_reads_the_env_file_under_the_environment(
     env: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    Path(".env").write_text(
+    Path(os.environ["AGENT_BRIDGE_ENV_FILE"]).write_text(
         "AGENT_BRIDGE_MAX_AGENTS=4\nAGENT_BRIDGE_HERDR_BIN=/opt/herdr\nOTHER=x\n"
     )
     env.setenv("AGENT_BRIDGE_HERDR_BIN", "/usr/bin/herdr")
@@ -246,50 +246,20 @@ def test_refuses_bad_accounts(
         Settings.from_env()
 
 
-def test_reads_the_env_file_over_a_legacy_dotenv(
-    env: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_dotenv_in_working_folder_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    env.delenv("AGENT_BRIDGE_TOKEN")
-    Path(os.environ["AGENT_BRIDGE_ENV_FILE"]).write_text(
-        f"AGENT_BRIDGE_TOKEN={TOKEN}\nAGENT_BRIDGE_HOST=192.168.1.20\nAGENT_BRIDGE_NAME=studio\n"
+    (tmp_path / ".env").write_text("AGENT_BRIDGE_TOKEN=" + "x" * 32 + "\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("AGENT_BRIDGE_TOKEN", raising=False)
+    monkeypatch.delenv("AGENT_BRIDGE_ALLOWED_ROOTS", raising=False)
+    with pytest.raises(RuntimeError) as refusal:
+        Settings.from_env()
+    assert str(refusal.value) == (
+        f"Invalid settings (env file: {os.environ['AGENT_BRIDGE_ENV_FILE']}):\n"
+        "  AGENT_BRIDGE_TOKEN: must be set\n"
+        "  AGENT_BRIDGE_ALLOWED_ROOTS: must be set"
     )
-    Path(".env").write_text("AGENT_BRIDGE_NAME=old\nAGENT_BRIDGE_PORT=9000\n")
-
-    settings = Settings.from_env()
-
-    assert (settings.token, settings.host, settings.name, settings.port) == (
-        TOKEN,
-        "192.168.1.20",
-        "studio",
-        9000,
-    )
-    assert settings.url == "http://192.168.1.20:9000"
-    assert "move them to" in caplog.text
-
-
-def test_reads_only_the_env_file_without_a_legacy_dotenv(
-    env: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    # A checkout's .env may be mcp-gateway's: no warning for that.
-    Path(".env").write_text("MCP_GATEWAY_PUBLIC_HOST=mcp.example.com\n")
-    Path(os.environ["AGENT_BRIDGE_ENV_FILE"]).write_text("AGENT_BRIDGE_NAME=studio\n")
-
-    assert Settings.from_env().name == "studio"
-    assert "move them to" not in caplog.text
-
-
-def test_reads_a_legacy_dotenv_written_with_export_or_lowercase(
-    env: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    env.delenv("AGENT_BRIDGE_TOKEN")
-    Path(".env").write_text(
-        f"export AGENT_BRIDGE_TOKEN={TOKEN}\nagent_bridge_port=9000\n"
-    )
-
-    settings = Settings.from_env()
-
-    assert (settings.token, settings.port) == (TOKEN, 9000)
-    assert "move them to" in caplog.text
 
 
 def test_names_the_env_file_in_errors(env: pytest.MonkeyPatch) -> None:

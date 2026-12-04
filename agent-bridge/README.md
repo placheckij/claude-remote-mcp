@@ -379,8 +379,7 @@ you (`chmod 600`):
 | Linux | `~/.config/agent-bridge/env` | `~/.local/state/agent-bridge/state.json` |
 | Windows | `%APPDATA%\agent-bridge\env` | `%LOCALAPPDATA%\agent-bridge\state.json` |
 
-`AGENT_BRIDGE_ENV_FILE` and `AGENT_BRIDGE_STATE_FILE` point elsewhere. A `.env` file in
-the working folder is read too, under the env file, with a warning.
+`AGENT_BRIDGE_ENV_FILE` and `AGENT_BRIDGE_STATE_FILE` point elsewhere.
 
 | Variable | Default | |
 |---|---|---|

@@ -2,7 +2,6 @@
 the environment wins)."""
 
 import ipaddress
-import logging
 import os
 import re
 import shlex
@@ -22,10 +21,6 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from agent_bridge.state import env_file
 from agent_bridge.trust import is_default_config
 
-log = logging.getLogger(__name__)
-
-# Read before the env file, which wins, until the platform setups write the env file.
-LEGACY_ENV_FILE = ".env"
 # What the service needs on top of what has a default; the env file always sets them.
 SERVICE_SETTINGS = ("host", "name", "herdr_bin")
 
@@ -92,7 +87,7 @@ class Account(BaseModel):
 
 
 class Settings(BaseSettings):
-    # No env_file here: only from_env() reads `.env`, so constructing Settings directly
+    # No env_file here: only from_env() reads the env file, so constructing Settings directly
     # (as tests do) never picks up a stray file.
     model_config = SettingsConfigDict(
         env_prefix="AGENT_BRIDGE_", frozen=True, extra="ignore"
@@ -128,17 +123,8 @@ class Settings(BaseSettings):
     @classmethod
     def from_env(cls) -> "Settings":
         path = env_file()
-        files: tuple[Path, ...] = (path,)
-        if _has_settings(Path(LEGACY_ENV_FILE)):
-            log.warning(
-                "Reading settings from %s in the working folder too; move them to %s, which wins. "
-                "The next release reads only that.",
-                Path(LEGACY_ENV_FILE).absolute(),
-                path,
-            )
-            files = (Path(LEGACY_ENV_FILE), path)
         try:
-            settings = cls(_env_file=files)
+            settings = cls(_env_file=path)
         except ValidationError as error:
             raise RuntimeError(
                 describe(error, cls.model_config["env_prefix"], path)
@@ -279,22 +265,6 @@ def _same_config(one: Path | None, other: Path | None) -> bool:
         RuntimeError,
     ):  # one missing, or a link loop (RuntimeError before 3.13)
         return one == other
-
-
-def _has_settings(path: Path) -> bool:
-    """Whether a file has AGENT_BRIDGE_* lines; a checkout's .env may be mcp-gateway's."""
-    try:
-        # As dotenv reads them: `export ` in front, and names in any case.
-        return any(
-            line.strip()
-            .removeprefix("export ")
-            .lstrip()
-            .upper()
-            .startswith("AGENT_BRIDGE_")
-            for line in path.read_text(encoding="utf-8").splitlines()
-        )
-    except (OSError, UnicodeDecodeError):
-        return False
 
 
 def narrow_folder(folder: Path) -> Path:

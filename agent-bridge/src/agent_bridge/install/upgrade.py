@@ -581,10 +581,7 @@ class RealSystem:
                 continue
 
     def _cwd(self) -> str:
-        # Not the shared /tmp, where another user could plant the legacy .env agent-bridge still reads
-        # from its working directory: / on macOS and Linux, as their setup runs it, and the per-user
-        # temp folder on Windows.
-        return tempfile.gettempdir() if self.platform == "win32" else "/"
+        return tempfile.gettempdir()
 
     def stop_bridge(self, install: Install) -> None:
         from agent_bridge.install import windows
