@@ -9,27 +9,24 @@ from agent_bridge.cli.common import (
     NAME_TAKEN,
     NOT_KNOWN,
     OK,
-    OUTDATED,
     SAVE_FAILED,
     UNREACHABLE,
     _format,
     _Refused,
     _settings,
 )
-from agent_bridge.config import Settings, check_name_format
+from agent_bridge.config import check_name_format
 from agent_bridge.gateway import (
     GatewayError,
     GatewayUnreachable,
     enroll,
     parse_enrollment,
     rename_host,
-    report_address,
     unenroll,
 )
 from agent_bridge.host import API_VERSION
 from agent_bridge.state import (
     Gateway,
-    State,
     StateError,
     load,
     load_or_create,
@@ -105,22 +102,6 @@ def _rename(name: str) -> int:
             print(f"Couldn't rename: {error}", file=sys.stderr)
             return NAME_TAKEN
         refusal = error.code
-        if error.status == 404 and refusal is None:
-            # No such route, or the gateway refusing a caller off the LAN: the address report,
-            # which every gateway has, tells them apart.
-            now, refusal = _address_report(gateway.url, state, settings)
-            # A refused address (e.g. one it can't reach while agent-bridge is stopped) still
-            # took the token, which it checks first.
-            if now is not None or (refusal is not None and refusal not in NOT_KNOWN):
-                by_hand = (
-                    "Rename it on the gateway host with: "
-                    f"sudo mcp-gateway bridges rename {now or gateway.name} {name}"
-                )
-                print(
-                    f"The gateway at {gateway.url} is too old to rename hosts: update the gateway.\n{by_hand}",
-                    file=sys.stderr,
-                )
-                return OUTDATED
         if refusal in NOT_KNOWN:
             # It has no host by the old name to rename by hand.
             print(
@@ -143,17 +124,6 @@ def _rename(name: str) -> int:
         return SAVE_FAILED
     print(f"The gateway at {gateway.url} has this host as {reply['name']}.")
     return OK
-
-
-def _address_report(
-    gateway_url: str, state: State, settings: Settings
-) -> tuple[str | None, str | None]:
-    """The gateway's name for this host from its answer to the address report, or the code
-    it refused it with (None for no answer, or not the gateway's own)."""
-    try:
-        return asyncio.run(report_address(gateway_url, state, settings))["name"], None
-    except GatewayError as error:
-        return None, error.code
 
 
 def _unenroll() -> int:

@@ -729,10 +729,6 @@
               "title": "Platform",
               "type": "string"
             },
-            "projects_root": {
-              "title": "Projects Root",
-              "type": "string"
-            },
             "roots": {
               "items": {
                 "type": "string"
@@ -748,7 +744,6 @@
             "bridge_version",
             "herdr_version",
             "roots",
-            "projects_root",
             "accounts",
             "max_agents"
           ],
@@ -939,17 +934,6 @@
               ],
               "title": "Account"
             },
-            "cwd": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Cwd"
-            },
             "name": {
               "anyOf": [
                 {
@@ -964,16 +948,9 @@
               "title": "Name"
             },
             "project": {
-              "anyOf": [
-                {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Project"
+              "minLength": 1,
+              "title": "Project",
+              "type": "string"
             },
             "remote_control": {
               "default": false,
@@ -981,6 +958,9 @@
               "type": "boolean"
             }
           },
+          "required": [
+            "project"
+          ],
           "title": "StartRequest",
           "type": "object"
         },

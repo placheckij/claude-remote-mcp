@@ -102,7 +102,6 @@ class AgentService:
             bridge_version=BRIDGE_VERSION,
             herdr_version=herdr_version,
             roots=roots,
-            projects_root=roots[0],
             accounts=sorted(self.settings.accounts),
             max_agents=self.settings.max_agents,
         )
@@ -371,16 +370,10 @@ class AgentService:
         name: str | None,
         account: str | None = None,
         *,
-        project: str | None = None,
-        cwd: str | None = None,
+        project: str,
         remote_control: bool = False,
     ) -> StartedAgent:
-        if cwd is not None:
-            asked, folder = cwd, self._allowed_folder(cwd)
-        elif project is not None:
-            asked, folder = project, self._project_folder(project)
-        else:  # StartRequest refuses this.
-            raise TypeError("start_agent needs a project or a cwd")
+        asked, folder = project, self._project_folder(project)
         account, config_dir = self._account(folder, account)
         # Named after the folder as given, not where a link to it leads.
         given = PurePath(asked).name

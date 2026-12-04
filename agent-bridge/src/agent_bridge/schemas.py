@@ -6,7 +6,7 @@ Responses are trimmed to what a voice-driven caller needs; raw terminal output i
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field
 
 # Prompts go to herdr as one command-line argument; Linux caps a single argument at
 # 128 KiB, and 20 000 characters stay below it even at 4 bytes each.
@@ -129,11 +129,8 @@ class KeysRequest(BaseModel):
 
 
 class StartRequest(BaseModel):
-    # A folder name under an allowed root, or an absolute path; exactly one of this and
-    # `cwd` is given.
-    project: ArgvText | None = Field(default=None, min_length=1)
-    # An absolute path, as gateways before `project` send it. Kept for one release.
-    cwd: ArgvText | None = None
+    # A folder name under an allowed root, or an absolute path.
+    project: ArgvText = Field(min_length=1)
     # Any spoken name; it's turned into one herdr accepts (names.herdr_name). By default
     # the folder's name.
     name: str | None = Field(default=None, min_length=1, max_length=200)
@@ -142,12 +139,6 @@ class StartRequest(BaseModel):
     # Start with Claude Code's Remote Control, named like the agent. Off when left out, as
     # gateways from before it expect.
     remote_control: bool = False
-
-    @model_validator(mode="after")
-    def _one_folder(self) -> "StartRequest":
-        if (self.project is None) == (self.cwd is None):
-            raise ValueError("give either project or cwd")
-        return self
 
 
 class RenameRequest(BaseModel):
@@ -166,8 +157,6 @@ class HostInfo(BaseModel):
     # None when herdr can't be run.
     herdr_version: str | None
     roots: list[str]
-    # Where a bare project name was looked for before /projects: the first root.
-    projects_root: str
     accounts: list[str]
     max_agents: int
 

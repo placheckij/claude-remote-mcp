@@ -99,7 +99,6 @@ async def start_agent(body: StartRequest, agents: Agents) -> StartedAgent:
         body.name,
         body.account,
         project=body.project,
-        cwd=body.cwd,
         remote_control=body.remote_control,
     )
 
