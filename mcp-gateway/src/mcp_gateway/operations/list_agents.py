@@ -10,7 +10,6 @@ from mcp_gateway.fleet import (
     Failed,
     Fleet,
     Host,
-    HostAnswer,
     HostOutdated,
     NoHosts,
     Outdated,
@@ -18,8 +17,8 @@ from mcp_gateway.fleet import (
 )
 from mcp_gateway.operations.operation import Effect, Reply
 from mcp_gateway.operations.params import AnySender
-from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _and, _Wanted, helpers
-from mcp_gateway.replies import count
+from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted, helpers
+from mcp_gateway.operations.speech import Listed, by_host, count, notes
 from mcp_gateway.state.registry import NAME_PATTERN
 
 
@@ -32,7 +31,7 @@ class ListAgents:
         _, self._shown, _ = helpers(fleet)
 
     def _agents_on(self, wanted: _Wanted):
-        async def agents_on(host: Host, info: Info) -> _Listed:
+        async def agents_on(host: Host, info: Info) -> Listed:
             """The host's wanted agents, one line each. Described here, inside ask_each,
             so one host's odd answer fails that host only, not the whole list."""
             agents = await host.bridge.list_agents()
@@ -49,7 +48,7 @@ class ListAgents:
             lines = [
                 self._shown(host, agent) for agent in agents if wanted.matches(agent)
             ]
-            return _Listed(lines, note)
+            return Listed(lines, note)
 
         return agents_on
 
@@ -142,8 +141,8 @@ class ListAgents:
                 head = f"No agents{where}." if where else "No agents are running."
             else:
                 head = f"{count(len(listed.lines), 'agent')}{where}:"
-            return Reply("\n".join([head, *listed.lines, *_notes(answers)]))
-        return Reply(_by_host(answers, wanted))
+            return Reply("\n".join([head, *listed.lines, *notes(answers)]))
+        return Reply(by_host(answers, str(wanted)))
 
 
 # list_agents' platforms, as agent-bridge's /info names them and as they are read aloud.
@@ -155,44 +154,3 @@ def _platform(host: Host) -> str | None:
     """What the host last said it runs; None before it first answered. Read with .get: the
     registry checks only a saved answer's api_version, and asking the host replaces it."""
     return (host.record.info or {}).get("platform")
-
-
-class _Listed:
-    """One host's agent lines for list_agents."""
-
-    def __init__(self, lines: list[str], note: str | None):
-        self.lines = lines
-        # Why an account filter can't find agents there, e.g. the host has no such account.
-        self.note = note
-
-
-def _notes(answers: list[HostAnswer[_Listed]]) -> list[str]:
-    return [
-        answer.answer.note
-        for answer in answers
-        if isinstance(answer, Answered) and answer.answer.note
-    ]
-
-
-def _by_host(answers: list[HostAnswer[_Listed]], wanted: _Wanted) -> str:
-    """list_agents with several hosts: each host's agent lines under it, then the hosts
-    with none, then those that didn't answer or need an update."""
-    agents = sum(
-        len(answer.answer.lines) for answer in answers if isinstance(answer, Answered)
-    )
-    lines = [f"{count(agents, 'agent')}{wanted} on {count(len(answers), 'host')}."]
-    empty, failed = [], []
-    for answer in answers:
-        host = answer.host
-        if isinstance(answer, Outdated):
-            failed.append(answer.problem)
-        elif isinstance(answer, Failed):
-            failed.append(f"{host.name} didn't answer: {answer.error}")
-        elif not answer.answer.lines:
-            empty.append(host.name)
-        else:
-            lines.append(f"{host.name}, {count(len(answer.answer.lines), 'agent')}:")
-            lines += answer.answer.lines
-    if empty:
-        lines.append(f"No agents{wanted} on {_and(empty)}.")
-    return "\n".join(lines + failed + _notes(answers))

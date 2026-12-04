@@ -34,7 +34,7 @@ from mcp_gateway.infra import network
 from mcp_gateway.infra.json_state import InvalidState, JsonState
 from mcp_gateway.infra.network import is_lan, is_loopback
 from mcp_gateway.infra.secrets import hash_secret
-from mcp_gateway.replies import invalid
+from mcp_gateway.infra.wording import invalid
 from mcp_gateway.state.registry import (
     NameTaken,
     Registry,

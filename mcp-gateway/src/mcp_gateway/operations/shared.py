@@ -1,12 +1,12 @@
-"""What several tools use: the bridge-call and reply steps over the hosts, the project
-and account filter, and how lists are read aloud."""
+"""What several tools use: the bridge-call and reply steps over the hosts, and the project
+and account filter."""
 
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from mcp_gateway.bridge import Agent, BridgeError, PromptResult
 from mcp_gateway.fleet import Fleet, Host, Refusal
-from mcp_gateway.replies import describe, folder, report
+from mcp_gateway.operations.speech import describe, folder, report
 
 # Asking every host for its agents (and about itself first) takes at most this long in all;
 # a slower host is named as not answering.
@@ -74,8 +74,3 @@ class _Wanted:
 
     def __str__(self) -> str:
         return f" {self.words}" if self.words else ""
-
-
-def _and(names: list[str]) -> str:
-    """ "mac", "mac and linux", "mac, linux and pc": read aloud."""
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"

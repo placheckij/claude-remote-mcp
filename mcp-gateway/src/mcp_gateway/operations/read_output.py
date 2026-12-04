@@ -8,7 +8,7 @@ from mcp_gateway.fleet import Fleet
 from mcp_gateway.operations.operation import Effect, Reply
 from mcp_gateway.operations.params import MAX_LINES, AgentId, AnySender
 from mcp_gateway.operations.shared import helpers
-from mcp_gateway.replies import with_truncation_note
+from mcp_gateway.operations.speech import with_truncation_note
 
 
 class ReadOutput:

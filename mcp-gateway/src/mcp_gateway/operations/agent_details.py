@@ -4,7 +4,7 @@ from mcp_gateway.fleet import Fleet
 from mcp_gateway.operations.operation import Effect, Reply
 from mcp_gateway.operations.params import AgentId, AnySender
 from mcp_gateway.operations.shared import helpers
-from mcp_gateway.replies import context_line
+from mcp_gateway.operations.speech import context_line
 
 
 class AgentDetails:

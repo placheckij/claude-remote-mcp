@@ -11,8 +11,8 @@ from mcp_gateway.bridge import WAIT_MARGIN_S, BridgeError, BridgeTimeout, Info
 from mcp_gateway.fleet import Answered, Fleet, Host, NoHosts
 from mcp_gateway.operations.operation import Effect, Reply
 from mcp_gateway.operations.params import MAX_WAIT_SECONDS, OWNER, PromptText, Sender
-from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _and, _Wanted
-from mcp_gateway.replies import count
+from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
+from mcp_gateway.operations.speech import broadcast_reply
 from mcp_gateway.state.registry import NAME_PATTERN
 
 log = logging.getLogger(__name__)
@@ -127,22 +127,4 @@ class EmergencyBroadcast:
                     )
                 missed.append(fleet.show(one, bare))
         sent = len(targets) - len(missed) - len(unconfirmed)
-        return Reply(_broadcast_reply(sent, missed, unconfirmed, unreached))
-
-
-def _broadcast_reply(
-    sent: int, missed: list[str], unconfirmed: list[str], unreached: list[str]
-) -> str:
-    """emergency_broadcast's reply: facts only, read aloud."""
-    lines = [f"Sent to {count(sent, 'agent')}."]
-    if missed:
-        lines.append(
-            f"Not received by {count(len(missed), 'agent')}: {', '.join(missed)}."
-        )
-    if unconfirmed:
-        lines.append(
-            f"Not confirmed by {count(len(unconfirmed), 'agent')}: {', '.join(unconfirmed)}."
-        )
-    if unreached:
-        lines.append(f"Couldn't reach {_and(unreached)}.")
-    return "\n".join(lines)
+        return Reply(broadcast_reply(sent, missed, unconfirmed, unreached))

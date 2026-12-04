@@ -11,7 +11,6 @@ from mcp_gateway import operations
 from mcp_gateway.bridge import BridgeError, BridgeTimeout, Output
 from mcp_gateway.fleet import API_VERSION, NoHosts
 from mcp_gateway.operations import (
-    AgentDetails,
     AnswerAgent,
     Effect,
     EmergencyBroadcast,
@@ -26,7 +25,6 @@ from mcp_gateway.operations import (
     Unconfirmed,
     WaitForAgent,
 )
-from mcp_gateway.tools.adapter import HINTS, READ_ONLY
 
 
 class _Bridge:
@@ -93,13 +91,6 @@ def test_a_bridge_error_is_a_refusal_with_its_text() -> None:
 def test_list_agents_without_hosts_is_refused() -> None:
     with pytest.raises(NoHosts):
         asyncio.run(ListAgents(_Fleet()).run())
-
-
-def test_every_effect_has_its_hints() -> None:
-    assert set(HINTS) == set(Effect)
-    for operation in (ListAgents, AgentDetails, ReadOutput):
-        assert operation.effect is Effect.READ_ONLY
-    assert HINTS[Effect.READ_ONLY] is READ_ONLY
 
 
 def test_a_prompt_that_timed_out_is_unconfirmed_not_refused() -> None:

@@ -26,7 +26,8 @@ from mcp_gateway.fleet import (
 )
 from mcp_gateway.operations.operation import Effect, Outcome, Reply, Unconfirmed
 from mcp_gateway.operations.params import AnySender
-from mcp_gateway.operations.shared import _and, helpers
+from mcp_gateway.operations.shared import helpers
+from mcp_gateway.operations.speech import and_list, remote_control_note
 from mcp_gateway.state.registry import NAME_PATTERN
 
 
@@ -98,7 +99,7 @@ class StartAgent:
             raise NoHosts()
         elif _is_absolute(project):
             raise Refusal(
-                f"Say which host has {project}: hosts {_and(fleet.registry.names())}."
+                f"Say which host has {project}: hosts {and_list(fleet.registry.names())}."
             )
         else:
             found = await self._host_with(everywhere, project)
@@ -134,11 +135,11 @@ class StartAgent:
         )
         # Started on the one host found; one not asked may have the project too.
         unchecked = (
-            f"\nCouldn't ask {_and(unasked)}, which may have {project} too."
+            f"\nCouldn't ask {and_list(unasked)}, which may have {project} too."
             if unasked
             else ""
         )
-        remote = _remote_control_note(remote_control, agent.remote_control)
+        remote = remote_control_note(remote_control, agent.remote_control)
         # The account is said up front, not again in the agent's line.
         without_account = agent.model_copy(update={"account": None})
         return Reply(
@@ -167,28 +168,18 @@ class StartAgent:
             return matches[0], unasked
         if matches:
             return (
-                f"{project} is on {_and([host.name for host in matches])}; which one? "
+                f"{project} is on {and_list([host.name for host in matches])}; which one? "
                 "Start it again with that host."
             )
         missing = f"No host has a folder {project}."
         if unasked:
-            missing += f" Couldn't ask {_and(unasked)}."
+            missing += f" Couldn't ask {and_list(unasked)}."
         raise Refusal(missing)
 
 
 def _is_absolute(project: str) -> bool:
     """An absolute path on any host: /srv/app, C:\\work\\app or \\\\server\\share."""
     return posixpath.isabs(project) or PureWindowsPath(project).is_absolute()
-
-
-def _remote_control_note(asked: bool, state: str) -> str:
-    """What start_agent says about Remote Control, only when it isn't as asked: `state` is
-    the agent-bridge's ("on", "off" or "blocked")."""
-    if state == "blocked":
-        return "\nRemote Control is off: the account's organization doesn't allow it."
-    if state == "on" and not asked:
-        return "\nRemote Control is still on: the host turns it on for every agent."
-    return ""
 
 
 def _safe_name(value: str) -> str:

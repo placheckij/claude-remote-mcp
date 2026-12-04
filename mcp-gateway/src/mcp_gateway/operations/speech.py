@@ -3,21 +3,11 @@
 They are read aloud in the car, so every reply is a few lines, with detail only on request.
 """
 
-from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    # Only for types: the bridge client imports this module.
-    from mcp_gateway.bridge.models import (
-        Agent,
-        AgentDetails,
-        Approval,
-        Output,
-        PromptResult,
-    )
+from mcp_gateway.bridge import Agent, AgentDetails, Approval, Output, PromptResult
+from mcp_gateway.fleet import Answered, Failed, HostAnswer, Outdated
 
 
-def describe(agent: "Agent") -> str:
+def describe(agent: Agent) -> str:
     label = agent.name or agent.title or "unnamed"
     # agent-bridge finds the question an idle or done agent ended its turn with; herdr's
     # status alone would make it sound finished.
@@ -29,7 +19,7 @@ def describe(agent: "Agent") -> str:
     return f"{line}\n  Asked: {question}" if question else line
 
 
-def context_line(agent: "AgentDetails") -> str:
+def context_line(agent: AgentDetails) -> str:
     """How full the agent's context window is, e.g. "  context 34% (340k/1M)". Leaders parse it
     (fleet-deputy's succession rule), so keep its shape: "  context unknown" when the host
     can't tell."""
@@ -48,7 +38,7 @@ def tokens(n: int) -> str:
     return f"{round(n / 1_000_000, 1):g}M"
 
 
-def folder(agent: "Agent") -> str:
+def folder(agent: Agent) -> str:
     """Where the agent works: its project, as the user said it to start_agent ("webapp"),
     not the whole path; outside every project, its full path."""
     return agent.project or agent.cwd or "?"
@@ -58,7 +48,12 @@ def count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
-def report(result: "PromptResult", wait_seconds: int) -> str:
+def and_list(names: list[str]) -> str:
+    """ "mac", "mac and linux", "mac, linux and pc": read aloud."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def report(result: PromptResult, wait_seconds: int) -> str:
     """Status headline, the agent line, then its latest output."""
     agent = result.agent
     if result.unconfirmed:
@@ -82,7 +77,7 @@ def report(result: "PromptResult", wait_seconds: int) -> str:
 BLOCKED = "the agent is waiting for an approval"
 
 
-def approval_text(approval: "Approval") -> str:
+def approval_text(approval: Approval) -> str:
     """A blocked agent's question, then its options one per line, as agent-bridge read them."""
     if not approval.options:
         return f"Its screen shows:\n{approval.question}"
@@ -91,14 +86,14 @@ def approval_text(approval: "Approval") -> str:
     )
 
 
-def not_sent_blocked(approval: "Approval | None") -> str:
+def not_sent_blocked(approval: Approval | None) -> str:
     """send_prompt refused at a blocked agent: what it asks, or where to read it."""
     if approval:
         return f"Not sent: {BLOCKED}.\n{approval_text(approval)}"
     return f"Not sent: {BLOCKED}; read it with read_output."
 
 
-def handed_over(result: "PromptResult", agent: "Agent") -> str:
+def handed_over(result: PromptResult, agent: Agent) -> str:
     """An agent's prompt, sent without waiting: how it went, and the agent."""
     if result.unconfirmed:
         head = "Typed, but the agent hasn't started on it yet. Don't send it again: check later with wait_for_agent."
@@ -119,30 +114,76 @@ def handed_over(result: "PromptResult", agent: "Agent") -> str:
     return f"{head}\n{describe(agent)}"
 
 
-def with_truncation_note(output: "Output") -> str:
+def with_truncation_note(output: Output) -> str:
     text = output.text or "(no output)"
     return f"(earlier output cut)\n{text}" if output.truncated else text
 
 
-def invalid(errors: Sequence[Mapping[str, Any]]) -> str:
-    """Pydantic's (or FastAPI's) validation errors as one sentence, without the input."""
-    return "; ".join(_problem(error) for error in errors) + "."
+class Listed:
+    """One host's agent lines for list_agents."""
+
+    def __init__(self, lines: list[str], note: str | None):
+        self.lines = lines
+        # Why an account filter can't find agents there, e.g. the host has no such account.
+        self.note = note
 
 
-def _problem(error: Mapping[str, Any]) -> str:
-    loc = [str(part) for part in error.get("loc", ())]
-    if loc[:1] in (["body"], ["query"], ["path"]):  # FastAPI says where the field was
-        loc = loc[1:]
-    field = ".".join(loc) or "the request"
-    kind, message = error.get("type"), str(error.get("msg", "is not valid"))
-    if kind == "missing":
-        return f"{field} is missing"
-    if kind == "string_pattern_mismatch":
-        if loc[-1:] == ["agent_id"]:
-            return f'{field} must be an id from list_agents, like "w1:p1"'
-        if loc[-1:] == ["sender"]:
-            return f'{field} must be "owner" or your own agent id, like "mac/w1:p1"'
-        return f"{field} has the wrong form"
-    if kind == "value_error":
-        return f"{field} {message.removeprefix('Value error, ')}"
-    return f"{field}: {message[:1].lower()}{message[1:]}"
+def notes(answers: list[HostAnswer[Listed]]) -> list[str]:
+    return [
+        answer.answer.note
+        for answer in answers
+        if isinstance(answer, Answered) and answer.answer.note
+    ]
+
+
+def by_host(answers: list[HostAnswer[Listed]], wanted: str) -> str:
+    """list_agents with several hosts: each host's agent lines under it, then the hosts
+    with none, then those that didn't answer or need an update. `wanted` is the filter's
+    words, e.g. " in webapp"."""
+    agents = sum(
+        len(answer.answer.lines) for answer in answers if isinstance(answer, Answered)
+    )
+    lines = [f"{count(agents, 'agent')}{wanted} on {count(len(answers), 'host')}."]
+    empty, failed = [], []
+    for answer in answers:
+        host = answer.host
+        if isinstance(answer, Outdated):
+            failed.append(answer.problem)
+        elif isinstance(answer, Failed):
+            failed.append(f"{host.name} didn't answer: {answer.error}")
+        elif not answer.answer.lines:
+            empty.append(host.name)
+        else:
+            lines.append(f"{host.name}, {count(len(answer.answer.lines), 'agent')}:")
+            lines += answer.answer.lines
+    if empty:
+        lines.append(f"No agents{wanted} on {and_list(empty)}.")
+    return "\n".join(lines + failed + notes(answers))
+
+
+def broadcast_reply(
+    sent: int, missed: list[str], unconfirmed: list[str], unreached: list[str]
+) -> str:
+    """emergency_broadcast's reply: facts only, read aloud."""
+    lines = [f"Sent to {count(sent, 'agent')}."]
+    if missed:
+        lines.append(
+            f"Not received by {count(len(missed), 'agent')}: {', '.join(missed)}."
+        )
+    if unconfirmed:
+        lines.append(
+            f"Not confirmed by {count(len(unconfirmed), 'agent')}: {', '.join(unconfirmed)}."
+        )
+    if unreached:
+        lines.append(f"Couldn't reach {and_list(unreached)}.")
+    return "\n".join(lines)
+
+
+def remote_control_note(asked: bool, state: str) -> str:
+    """What start_agent says about Remote Control, only when it isn't as asked: `state` is
+    the agent-bridge's ("on", "off" or "blocked")."""
+    if state == "blocked":
+        return "\nRemote Control is off: the account's organization doesn't allow it."
+    if state == "on" and not asked:
+        return "\nRemote Control is still on: the host turns it on for every agent."
+    return ""
