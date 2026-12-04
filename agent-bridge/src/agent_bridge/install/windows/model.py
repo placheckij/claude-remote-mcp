@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from agent_bridge.infra import paths as infra_paths
 from agent_bridge.install import flow
 from agent_bridge.install.windows.tasks import TASK
 
@@ -25,6 +26,12 @@ class Paths:
 
     appdata: Path
     local: Path
+
+    @classmethod
+    def from_defaults(cls, paths: infra_paths.Paths) -> "Paths":
+        """From the env and state files' defaults: %APPDATA% and %LOCALAPPDATA%, each the
+        home's AppData folder when not set."""
+        return cls(paths.env_file.parent.parent, paths.state_file.parent.parent)
 
     @property
     def settings(self) -> Path:

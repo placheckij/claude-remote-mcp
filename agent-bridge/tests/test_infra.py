@@ -311,6 +311,102 @@ def test_run_raises_what_subprocess_raises() -> None:
         process.run(["/no/such/program-agent-bridge"])
 
 
+@pytest.mark.parametrize(
+    ("sys_platform", "expected"),
+    [
+        ("darwin", Os.MACOS),
+        ("linux", Os.LINUX),
+        ("linux2", Os.LINUX),
+        ("win32", Os.WINDOWS),
+        ("cygwin", None),
+        ("freebsd14", None),
+    ],
+)
+def test_os_of_names_the_three(sys_platform: str, expected: Os | None) -> None:
+    assert platform.os_of(sys_platform) is expected
+
+
+def test_exit_code_drops_the_output_undecoded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[object, dict[str, object]]] = []
+
+    def fake(argv: list[str], **options: object) -> subprocess.CompletedProcess:
+        seen.append((argv, options))
+        # Not UTF-8, and never decoded.
+        return subprocess.CompletedProcess(argv, 5, b"\xff\xfe", b"\xff")
+
+    monkeypatch.setattr(process.subprocess, "run", fake)
+
+    assert process.exit_code(["launchctl", "bootout", "gui/501/x"]) == 5
+    assert process.exit_code(["schtasks"], no_window=True) == 5
+    assert seen == [
+        (["launchctl", "bootout", "gui/501/x"], {"capture_output": True}),
+        (["schtasks"], {"capture_output": True, "creationflags": platform.NO_WINDOW}),
+    ]
+
+
+def test_exit_code_raises_what_subprocess_raises() -> None:
+    with pytest.raises(FileNotFoundError):
+        process.exit_code(["/no/such/program-agent-bridge"])
+
+
+def test_run_reads_no_input_and_stderr_only_when_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[dict[str, object]] = []
+
+    class Result:
+        """A stand-in with no stderr: read only when asked."""
+
+        returncode = 0
+        stdout = b"out\r\n"
+
+    def fake(argv: list[str], **options: object) -> object:
+        seen.append(options)
+        result = Result()
+        if options.get("text"):
+            result.stdout = "out\n"  # type: ignore[assignment]
+        if "with_stderr" in argv:
+            result.stderr = "err\n" if options.get("text") else "é\r".encode()  # type: ignore[attr-defined]
+        return result
+
+    monkeypatch.setattr(process.subprocess, "run", fake)
+
+    assert process.run(["x"]) == process.Completed(0, "out\n", "")
+    assert process.run(["x"], no_input=True) == process.Completed(0, "out\n")
+    assert seen.pop() == {
+        "capture_output": True,
+        "stdin": subprocess.DEVNULL,
+        "text": True,
+    }
+    assert process.run(["with_stderr"], with_stderr=True) == process.Completed(
+        0, "out\n", "err\n"
+    )
+    # Decoded as given, without newline translation.
+    assert process.run(
+        ["with_stderr"], encoding="utf-8", with_stderr=True
+    ) == process.Completed(0, "out\r\n", "é\r")
+
+
+def test_errors_apply_without_an_encoding(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, object]] = []
+
+    def fake(argv: list[str], **options: object) -> subprocess.CompletedProcess:
+        seen.append(options)
+        return subprocess.CompletedProcess(argv, 0, "x", "")
+
+    monkeypatch.setattr(process.subprocess, "run", fake)
+
+    process.run(["x"], errors="replace")
+    process.run(["x"])
+
+    assert seen == [
+        {"capture_output": True, "text": True, "errors": "replace"},
+        {"capture_output": True, "text": True},
+    ]
+
+
 def test_relay_imports_only_the_standard_library() -> None:
     code = (
         "import sys\n"

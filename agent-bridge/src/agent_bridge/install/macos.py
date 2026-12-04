@@ -9,14 +9,15 @@ import json
 import os
 import plistlib
 import re
-import subprocess
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from agent_bridge.infra.exit_codes import ExitCode
+from agent_bridge.infra.paths import Paths
+from agent_bridge.infra.platform import Os
+from agent_bridge.infra.process import exit_code
 from agent_bridge.install import flow
 from agent_bridge.install.common import PREFIX, Read, Refused, write_file
 from agent_bridge.install.flow import (
@@ -26,10 +27,12 @@ from agent_bridge.install.flow import (
     output as _output,
     stable_command,
 )
+from agent_bridge.install.platform import Command
 
 __all__ = [
     "HERDR_LABEL",
     "LABEL",
+    "MacPlatform",
     "MacService",
     "MacSystem",
     "Options",
@@ -68,21 +71,11 @@ class System(flow.System, Protocol):
 
 
 def setup(options: Options, system: System, read: Read) -> int:
-    # One install, so the launch agent can't run one while you upgrade the other.
-    installs = system.installs()
-    if len(installs) > 1:
-        print(
-            f"error: agent-bridge is installed with both {' and '.join(installs)}; keep one. Remove the other "
-            f"with {', or '.join(UNINSTALLS[install] for install in installs)}, then run agent-bridge setup "
-            "again: it keeps the settings, the token and the enrollment",
-            file=sys.stderr,
-        )
-        return ExitCode.FAILED
-    return flow.setup(options, system, MacService(system), read)
+    return MacPlatform().setup(options, system, read)
 
 
 def uninstall(system: System) -> int:
-    return flow.uninstall(system, MacService(system))
+    return MacPlatform().uninstall(system)
 
 
 def launch_agent(command: str, log: Path) -> dict:
@@ -121,6 +114,9 @@ def herdr_launch_agent(command: str, herdr: str, log: Path) -> dict:
 @dataclass
 class MacService:
     system: System
+    # Where setup puts the env and state files: the defaults, without AGENT_BRIDGE_ENV_FILE/
+    # STATE_FILE, as launchd starts serve without them.
+    paths: Paths
     machine: str = "Mac"
     runner: str = "launch agent"
     name_fallback: str = "mac"
@@ -137,15 +133,15 @@ class MacService:
     def support(self) -> Path:
         # Where `agent-bridge serve` reads its settings and state, as launchd starts it with
         # no environment.
-        return self.system.home / "Library" / "Application Support" / "agent-bridge"
+        return self.paths.env_file.parent
 
     @property
     def env_file(self) -> Path:
-        return self.support / "env"
+        return self.paths.env_file
 
     @property
     def state_file(self) -> Path:
-        return self.support / "state.json"
+        return self.paths.state_file
 
     @property
     def plist(self) -> Path:
@@ -425,7 +421,7 @@ class MacSystem(PosixSystem):
         return listed is not None and listed.group(1) in ("disabled", "true")
 
     def launchctl(self, *args: str) -> int:
-        return subprocess.run(["launchctl", *args], capture_output=True).returncode
+        return exit_code(["launchctl", *args])
 
     def herdr_running(self, herdr: str) -> bool:
         """Whether `herdr status server` says its server runs."""
@@ -434,6 +430,65 @@ class MacSystem(PosixSystem):
         except ValueError:
             return False
         return isinstance(status, dict) and bool(status.get("running"))
+
+
+class MacPlatform:
+    """macOS: a launch agent of the user who runs setup."""
+
+    os = Os.MACOS
+    Options = flow.Options
+
+    def system(self) -> MacSystem:
+        return system()
+
+    def guard(self, system: System, command: Command) -> str | None:
+        if command != "setup":
+            return None
+        # One install, so the launch agent can't run one while you upgrade the other.
+        installs = system.installs()
+        if len(installs) <= 1:
+            return None
+        return (
+            f"agent-bridge is installed with both {' and '.join(installs)}; keep one. Remove the other "
+            f"with {', or '.join(UNINSTALLS[install] for install in installs)}, then run agent-bridge setup "
+            "again: it keeps the settings, the token and the enrollment"
+        )
+
+    def service(self, system: System, read: Read) -> MacService:
+        return MacService(system, Paths.defaults(Os.MACOS, system.home, os.environ))
+
+    def setup(self, options: flow.Options, system: System, read: Read) -> int:
+        return flow.run_setup(self, options, system, read)
+
+    def uninstall(self, system: System) -> int:
+        return flow.run_uninstall(self, system)
+
+    def installs(self) -> list[str]:
+        return MacSystem().installs()
+
+    def homebrew_command(self) -> str | None:
+        return next(
+            (
+                command
+                for command in MacSystem.homebrew_commands
+                if os.path.exists(command)
+            ),
+            None,
+        )
+
+    def left_stopped(self) -> bool:
+        return False
+
+    def installed_env_file(self) -> Path:
+        return Paths.defaults(Os.MACOS, Path.home(), os.environ).env_file
+
+    def stop_for_upgrade(
+        self, environment: Path | None, programs: Iterable[str]
+    ) -> None:
+        return None
+
+    def relays(self, environment: Path | None, programs: Iterable[str]) -> list[str]:
+        return []
 
 
 def system() -> MacSystem:

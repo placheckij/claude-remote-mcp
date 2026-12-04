@@ -19,13 +19,14 @@ from agent_bridge.install.windows.machine import (
     system,
 )
 from agent_bridge.install.windows.model import Listener, Paths, System
+from agent_bridge.install.windows.platform import WindowsPlatform, setup, uninstall
 from agent_bridge.install.windows.processes import (
     holder,
     is_bridge,
     pe_subsystem,
     serving,
 )
-from agent_bridge.install.windows.run import relays, setup, stop_for_upgrade, uninstall
+from agent_bridge.install.windows.run import relays, stop_for_upgrade
 from agent_bridge.install.windows.service import WindowsService
 from agent_bridge.install.windows.tasks import (
     HERDR_TASK,
@@ -47,6 +48,7 @@ __all__ = [
     "Paths",
     "System",
     "Task",
+    "WindowsPlatform",
     "WindowsService",
     "WindowsSystem",
     "bridge_command",

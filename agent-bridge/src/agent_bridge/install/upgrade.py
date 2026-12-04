@@ -32,9 +32,11 @@ from typing import Protocol
 from agent_bridge.context.relay import RELAY
 from agent_bridge.host import BRIDGE_VERSION
 from agent_bridge.infra.exit_codes import ExitCode
+from agent_bridge.infra.platform import Os
 from agent_bridge.infra.process import bridge_env
 from agent_bridge.install import statusline
 from agent_bridge.install.common import Refused
+from agent_bridge.install.platform import Platform, current_platform
 
 __all__ = [
     "PACKAGE",
@@ -54,6 +56,7 @@ UVX = f"uvx --from {PACKAGE}@latest agent-bridge upgrade"
 FORMULA = "placheckij/tap/agent-bridge"
 # Where a uv tool requirement comes from when not from the package index, as uv-receipt.toml has it.
 SOURCES = ("editable", "path", "directory", "git", "url")
+UNSUPPORTED = "agent-bridge upgrade is for macOS, Linux and Windows"
 # How long the upgrade waits for status line renders under way to end, in seconds: most take a
 # few seconds, but a slow status line on a busy host was seen to take almost two minutes.
 RELAY_WAIT = 300
@@ -82,7 +85,10 @@ class Install:
 class System(Protocol):
     """What upgrade asks of the host; tests replace it."""
 
-    platform: str
+    # macOS, Linux or Windows; None for any other OS.
+    @property
+    def os(self) -> Os | None: ...
+
     # sys.prefix: the environment this agent-bridge runs from.
     prefix: Path
 
@@ -164,7 +170,7 @@ def parse_receipt(text: str, environment: Path, uv: str) -> Install:
 
 def find_install(system: System) -> Install:
     """The one install of agent-bridge on this host, or why upgrade can't upgrade it."""
-    if system.platform == "darwin":
+    if system.os is Os.MACOS:
         installs = system.mac_installs()
         if len(installs) > 1:
             raise Refused(
@@ -209,12 +215,10 @@ def run(system: System) -> int:
 
 
 def _upgrade(system: System) -> int:
-    if system.platform not in ("win32", "darwin") and not system.platform.startswith(
-        "linux"
-    ):
-        raise Refused("agent-bridge upgrade is for macOS, Linux and Windows")
+    if system.os is None:
+        raise Refused(UNSUPPORTED)
     install = find_install(system)
-    windows = system.platform == "win32"
+    windows = system.os is Os.WINDOWS
     if (
         windows
         and install.environment is not None
@@ -493,9 +497,19 @@ def _quoted(text: str) -> str:
 class RealSystem:
     """What upgrade asks of the real host."""
 
-    def __init__(self) -> None:
-        self.platform = sys.platform
+    def __init__(self, platform: Platform | None = None) -> None:
+        self.platform = platform if platform is not None else current_platform()
         self.prefix = Path(sys.prefix)
+
+    @property
+    def os(self) -> Os | None:
+        return self.platform.os if self.platform is not None else None
+
+    def _hooks(self) -> Platform:
+        """The platform, whose hooks are asked only once the upgrade runs on its OS."""
+        if self.platform is None:
+            raise Refused(UNSUPPORTED)
+        return self.platform
 
     def in_uv_cache(self) -> bool:
         # uvx's environments are <uv cache>/archive-v0/<id>.
@@ -523,21 +537,10 @@ class RealSystem:
         return Path(found) if result.returncode == 0 and found else None
 
     def mac_installs(self) -> list[str]:
-        from agent_bridge.install import macos
-
-        return macos.MacSystem().installs()
+        return self._hooks().installs()
 
     def homebrew_command(self) -> str | None:
-        from agent_bridge.install import macos
-
-        return next(
-            (
-                command
-                for command in macos.MacSystem.homebrew_commands
-                if os.path.exists(command)
-            ),
-            None,
-        )
+        return self._hooks().homebrew_command()
 
     def version(self, command: str) -> str | None:
         try:
@@ -585,26 +588,17 @@ class RealSystem:
         return tempfile.gettempdir()
 
     def stop_bridge(self, install: Install) -> None:
-        from agent_bridge.install import windows
-
-        windows.stop_for_upgrade(
-            windows.system(), install.environment, install.programs
-        )
+        self._hooks().stop_for_upgrade(install.environment, install.programs)
 
     def left_stopped(self) -> bool:
-        if self.platform != "win32":
-            return False
-        from agent_bridge.install import windows
-
-        return windows.system().paths.disabled_marker.exists()
+        return self._hooks().left_stopped()
 
     def relay_configs(self) -> list[Path]:
         from dotenv import dotenv_values
 
-        from agent_bridge.install import windows
         from agent_bridge.install.herdr_config import hook_config_dirs
 
-        env_file = windows.system().paths.env_file
+        env_file = self._hooks().installed_env_file()
         try:
             values = dotenv_values(env_file) if env_file.exists() else {}
         except OSError:
@@ -622,9 +616,7 @@ class RealSystem:
         return configs
 
     def relays(self, install: Install) -> list[str]:
-        from agent_bridge.install import windows
-
-        return windows.relays(windows.system(), install.environment, install.programs)
+        return self._hooks().relays(install.environment, install.programs)
 
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)

@@ -1,7 +1,9 @@
-"""setup and uninstall: the steps in order, and what they say at the end."""
+"""setup and uninstall: the steps in order, and what they say at the end; run_setup and
+run_uninstall run them with a platform's guard and service."""
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agent_bridge.infra.atomic import remove_with_leftovers
 from agent_bridge.infra.exit_codes import ExitCode
@@ -29,6 +31,37 @@ from agent_bridge.install.herdr_config import (
     hook_config_dirs,
 )
 from agent_bridge.state import HostStateStore, StateError
+
+if TYPE_CHECKING:
+    from agent_bridge.install.platform import Platform
+
+
+def run_setup(
+    platform: "Platform", options: Options, system: System, read: Read
+) -> int:
+    """setup on `platform`, after its guard."""
+    # Before any question.
+    if (refusal := platform.guard(system, "setup")) is not None:
+        print(f"error: {refusal}", file=sys.stderr)
+        return ExitCode.FAILED
+    service = platform.service(system, read)
+    code: int = ExitCode.FAILED
+    try:
+        code = setup(options, system, service, read)
+    finally:
+        # However it stopped (a refusal, Ctrl+C), and also before it stopped anything, after
+        # an earlier setup was killed with the service stopped (Windows' disabled task).
+        if code != ExitCode.OK:
+            service.abandon()
+    return code
+
+
+def run_uninstall(platform: "Platform", system: System) -> int:
+    """uninstall on `platform`, after its guard."""
+    if (refusal := platform.guard(system, "uninstall")) is not None:
+        print(f"error: {refusal}", file=sys.stderr)
+        return ExitCode.FAILED
+    return uninstall(system, platform.service(system, lambda: None))
 
 
 def setup(options: Options, system: System, service: Service, read: Read) -> int:
