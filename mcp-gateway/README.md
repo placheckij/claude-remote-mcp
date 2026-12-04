@@ -72,7 +72,7 @@ or with a NUL character) come back the same way as one sentence.
 | `emergency_broadcast` | one prompt queued into every agent at once, or with `project` and/or `host` only those agents, minus the sending agent. Only for a prompt a whole group must get together, not for one-to-one messages (that is `send_prompt`). Required `sender` as for `send_prompt`; every recipient gets it prefixed `[broadcast from <sender>]` (`owner` for the user) and queued if busy, the owner's broadcast too. Nothing is waited for; the whole call gets 20 s. The reply is facts only: `Sent to N agents.`, then `Not received by M agents: <ids>.`, `Not confirmed by K agents: <ids>.` (agent-bridge didn't answer in time; the prompt may still arrive, so it isn't to be sent again) and `Couldn't reach <hosts>.` when some failed; `No other agents …` when the sender is the only match. An agent-bridge from before message types takes the owner's broadcast as the owner's prompt, without the prefix: a working agent refuses it and is named as not having received it. An agent's broadcast reaches it as that agent's message, prefixed `[from <sender>]` |
 | `wait_for_agent` | keep waiting for an agent still working (e.g. after `send_prompt` ran out of time); same result format |
 | `answer_agent` | key presses for a blocked agent's question, e.g. `["1"]`, `["Enter"]`; with `wait_seconds` also waits for the result. Marked destructive, so Claude asks first. If agent-bridge doesn't answer the key presses in time, or the wait after them fails, it says so and to check with `agent_details` instead of failing, so the next question isn't answered by mistake |
-| `start_agent` | new agent in a project: one folder name in agent-bridge's allowed roots, or an absolute path. The gateway passes it on as it is; agent-bridge resolves and checks it. Optional `host`; without it and with several hosts, the gateway asks each (`GET /projects/{name}`) and starts on the one that has the project, or answers which hosts do; a host whose agent-bridge can't look up project names (one without `/info`) isn't searched, and the reply says it couldn't ask it when one host or none has the project. An absolute path needs `host` when there are several. Optional `name`: any words, made into a slug (by default the folder's name). Optional `account` (e.g. `work`) picks the Claude login; by default agent-bridge uses the one set up for the folder, and the reply names it. `remote_control` (default true) starts it with Claude Code's Remote Control, named like the agent at start (a later rename doesn't reach it); the reply says when it ended up off (the organization's policy, or an agent-bridge too old for it) or on though not asked (`AGENT_BRIDGE_CLAUDE_ARGS`). The whole call gets 25 s, asking the hosts about themselves and for the project included; the start gets what's left (at least 1 s), and if agent-bridge doesn't answer by then, it says the agent may still be starting instead of failing |
+| `start_agent` | new agent in a project: one folder name in agent-bridge's allowed roots, or an absolute path. The gateway passes it on as it is; agent-bridge resolves and checks it. Optional `host`; without it and with several hosts, the gateway asks each (`GET /projects/{name}`) and starts on the one that has the project, or answers which hosts do; when one host or none has the project, the reply names the hosts it couldn't ask. An absolute path needs `host` when there are several. Optional `name`: any words, made into a slug (by default the folder's name). Optional `account` (e.g. `work`) picks the Claude login; by default agent-bridge uses the one set up for the folder, and the reply names it. `remote_control` (default true) starts it with Claude Code's Remote Control, named like the agent at start (a later rename doesn't reach it); the reply says when it ended up off (the organization's policy, or an agent-bridge too old for it) or on though not asked (`AGENT_BRIDGE_CLAUDE_ARGS`). The whole call gets 25 s, asking the hosts about themselves and for the project included; the start gets what's left (at least 1 s), and if agent-bridge doesn't answer by then, it says the agent may still be starting instead of failing |
 | `rename_agent` | new name for an agent and its herdr workspace, any words; agent-bridge turns it into a slug (`Webapp fix!` → `webapp-fix`, `-2` if another agent has it) and the reply says the name it got. agent-bridge renames it only after an agent start under way, so during a slow start or a restore it can answer that the host didn't answer in time though the rename still happens: check with `list_agents` before renaming again |
 | `stop_agent` | close an agent's pane; agent-bridge 0.3.0+ also won't restore it after a restart (marked destructive, so Claude asks first). agent-bridge 0.3.0+ stops it only after an agent start under way; if that outlasts the request, it says the agent may still stop instead of failing |
 
@@ -109,7 +109,6 @@ unset. An invalid setting stops startup with one line per problem, naming the va
 | `MCP_GATEWAY_PUBLIC_HOST` | required; the tunnel hostname in lowercase, e.g. `mcp.example.com`, as the `Host` check is exact (the setup script lowercases it). `/mcp` refuses any other `Host` but `127.0.0.1:*` and `localhost:*`. The OAuth issuer is `https://<host>` and the connector URL `https://<host>/mcp` |
 | `MCP_GATEWAY_BRIDGE_URL`, `MCP_GATEWAY_BRIDGE_TOKEN` | legacy, both or neither; see [Agent hosts](#agent-hosts) |
 | `MCP_GATEWAY_PORT` | optional, CLI only, and read from the environment only, not from `.env`; the port `mcp-gateway enroll` puts in the enrollment string (default 8766; the setup script's wrapper sets it to `PORT`) |
-| `MCP_GATEWAY_PROJECTS_ROOT` | optional; only for an agent-bridge without `GET /info`, which can't look up project names: where `start_agent` finds them, as a path on the agent host, e.g. `/home/me/projects`, when `start_agent` is given `host` or it is the only host (with several, such a host can't be searched by project). Unset, such a host takes absolute paths only. For such a host it also shortens the folder `list_agents` and `agent_details` show (`webapp` for `/home/me/projects/webapp`) and so what the `project` filter matches |
 
 ## Agent hosts
 
@@ -142,8 +141,10 @@ running gateway picks up each change before its next request.
 
 - **Agent ids** carry their host, e.g. `mac/w1:p1`. While only one host is set up, bare
   ids (`w1:p1`) are shown and accepted.
-- **Versions:** the gateway calls bridges at its own API version (2) and one behind. Any
-  other shows in `list_agents` as needing an update and isn't called.
+- **Versions:** the gateway calls bridges at its own API version (2). At the next API
+  version it also calls bridges one behind, so hosts can be updated one at a time. Any
+  other shows in `list_agents` as needing an update and isn't called. A host without
+  `GET /info` is refused, with a note to update its agent-bridge.
 - **Upgrading from one bridge:** if `MCP_GATEWAY_BRIDGE_URL` and `_TOKEN` are set and
   there is no `bridges.json` yet, the first start imports them as one host, named by its
   `/info` (`host` if it doesn't answer or its name can't name a host; one that refuses,
@@ -408,9 +409,7 @@ that is already a host, or an `AGENT_BRIDGE_URL` other than a legacy one not yet
 change a host's URL or token with `sudo mcp-gateway bridges remove <name>`, then
 `bridges add <url>`.
 Keep tokens out of the command itself: there they end up in your shell history and, while
-the script runs, in the process list that other users on the host can read. Optional variables: `PROJECTS_ROOT` (only for
-an agent-bridge without `/info`, see
-[Configuration](#configuration)), `TUNNEL_NAME` (default `claude-remote`), `PORT` (default `8766`),
+the script runs, in the process list that other users on the host can read. Optional variables: `TUNNEL_NAME` (default `claude-remote`), `PORT` (default `8766`),
 `MCP_GATEWAY_OAUTH_PASSPHRASE`, `ROTATE_PASSPHRASE=1`, `MCP_GATEWAY_TOKEN` and
 `REMOVE_TOKEN=1`.
 
@@ -483,14 +482,12 @@ another, that name replaces it in the tunnel's files and its `cloudflared-<name>
 - **Upgrade:** `uv tool upgrade claude-remote-mcp-gateway`, then `mcp-gateway setup`,
   passing `PORT` and `TUNNEL_NAME` again if you changed them (they aren't kept). The
   service moves to the tool's version only with that re-run; `sudo mcp-gateway
-  --version` prints the one it runs. setup takes `PUBLIC_HOST` and, if set,
-  `PROJECTS_ROOT` from `/etc/mcp-gateway/env` and lists the ones it keeps, keeps the
+  --version` prints the one it runs. setup takes `PUBLIC_HOST` from
+  `/etc/mcp-gateway/env` and says it keeps it, keeps the
   passphrase, the OAuth tokens, the static token if there is one and the agent hosts,
   and reuses the tunnel. An agent-bridge set up before `bridges.json` is imported as a
-  host and dropped from the env file (see [Agent hosts](#agent-hosts)). Once agent-bridge
-  has `GET /info`, a kept `PROJECTS_ROOT` does nothing: project names resolve under the
-  first of `AGENT_BRIDGE_ALLOWED_ROOTS` that has the folder, so check those hold the
-  projects you mean.
+  host and dropped from the env file (see [Agent hosts](#agent-hosts)). Any other line
+  in the env file is dropped: setup writes it anew.
 - **Move an install from a checkout** (one set up with `mcp-gateway/deploy/setup.sh`):
   `uv tool install claude-remote-mcp-gateway`, then `~/.local/bin/mcp-gateway setup`
   with its full path: until this run, `mcp-gateway` may be the old install's
@@ -513,9 +510,6 @@ another, that name replaces it in the tunnel's files and its `cloudflared-<name>
   itself when it starts; after a new token, enroll it again (`sudo mcp-gateway enroll`,
   then `agent-bridge enroll '<string>'` on the agent host). One added by hand:
   `sudo mcp-gateway bridges remove <name>`, then `sudo mcp-gateway bridges add <url>`.
-- **Change the projects folder:** re-run with `PROJECTS_ROOT`. setup can't remove it (an
-  empty one counts as not given): delete its line from `/etc/mcp-gateway/env`, then
-  `sudo systemctl restart mcp-gateway`.
 - **Change the hostname:** re-run with the new `PUBLIC_HOST`. It gets a new DNS record
   in the zone picked at the first login; for a hostname in another domain, first delete
   `/etc/cloudflared/cert.pem` so setup logs in again and you can pick that zone. Delete the

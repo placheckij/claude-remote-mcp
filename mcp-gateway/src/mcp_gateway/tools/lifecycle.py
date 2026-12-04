@@ -22,9 +22,9 @@ from mcp_gateway.tools.inputs import ACTION, RENAME, STOP, AgentId, AnySender
 from mcp_gateway.tools.shared import _and, _Outdated, helpers
 
 
-def register(mcp: MCPServer, hosts: Hosts, root: str | None) -> None:
+def register(mcp: MCPServer, hosts: Hosts) -> None:
     """Add start_agent, rename_agent and stop_agent to `mcp`."""
-    call, shown, _ = helpers(hosts, root)
+    call, shown, _ = helpers(hosts)
 
     @mcp.tool(annotations=ACTION)
     async def start_agent(
@@ -95,18 +95,13 @@ def register(mcp: MCPServer, hosts: Hosts, root: str | None) -> None:
         api_version = (await call(hosts.info(target)))["api_version"]
         if problem := version_problem(target.name, api_version):
             raise ToolError(problem)
-        # Names come from speech ("my agent"); agent-bridge before /info only takes [\w.-]
-        # and needs one. A newer one names an unnamed agent after its folder.
-        if api_version >= 2:
-            where = {"project": project}
-            agent_name = _safe_name(name) if name else None
-        else:
-            where = {"cwd": _project_folder(root, project)}
-            agent_name = _safe_name(name or posixpath.basename(where["cwd"]))
+        # Names come from speech ("my agent"), so they go as a slug; agent-bridge names an
+        # unnamed agent after its folder.
+        agent_name = _safe_name(name) if name else None
         timeout = max(START_TIMEOUT_S - (monotonic() - asked), 1)
         try:
             agent = await target.bridge.start_agent(
-                **where,
+                project=project,
                 name=agent_name,
                 account=account,
                 remote_control=remote_control,
@@ -151,8 +146,6 @@ def register(mcp: MCPServer, hosts: Hosts, root: str | None) -> None:
             problem = version_problem(host.name, info["api_version"])
             if problem:
                 raise _Outdated(problem)
-            if info["api_version"] < 2:
-                raise _Outdated(f"{host.name} can't look up project names")
             return await host.bridge.find_project(project) is not None
 
         answers = await gather_hosts(everywhere, has, INFO_TIMEOUT_S)
@@ -231,25 +224,6 @@ def _remote_control_note(host: str, asked: bool, state: str | None) -> str:
     if asked and state is None:
         return f"\nRemote Control is off: update {host}'s agent-bridge to turn it on."
     return ""
-
-
-def _project_folder(projects_root: str | None, project: str) -> str:
-    """The folder to start in on an agent-bridge before /info, which can't resolve project
-    names: an absolute path as given (agent-bridge checks it against its allowlist), or
-    one folder name directly under the projects root."""
-    if posixpath.isabs(project):
-        return posixpath.normpath(project)
-    # ".." would climb out of the root, "." would be the root itself (an agent over every
-    # project), and "~" is not expanded on the agent host.
-    if any(part in project for part in ("..", "/", "~")) or project.strip() == ".":
-        raise ToolError(
-            'Give the project as one folder name, like "webapp", or as an absolute path.'
-        )
-    if projects_root is None:
-        raise ToolError(
-            "This agent host can't look up project names; give the project as an absolute path."
-        )
-    return posixpath.join(projects_root, project)
 
 
 def _safe_name(value: str) -> str:

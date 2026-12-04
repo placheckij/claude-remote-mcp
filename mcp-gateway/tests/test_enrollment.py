@@ -210,7 +210,15 @@ def test_refuses_a_bridge_id_that_isnt_the_bridge_at_that_address(
 def test_refuses_a_bridge_without_info_or_that_is_down(gateway: Gateway) -> None:
     secret = gateway.open()
     gateway.bridges[URL] = httpx.Response(404, json={"detail": "Not Found"})
-    assert gateway.enroll(secret).json()["error"]["code"] == "bridge_mismatch"
+    response = gateway.enroll(secret)
+    assert (response.status_code, response.json()["error"]) == (
+        502,
+        {
+            "code": "bridge_unreachable",
+            "message": f"The gateway couldn't ask {URL} about itself (HTTP 404).",
+        },
+    )
+    assert gateway.hosts() == []
 
     del gateway.bridges[URL]
     response = gateway.enroll(secret)

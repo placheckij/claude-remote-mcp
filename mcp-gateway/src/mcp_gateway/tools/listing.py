@@ -20,9 +20,9 @@ from mcp_gateway.tools.shared import (
 )
 
 
-def register(mcp: MCPServer, hosts: Hosts, root: str | None) -> None:
+def register(mcp: MCPServer, hosts: Hosts) -> None:
     """Add list_agents, agent_details and read_output to `mcp`."""
-    call, shown, _ = helpers(hosts, root)
+    call, shown, _ = helpers(hosts)
 
     def agents_on(wanted: _Wanted):
         async def agents_on(host: Host) -> _Listed:
@@ -51,12 +51,10 @@ def register(mcp: MCPServer, hosts: Hosts, root: str | None) -> None:
                 elif unknown := sum(
                     1
                     for a in agents
-                    if a.get("account") is None and wanted.in_project(a, root)
+                    if a.get("account") is None and wanted.in_project(a)
                 ):
                     note = f"{host.name} has {count(unknown, 'agent')} not known to be on any account."
-            lines = [
-                shown(host, agent) for agent in agents if wanted.matches(agent, root)
-            ]
+            lines = [shown(host, agent) for agent in agents if wanted.matches(agent)]
             return _Listed(lines, note)
 
         return agents_on
@@ -123,7 +121,7 @@ def register(mcp: MCPServer, hosts: Hosts, root: str | None) -> None:
         )
         unsure: list[str] = []
         if platform is not None:
-            # Answered without saying (a bridge before /info): left out, and named.
+            # Answered without saying (an agent-bridge too old to say): left out, and named.
             unsure = [
                 f"{one.name} can't say which system it runs: update its agent-bridge."
                 for one, answer in zip(asked, answers, strict=True)
@@ -183,7 +181,7 @@ PLATFORM_NAMES = {"macos": "macOS", "linux": "Linux", "windows": "Windows"}
 
 
 def _platform(host: Host) -> str | None:
-    """What the host last said it runs; None before it said (or a bridge before /info)."""
+    """What the host last said it runs; None before it said (or from an agent-bridge too old to say)."""
     return (host.record.info or {}).get("platform")
 
 

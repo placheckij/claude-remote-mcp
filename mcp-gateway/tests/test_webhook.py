@@ -760,7 +760,6 @@ class Gateway:
             oauth_passphrase="p" * 24,
             state_dir=state_dir,
             public_host=MCP_HOST,
-            projects_root="/home/me/projects",
         )
         app = create_app(
             settings, self.connect, check_hosts=False, deliverer=self.deliverer

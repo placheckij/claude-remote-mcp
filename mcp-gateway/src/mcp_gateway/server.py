@@ -63,7 +63,7 @@ def create_app(
     deliverer = deliverer or Deliverer(
         WebhookState(settings.state_dir / "webhook.json")
     )
-    mcp = build_server(settings, hosts, oauth, deliverer)
+    mcp = build_server(hosts, oauth, deliverer)
     # The instructions name the hosts, so they follow the registry.
     hosts.on_change = lambda names: setattr(
         mcp._lowlevel_server, "instructions", instructions(names)

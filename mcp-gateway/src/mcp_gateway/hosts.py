@@ -13,12 +13,10 @@ from mcp_gateway.registry import NAME_PATTERN, Bridge, Registry, RegistryError
 
 log = logging.getLogger(__name__)
 
-# The bridge API this gateway speaks; it also calls bridges one version behind, so the
-# gateway and its hosts can be updated one after another. 1 is the API before /info.
+# The bridge API this gateway speaks, and the oldest it calls. At the next API bump the
+# gateway keeps calling bridges one version behind, so hosts can be updated one at a time.
 API_VERSION = 2
-OLDEST_API_VERSION = API_VERSION - 1
-# What an agent-bridge from before /info is recorded as having said.
-NO_INFO = {"api_version": 1}
+OLDEST_API_VERSION = 2
 # Used when the legacy bridge can't say its own name at the import.
 LEGACY_NAME = "host"
 NO_HOSTS = "No agent hosts are set up. Add one on the gateway host with `sudo mcp-gateway bridges add <url>`."
@@ -121,7 +119,7 @@ class Hosts:
 
     async def info(self, host: Host) -> dict:
         """Asks the bridge about itself and records the answer."""
-        info = await host.bridge.info() or NO_INFO
+        info = await host.bridge.info()
         self.registry.update_info(host.record.bridge_id, info)
         host.record = self._record(host.record.bridge_id) or host.record
         return info
@@ -193,7 +191,7 @@ class Hosts:
     async def _import_legacy(self, url: str, token: str) -> None:
         bridge = self.connect(url, token)
         try:
-            info = await bridge.info() or NO_INFO
+            info = await bridge.info()
         except BridgeError as error:
             if error.status is not None:
                 # It answered and refused, e.g. 401 for a wrong token: importing that would

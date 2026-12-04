@@ -8,7 +8,6 @@ from pydantic import ValidationError
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
-from mcp_gateway.config import Settings
 from mcp_gateway.hosts import Hosts
 from mcp_gateway.oauth import LOGIN_PATH, GatewayOAuth
 from mcp_gateway.replies import invalid
@@ -18,7 +17,6 @@ from mcp_gateway.webhook import Deliverer
 
 
 def build_server(
-    settings: Settings,
     hosts: Hosts,
     oauth: GatewayOAuth,
     deliverer: Deliverer | None = None,
@@ -33,11 +31,10 @@ def build_server(
         deliverer=deliverer,
     )
     mcp.custom_route(LOGIN_PATH, methods=["GET", "POST"])(oauth.login)
-    root = settings.projects_root
     # tools/list gives the tools in the order they're registered.
-    listing.register(mcp, hosts, root)
-    prompting.register(mcp, hosts, root)
-    lifecycle.register(mcp, hosts, root)
+    listing.register(mcp, hosts)
+    prompting.register(mcp, hosts)
+    lifecycle.register(mcp, hosts)
 
     @mcp.custom_route("/healthz", methods=["GET"])
     async def healthz(_: Request) -> PlainTextResponse:

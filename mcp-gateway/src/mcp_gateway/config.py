@@ -35,10 +35,6 @@ class Settings(BaseSettings):
     bridge_token: str | None = None
     # Host header the tunnel forwards, e.g. mcp.example.com; checked against DNS rebinding.
     public_host: str
-    # Only for an agent-bridge from before /info, which can't look up project names: names
-    # given to start_agent resolve against this folder on the agent host, e.g.
-    # /home/me/projects. Without it such a host takes absolute paths only.
-    projects_root: str | None = None
 
     # Checked here as in the registry, so a typo stops startup with one line rather than
     # failing at the import.

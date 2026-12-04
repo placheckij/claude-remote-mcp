@@ -262,7 +262,7 @@ def enrollment_routes(
             ) from None
         finally:
             await bridge.aclose()
-        if info is None or info.get("bridge_id") != bridge_id:
+        if info.get("bridge_id") != bridge_id:
             raise Refused(
                 422,
                 "bridge_mismatch",

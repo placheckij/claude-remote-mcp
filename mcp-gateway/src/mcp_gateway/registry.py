@@ -86,8 +86,7 @@ class Bridge(BaseModel):
     # fail every host, not just its own.
     url: Annotated[str, AfterValidator(check_url)]
     token: Annotated[str, AfterValidator(check_token)]
-    # The last /info: {"api_version": 1} for an agent-bridge from before /info, None until
-    # it first answers.
+    # The last /info, None until it first answers.
     info: Annotated[dict | None, AfterValidator(check_info)]
     enrolled_at: int
     # Always null: kept so an older gateway can still read the file.

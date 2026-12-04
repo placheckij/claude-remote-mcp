@@ -16,14 +16,14 @@ LIST_TIMEOUT_S = 8
 
 
 def helpers(
-    hosts: Hosts, root: str | None
+    hosts: Hosts,
 ) -> tuple[
     Callable[[Any], Awaitable[Any]],
     Callable[[Host, dict], str],
     Callable[[Host, dict, int], str],
 ]:
-    """The tools' shared steps over `hosts` and the projects root: a bridge call whose
-    BridgeError becomes a ToolError, an agent's line, and a prompt's or wait's report."""
+    """The tools' shared steps over `hosts`: a bridge call whose BridgeError becomes a
+    ToolError, an agent's line, and a prompt's or wait's report."""
 
     async def call(coro):
         try:
@@ -33,11 +33,11 @@ def helpers(
 
     def shown(host: Host, agent: dict) -> str:
         """describe() with the agent's id as the user gives it back."""
-        return describe({**agent, "id": hosts.show(host, agent["id"])}, root)
+        return describe({**agent, "id": hosts.show(host, agent["id"])})
 
     def reported(host: Host, result: dict, wait_seconds: int) -> str:
         agent = {**result["agent"], "id": hosts.show(host, result["agent"]["id"])}
-        return report({**result, "agent": agent}, wait_seconds, root)
+        return report({**result, "agent": agent}, wait_seconds)
 
     return call, shown, reported
 
@@ -60,19 +60,19 @@ class _Wanted:
         words += [f"on the {account} account"] if account else []
         self.words = " ".join(words)
 
-    def matches(self, agent: dict, projects_root: str | None) -> bool:
-        if not self.in_project(agent, projects_root):
+    def matches(self, agent: dict) -> bool:
+        if not self.in_project(agent):
             return False
         return (
             self.account is None or (agent.get("account") or "").lower() == self.account
         )
 
-    def in_project(self, agent: dict, projects_root: str | None) -> bool:
+    def in_project(self, agent: dict) -> bool:
         if self.project is None:
             return True
         # As listed (the project, e.g. "webapp") or as its full path.
         below = self.project if self.project.endswith("/") else f"{self.project}/"
-        places = [folder(agent, projects_root), agent.get("cwd") or ""]
+        places = [folder(agent), agent.get("cwd") or ""]
         places = [place.replace("\\", "/").lower() for place in places]
         return any(place == self.project or place.startswith(below) for place in places)
 
