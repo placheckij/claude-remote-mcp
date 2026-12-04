@@ -1,4 +1,4 @@
-"""State files that the gateway and `mcp-gateway …` (cli.py) both change: each change holds
+"""State files that the gateway and `mcp-gateway …` (cli/) both change: each change holds
 a lock file, and every file is written whole beside the old one and renamed over it."""
 
 import contextlib

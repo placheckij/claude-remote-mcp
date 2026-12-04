@@ -14,10 +14,12 @@ from pathlib import Path
 
 import pytest
 
+import mcp_gateway
 from mcp_gateway import cli
+from mcp_gateway.cli.setup import SETUP_VARIABLES, _name, site_packages
 
 PYPROJECT = Path(__file__).parent.parent / "pyproject.toml"
-SCRIPT = Path(cli.__file__).parent / "deploy" / "setup.sh"
+SCRIPT = Path(mcp_gateway.__file__).parent / "deploy" / "setup.sh"
 
 
 def test_version_is_the_packages(capsys: pytest.CaptureFixture) -> None:
@@ -61,7 +63,7 @@ class Setup:
         monkeypatch.setattr(sys, "platform", "linux")
         # Windows has no geteuid; setup reads it only after the Linux check, faked above.
         monkeypatch.setattr(os, "geteuid", lambda: 1000, raising=False)
-        for name in cli.SETUP_VARIABLES:
+        for name in SETUP_VARIABLES:
             monkeypatch.delenv(name, raising=False)
 
     def run(self, command: list[str]) -> int:
@@ -93,7 +95,7 @@ def test_setup_runs_the_shipped_script_with_sudo_on_the_exact_packages(
 
     (command,) = setup.runs
     python = f"{sys.version_info.major}.{sys.version_info.minor}"
-    assert command[:2] == ["sudo", f"--preserve-env={','.join(cli.SETUP_VARIABLES)}"]
+    assert command[:2] == ["sudo", f"--preserve-env={','.join(SETUP_VARIABLES)}"]
     assert command[2:] == [
         "bash",
         str(SCRIPT),
@@ -106,8 +108,8 @@ def test_setup_runs_the_shipped_script_with_sudo_on_the_exact_packages(
 
 def test_setup_passes_on_every_variable_the_script_reads() -> None:
     # Each one sudo would otherwise drop, since the script reads it from its environment.
-    used = {name for name in cli.SETUP_VARIABLES if f"${{{name}" in SCRIPT.read_text()}
-    assert used == set(cli.SETUP_VARIABLES)
+    used = {name for name in SETUP_VARIABLES if f"${{{name}" in SCRIPT.read_text()}
+    assert used == set(SETUP_VARIABLES)
     for name in (
         "PUBLIC_HOST",
         "AGENT_BRIDGE_TOKEN",
@@ -115,7 +117,7 @@ def test_setup_passes_on_every_variable_the_script_reads() -> None:
         "PORT",
         "TUNNEL_NAME",
     ):
-        assert name in cli.SETUP_VARIABLES
+        assert name in SETUP_VARIABLES
 
 
 def test_setup_says_which_variables_it_passes_on_without_their_secrets(
@@ -245,7 +247,7 @@ def test_setup_refuses_where_there_is_no_mcp_gateway_package(setup: Setup) -> No
 
 
 def test_the_packages_come_from_the_running_environment() -> None:
-    names = {cli._name(dist) for dist in distributions(path=cli._site_packages())}
+    names = {_name(dist) for dist in distributions(path=site_packages())}
 
     assert {"claude-remote-mcp-gateway", "httpx", "uvicorn"} <= names
 

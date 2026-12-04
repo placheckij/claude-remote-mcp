@@ -1,6 +1,6 @@
 """Agent-bridges add themselves to bridges.json: enrollment and the routes for it.
 
-`mcp-gateway enroll` (cli.py) opens a window: a secret, kept as a hash in enrollment.json,
+`mcp-gateway enroll` (cli/) opens a window: a secret, kept as a hash in enrollment.json,
 good for 30 minutes and any number of bridges. A bridge sends it to POST /enroll with its
 id, address, token and name; the gateway asks that address's /info whether it is that
 bridge, and adds it. The bridge reports its address on every start (PUT

@@ -13,6 +13,7 @@ from starlette.testclient import TestClient
 from mcp_gateway import cli
 from mcp_gateway.app import create_app
 from mcp_gateway.bridge import AgentBridge
+from mcp_gateway.cli.enroll import reachable
 from mcp_gateway.infra.network import is_lan
 from mcp_gateway.infra.settings import Settings
 from mcp_gateway.lan.enrollment import MAX_FAILURES, WINDOW_S, Enrollment
@@ -731,5 +732,5 @@ def test_reachable_tries_a_connection() -> None:
         server.bind(("127.0.0.1", 0))
         server.listen()
         port = server.getsockname()[1]
-        assert cli._reachable("127.0.0.1", port)
-    assert not cli._reachable("127.0.0.1", port)
+        assert reachable("127.0.0.1", port)
+    assert not reachable("127.0.0.1", port)
