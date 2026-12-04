@@ -8,8 +8,8 @@ from agent_bridge.agents.lifecycle import Lifecycle
 from agent_bridge.agents.policy.projects import Projects
 from agent_bridge.agents.prompter import Prompter
 from agent_bridge.agents.roster import Roster
-from agent_bridge.errors import BridgeError
-from agent_bridge.schemas import (
+from agent_bridge.api.errors import BridgeError
+from agent_bridge.api.schemas import (
     AgentSummary,
     HostInfo,
     KeysRequest,

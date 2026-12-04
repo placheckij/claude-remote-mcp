@@ -326,7 +326,7 @@ def test_screen_imports_no_api_schema() -> None:
     code = (
         "import sys\n"
         "import agent_bridge.screen\n"
-        "assert 'agent_bridge.schemas' not in sys.modules\n"
+        "assert 'agent_bridge.api.schemas' not in sys.modules\n"
     )
 
     subprocess.run([sys.executable, "-c", code], check=True, timeout=60)

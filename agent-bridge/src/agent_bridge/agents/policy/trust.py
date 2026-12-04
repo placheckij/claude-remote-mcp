@@ -20,8 +20,8 @@ import asyncio
 import json
 from pathlib import Path
 
+from agent_bridge.api.errors import BridgeError
 from agent_bridge.claude_config import CONFIG_FILE, _is_inside, is_default_config
-from agent_bridge.errors import BridgeError
 from agent_bridge.infra.atomic import CLAUDE_SETTINGS, write_atomic
 
 

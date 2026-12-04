@@ -15,8 +15,12 @@ from agent_bridge.agents.policy.limit import check_agent_limit
 from agent_bridge.agents.policy.projects import Projects
 from agent_bridge.agents.policy.trust import Trust
 from agent_bridge.agents.roster import Roster
+from agent_bridge.api.errors import BridgeError
+from agent_bridge.api.schemas import (
+    AgentSummary,
+    StartedAgent,
+)
 from agent_bridge.claude_args import has_remote_control, picks_session
-from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import (
     REMOTE_CONTROL_BLOCKED_TEXT,
     Herdr,
@@ -31,10 +35,6 @@ from agent_bridge.herdr.models import (
 from agent_bridge.names import herdr_name, is_project_name
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.saved.store import SavedAgentsStore
-from agent_bridge.schemas import (
-    AgentSummary,
-    StartedAgent,
-)
 from agent_bridge.settings import Settings
 from agent_bridge.state import StateError
 

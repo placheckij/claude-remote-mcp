@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from agent_bridge.agents.ledger import StopLedger
-from agent_bridge.errors import BridgeError
+from agent_bridge.api.errors import BridgeError
 from agent_bridge.herdr.models import HerdrPane
 from agent_bridge.restore import plan, state
 from agent_bridge.restore.plan import Forget, KeepFailed, Leave, Restart
@@ -64,7 +64,7 @@ def test_plan_imports_nothing_that_does_io() -> None:
     }
     assert imports(plan) <= pure | {
         "agent_bridge.agents.ledger",
-        "agent_bridge.errors",
+        "agent_bridge.api.errors",
         "agent_bridge.restore.state",
     }
     # The view of the run it decides from is as plain.

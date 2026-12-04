@@ -1,6 +1,6 @@
 """How many agents may run at once."""
 
-from agent_bridge.errors import BridgeError
+from agent_bridge.api.errors import BridgeError
 
 
 def check_agent_limit(running: int, limit: int) -> None:

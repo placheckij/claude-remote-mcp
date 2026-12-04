@@ -7,11 +7,11 @@ from collections.abc import Awaitable
 from enum import StrEnum
 
 from agent_bridge.agents.roster import QUESTION_LINES, Roster
-from agent_bridge.errors import BridgeError
+from agent_bridge.api.errors import BridgeError
+from agent_bridge.api.schemas import Approval, MessageType, Output, PromptResult, cap
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import AgentStatus, HerdrAgent, HerdrErrorCode
 from agent_bridge.names import project_of
-from agent_bridge.schemas import Approval, MessageType, Output, PromptResult, cap
 from agent_bridge.screen import read_approval
 from agent_bridge.settings import Settings
 

@@ -3,8 +3,8 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from agent_bridge.api.schemas import Approval
 from agent_bridge.herdr import HerdrError, HerdrErrorCode
-from agent_bridge.schemas import Approval
 
 # herdr error codes that are the caller's doing; any other herdr failure is a 502.
 HERDR_STATUS: dict[HerdrErrorCode | str, int] = {

@@ -6,8 +6,8 @@ import pytest
 from agent_bridge.agents.policy.access import Access
 from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.agents.roster import Roster
+from agent_bridge.api.errors import BridgeError
 from agent_bridge.app import build_services
-from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import Herdr
 from agent_bridge.herdr.models import HerdrAgent
 from agent_bridge.host import host_name

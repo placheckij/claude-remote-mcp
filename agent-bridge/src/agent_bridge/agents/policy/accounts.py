@@ -4,7 +4,7 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from agent_bridge.errors import BridgeError
+from agent_bridge.api.errors import BridgeError
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.settings import Account, Settings
 

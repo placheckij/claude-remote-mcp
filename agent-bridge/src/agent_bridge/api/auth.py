@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from agent_bridge.errors import BridgeError
+from agent_bridge.api.errors import BridgeError
 
 
 def require_token(token: str) -> Callable[..., None]:

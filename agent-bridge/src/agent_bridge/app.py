@@ -24,12 +24,12 @@ from agent_bridge.agents.policy.projects import Projects
 from agent_bridge.agents.policy.trust import Trust
 from agent_bridge.agents.prompter import Prompter
 from agent_bridge.agents.roster import Roster
-from agent_bridge.auth import require_token
-from agent_bridge.errors import install_error_handlers
+from agent_bridge.api.auth import require_token
+from agent_bridge.api.errors import install_error_handlers
+from agent_bridge.api.routes import router
 from agent_bridge.gateway import keep_address
 from agent_bridge.herdr import Herdr
 from agent_bridge.restore import Restorer, Watcher
-from agent_bridge.routes import router
 from agent_bridge.saved.store import SavedAgentsStore, agents_file
 from agent_bridge.settings import Settings
 from agent_bridge.state import State

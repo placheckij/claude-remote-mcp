@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent_bridge.agents.ledger import StopLedger
-from agent_bridge.errors import BridgeError
+from agent_bridge.api.errors import BridgeError
 from agent_bridge.herdr.models import FINISHED, HerdrPane
 from agent_bridge.restore.state import RunView
 from agent_bridge.saved.models import SavedAgent

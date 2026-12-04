@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from pathlib import Path
 
-from agent_bridge.errors import BridgeError
+from agent_bridge.api.errors import BridgeError
 
 
 class Access:

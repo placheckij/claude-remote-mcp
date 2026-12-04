@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from agent_bridge.agents.policy.access import Access
-from agent_bridge.errors import BridgeError
+from agent_bridge.api.errors import BridgeError
 from agent_bridge.names import is_project_name
 
 
