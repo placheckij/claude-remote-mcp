@@ -58,3 +58,5 @@ add someone, invite them under Settings → Collaborators and add them here.
 | GitHub | Role |
 |---|---|
 | [@placheckij](https://github.com/placheckij) | maintainer |
+
+<!-- Throwaway: checks #304 CI path filters. -->
