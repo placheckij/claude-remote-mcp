@@ -331,21 +331,21 @@ def test_no_hosts_says_how_to_add_one(tmp_path: Path) -> None:
     with pytest.raises(NoHosts) as named:
         fleet.named("mac")
     with pytest.raises(NoHosts) as routed:
-        fleet.host_of("w1:p1")
+        fleet.locate("w1:p1")
     assert str(named.value) == str(routed.value) == message
 
 
 def test_an_unknown_host_lists_the_hosts(tmp_path: Path) -> None:
     fleet = fleet_of(tmp_path, {"mac": {}, "linux": {}})
     with pytest.raises(UnknownHost) as refused:
-        fleet.host_of("pi/w1:p1")
+        fleet.locate("pi/w1:p1")
     assert str(refused.value) == "No host named pi; hosts: mac, linux."
 
 
 def test_a_bare_id_among_several_hosts_is_ambiguous(tmp_path: Path) -> None:
     fleet = fleet_of(tmp_path, {"mac": {}, "linux": {}})
     with pytest.raises(AmbiguousAgentId) as refused:
-        fleet.host_of("w1:p1")
+        fleet.locate("w1:p1")
     assert str(refused.value) == (
         'Several hosts are set up; give the agent id with its host, like "mac/w1:p1". '
         "Hosts: mac, linux."
@@ -355,12 +355,72 @@ def test_a_bare_id_among_several_hosts_is_ambiguous(tmp_path: Path) -> None:
 def test_addressing_with_one_and_several_hosts(tmp_path: Path) -> None:
     one = fleet_of(tmp_path / "one", {"mac": {}})
     (mac,) = one.all()
-    assert one.host_of("w1:p1") == one.host_of("mac/w1:p1") == (mac, "w1:p1")
-    assert one.show(mac, "w1:p1") == "w1:p1"
+    for given in ("w1:p1", "mac/w1:p1"):
+        agent = one.locate(given)
+        assert (agent.host, agent.bare, agent.id) == (mac, "w1:p1", "w1:p1")
     several = fleet_of(tmp_path / "several", {"mac": {}, "linux": {}})
-    linux = several.named("linux")
-    assert several.host_of("linux/w1:p1") == (linux, "w1:p1")
-    assert several.show(linux, "w1:p1") == "linux/w1:p1"
+    agent = several.locate("linux/w1:p1")
+    assert (agent.host, agent.bare) == (several.named("linux"), "w1:p1")
+    assert agent.id == "linux/w1:p1"
+
+
+AGENT = {
+    "id": "w1:p1",
+    "name": "webapp",
+    "title": None,
+    "status": "idle",
+    "cwd": "/home/me/projects/webapp",
+    "question": None,
+    "project": "webapp",
+    "account": None,
+}
+WAITED = {
+    "agent": AGENT,
+    "output": {"text": "", "truncated": False},
+    "timed_out": False,
+    "unconfirmed": False,
+    "delivery": "waited",
+    "approval": None,
+}
+
+
+def test_an_agents_answers_carry_its_id_as_the_user_gives_it(tmp_path: Path) -> None:
+    # The bridge knows only bare ids; with several hosts the user gives and hears them
+    # with the host in front, and a sender is passed on as the user gives it.
+    bodies: list[dict] = []
+
+    async def prompted(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=WAITED)
+
+    fleet = fleet_of(
+        tmp_path,
+        {
+            "mac": {},
+            "linux": {
+                "/agents": httpx.Response(200, json=[AGENT]),
+                "/agents/w1:p1": httpx.Response(200, json={**AGENT, "context": None}),
+                "/agents/w1:p1/wait": httpx.Response(200, json=WAITED),
+                "/agents/w1:p1/prompt": prompted,
+            },
+        },
+    )
+
+    async def go() -> list[str]:
+        try:
+            agent = await fleet.route("linux/w1:p1")
+            sender = fleet.locate("mac/w2:p1")
+            return [
+                (await agent.wait(5, 1)).agent.id,
+                (await agent.prompt("hi", 5, 1, sender=sender)).agent.id,
+                (await agent.details()).id,
+                *[listed.id for listed in await agent.host.list_agents()],
+            ]
+        finally:
+            await fleet.aclose()
+
+    assert asyncio.run(go()) == ["linux/w1:p1"] * 4
+    assert bodies[0]["sender"] == "mac/w2:p1"
 
 
 def test_an_outdated_host_is_refused_and_a_down_one_fails(tmp_path: Path) -> None:

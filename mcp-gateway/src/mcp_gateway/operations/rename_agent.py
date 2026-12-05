@@ -28,6 +28,6 @@ class RenameAgent(Operation):
         """Rename an agent and its workspace. The name is turned into a slug like
         "my-agent" (with "-2" if another agent has it); the reply gives the name it got."""
         # agent-bridge makes the slug: it knows the other agents' names.
-        host, bare = await self.fleet.route(agent_id)
-        agent = await self._call(host.bridge.rename_agent(bare, name))
-        return Reply(f"Renamed {agent_id} to {agent.name}.")
+        agent = await self.fleet.route(agent_id)
+        renamed = await self._call(agent.rename(name))
+        return Reply(f"Renamed {agent_id} to {renamed.name}.")

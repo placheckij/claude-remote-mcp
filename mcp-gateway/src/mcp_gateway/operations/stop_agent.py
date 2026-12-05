@@ -18,9 +18,9 @@ class StopAgent(Operation):
 
     async def run(self, agent_id: AgentId, sender: AnySender = None) -> Outcome:
         """Stop an agent and close its terminal pane. Ask the user to confirm first."""
-        host, bare = await self.fleet.route(agent_id)
+        agent = await self.fleet.route(agent_id)
         try:
-            await host.bridge.stop_agent(bare)
+            await agent.stop()
         except BridgeTimeout as error:
             # Not a refusal: agent-bridge stops only after a start under way, which can
             # outlast the request, and the pane still closes then.

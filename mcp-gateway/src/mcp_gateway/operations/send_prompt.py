@@ -18,7 +18,7 @@ from mcp_gateway.operations.params import (
     Sender,
     WaitSeconds,
 )
-from mcp_gateway.operations.speech import handed_over, not_sent_blocked
+from mcp_gateway.operations.speech import handed_over, not_sent_blocked, report
 
 
 class SendPrompt(Operation):
@@ -38,19 +38,13 @@ class SendPrompt(Operation):
         the wait ends, use wait_for_agent. An agent's prompt is never waited for: a busy
         agent gets it queued and takes it in at its next step, prefixed with the sender's
         id. A blocked agent refuses prompts: answer its question with answer_agent first."""
-        fleet = self.fleet
-        shown_sender = None
-        if sender != OWNER:
-            sender_host, sender_bare = fleet.host_of(sender)
-            shown_sender = fleet.show(sender_host, sender_bare)
-        host, bare = await fleet.route(agent_id)
+        from_agent = None if sender == OWNER else self.fleet.locate(sender)
+        agent = await self.fleet.route(agent_id)
         # An agent's prompt isn't waited for, but the bridge may take a while (behind another
         # agent's prompt, then until the agent starts on it), so it gets the longest wait.
-        timeout_s = wait_seconds if shown_sender is None else MAX_WAIT_SECONDS
+        timeout_s = wait_seconds if from_agent is None else MAX_WAIT_SECONDS
         try:
-            result = await host.bridge.prompt(
-                bare, text, timeout_s, lines, sender=shown_sender
-            )
+            result = await agent.prompt(text, timeout_s, lines, sender=from_agent)
         except BridgeTimeout as error:
             # Not a refusal: the prompt may well have been typed, and sending it again
             # would make the agent do the work twice.
@@ -63,12 +57,10 @@ class SendPrompt(Operation):
             # keeps agent-bridge's text; an agent doesn't get its "answer it with
             # answer_agent", which is not an agent's call.
             if error.code == "agent_blocked" and (
-                error.approval or shown_sender is not None
+                error.approval or from_agent is not None
             ):
                 raise Refusal(not_sent_blocked(error.approval)) from error
             raise Refusal(str(error)) from error
         if result.delivery in ("queued", "sent"):
-            agent = result.agent
-            agent = agent.model_copy(update={"id": fleet.show(host, agent.id)})
-            return Reply(handed_over(result, agent))
-        return Reply(self._reported(host, result, wait_seconds))
+            return Reply(handed_over(result))
+        return Reply(report(result, wait_seconds))

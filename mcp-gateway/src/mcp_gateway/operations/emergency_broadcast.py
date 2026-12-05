@@ -8,7 +8,7 @@ from typing import Annotated
 from pydantic import Field
 
 from mcp_gateway.bridge import WAIT_MARGIN_S, BridgeError, BridgeTimeout, Info
-from mcp_gateway.fleet import Answered, Host, NoHosts
+from mcp_gateway.fleet import AgentHandle, Answered, Host, NoHosts
 from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import MAX_WAIT_SECONDS, OWNER, PromptText, Sender
 from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
@@ -55,34 +55,32 @@ class EmergencyBroadcast(Operation):
         send it to them again."""
         fleet = self.fleet
         began = monotonic()
-        shown_sender = None
-        if sender != OWNER:
-            sender_host, sender_bare = fleet.host_of(sender)
-            shown_sender = fleet.show(sender_host, sender_bare)
+        from_agent = None if sender == OWNER else fleet.locate(sender)
         everywhere = fleet.all()
         if not everywhere:
             raise NoHosts()
         asked = everywhere if host is None else [fleet.named(host)]
         wanted = _Wanted(project, None)
 
-        async def recipients_on(one: Host, info: Info) -> list[str]:
+        async def recipients_on(one: Host, info: Info) -> list[AgentHandle]:
+            # As the bridge lists them, by bare id.
             agents = await one.bridge.list_agents()
-            return [agent.id for agent in agents if wanted.matches(agent)]
+            return [one.agent(agent.id) for agent in agents if wanted.matches(agent)]
 
         answers = await fleet.ask_each(asked, recipients_on, LIST_TIMEOUT_S)
         unreached = [
             answer.host.name for answer in answers if not isinstance(answer, Answered)
         ]
         matched = [
-            (answer.host, bare)
+            agent
             for answer in answers
             if isinstance(answer, Answered)
-            for bare in answer.answer
+            for agent in answer.answer
         ]
         targets = [
-            (one, bare)
-            for one, bare in matched
-            if fleet.show(one, bare) != shown_sender
+            agent
+            for agent in matched
+            if from_agent is None or agent.id != from_agent.id
         ]
         if not targets and not unreached:
             where = f"{wanted} on {host}" if host is not None else str(wanted)
@@ -98,30 +96,29 @@ class EmergencyBroadcast(Operation):
         )
         results = await asyncio.gather(
             *(
-                one.bridge.prompt(
-                    bare,
+                agent.prompt(
                     text,
                     timeout_s,
                     1,
-                    sender=shown_sender,
+                    sender=from_agent,
                     message_type=EMERGENCY_BROADCAST,
                 )
-                for one, bare in targets
+                for agent in targets
             ),
             return_exceptions=True,
         )
         missed, unconfirmed = [], []
-        for (one, bare), result in zip(targets, results, strict=True):
+        for agent, result in zip(targets, results, strict=True):
             if isinstance(result, BridgeTimeout):
                 # The bridge may still type it: said apart, so it isn't sent twice.
-                unconfirmed.append(fleet.show(one, bare))
+                unconfirmed.append(agent.id)
             elif isinstance(result, BaseException):
                 if not isinstance(result, BridgeError):
                     log.error(
                         "Broadcasting to %s failed unexpectedly",
-                        fleet.show(one, bare),
+                        agent.id,
                         exc_info=result,
                     )
-                missed.append(fleet.show(one, bare))
+                missed.append(agent.id)
         sent = len(targets) - len(missed) - len(unconfirmed)
         return Reply(broadcast_reply(sent, missed, unconfirmed, unreached))

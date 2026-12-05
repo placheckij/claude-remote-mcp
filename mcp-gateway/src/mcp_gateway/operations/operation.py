@@ -1,11 +1,14 @@
 """What an operation is: one tool's work, free of MCP, and what it comes back with."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable
 from enum import Enum, auto
-from typing import Any, ClassVar
+from typing import Any, ClassVar, TypeVar
 
-from mcp_gateway.fleet import Fleet
-from mcp_gateway.operations.shared import helpers
+from mcp_gateway.bridge import BridgeError
+from mcp_gateway.fleet import Fleet, Refusal
+
+T = TypeVar("T")
 
 
 class Effect(Enum):
@@ -54,7 +57,13 @@ class Operation(ABC):
 
     def __init__(self, fleet: Fleet):
         self.fleet = fleet
-        self._call, self._shown, self._reported = helpers(fleet)
+
+    async def _call(self, call: Awaitable[T]) -> T:
+        """A bridge call whose BridgeError becomes a Refusal with its text."""
+        try:
+            return await call
+        except BridgeError as error:
+            raise Refusal(str(error)) from error
 
     @abstractmethod
     async def run(self, *args: Any, **kwargs: Any) -> Outcome: ...

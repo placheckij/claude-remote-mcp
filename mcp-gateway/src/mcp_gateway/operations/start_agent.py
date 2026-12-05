@@ -31,7 +31,7 @@ from mcp_gateway.operations.operation import (
     Unconfirmed,
 )
 from mcp_gateway.operations.params import AnySender
-from mcp_gateway.operations.speech import and_list, remote_control_note
+from mcp_gateway.operations.speech import and_list, describe, remote_control_note
 from mcp_gateway.state.registry import NAME_PATTERN
 
 
@@ -114,7 +114,7 @@ class StartAgent(Operation):
         agent_name = _safe_name(name) if name else None
         timeout = max(START_TIMEOUT_S - (monotonic() - asked), 1)
         try:
-            agent = await target.bridge.start_agent(
+            agent = await target.start_agent(
                 project=project,
                 name=agent_name,
                 account=account,
@@ -142,9 +142,7 @@ class StartAgent(Operation):
         remote = remote_control_note(remote_control, agent.remote_control)
         # The account is said up front, not again in the agent's line.
         without_account = agent.model_copy(update={"account": None})
-        return Reply(
-            f"{started} {self._shown(target, without_account)}{remote}{unchecked}"
-        )
+        return Reply(f"{started} {describe(without_account)}{remote}{unchecked}")
 
     async def _host_with(
         self, everywhere: list[Host], project: str

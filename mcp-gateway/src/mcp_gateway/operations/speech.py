@@ -93,8 +93,9 @@ def not_sent_blocked(approval: Approval | None) -> str:
     return f"Not sent: {BLOCKED}; read it with read_output."
 
 
-def handed_over(result: PromptResult, agent: Agent) -> str:
+def handed_over(result: PromptResult) -> str:
     """An agent's prompt, sent without waiting: how it went, and the agent."""
+    agent = result.agent
     if result.unconfirmed:
         head = "Typed, but the agent hasn't started on it yet. Don't send it again: check later with wait_for_agent."
     elif agent.status == "blocked":
