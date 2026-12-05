@@ -255,6 +255,15 @@ def test_a_receipt_that_isnt_toml_is_refused() -> None:
         upgrade.parse_receipt("[tool\n", Path("/t"), UV)
 
 
+def test_a_receipt_that_isnt_utf8_is_refused(host: FakeHost, tmp_path: Path) -> None:
+    (tmp_path / "tools" / PACKAGE / "uv-receipt.toml").write_bytes(b"[tool]\n\xff\n")
+
+    with pytest.raises(
+        Refused, match=r"can't read .*uv-receipt\.toml \(not UTF-8 at byte 7\)"
+    ):
+        upgrade.find_install(host)
+
+
 def test_no_uv_tool_install_is_refused(tmp_path: Path) -> None:
     with pytest.raises(Refused, match=f"uv tool install {PACKAGE}"):
         upgrade.find_install(FakeHost(tools=tmp_path / "empty"))

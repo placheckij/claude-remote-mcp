@@ -137,6 +137,10 @@ def find_install(system: "System") -> Install:
         text = receipt.read_text(encoding="utf-8")
     except OSError as error:
         raise Refused(f"can't read {receipt} ({error.strerror})") from None
+    except UnicodeDecodeError as error:
+        raise Refused(
+            f"can't read {receipt} (not UTF-8 at byte {error.start})"
+        ) from None
     return parse_receipt(text, receipt.parent, uv)
 
 
