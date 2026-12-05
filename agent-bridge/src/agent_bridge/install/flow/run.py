@@ -1,6 +1,7 @@
 """setup and uninstall: the steps in order, and what they say at the end; run_setup and
 run_uninstall run them with a platform's guard and service."""
 
+import secrets
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -10,7 +11,10 @@ from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.install.common import (
     Read,
     Refused,
+    check_settings,
+    warn_about_settings_in_env,
 )
+from agent_bridge.install.flow import decide
 from agent_bridge.install.flow.config import InstallConfig
 from agent_bridge.install.flow.configs import (
     _context_relay,
@@ -34,7 +38,7 @@ from agent_bridge.install.flow.model import (
     ServiceFacts,
     System,
 )
-from agent_bridge.install.flow.questions import _decide, _enrolled, _installed
+from agent_bridge.install.flow.questions import _enrolled, _installed, ask_all
 from agent_bridge.install.herdr_config import (
     hook_config_dirs,
 )
@@ -119,6 +123,39 @@ def setup(options: Options, system: System, service: Service, read: Read) -> int
         return ExitCode.FAILED
     _summary(plan, progress, facts, enrolled, system, service)
     return ExitCode.OK
+
+
+def _decide(
+    options: Options, system: System, service: Service, read: Read
+) -> tuple[Plan, ServiceFacts]:
+    """What setup will do, asked and checked before anything changes."""
+    if system.is_root():
+        raise Refused(
+            "run as your own user, not with sudo: agent-bridge must run next to your herdr server"
+        )
+    if system.in_checkout():
+        raise Refused(
+            f"this agent-bridge runs from a checkout of claude-remote-mcp, and the {service.runner} must run an "
+            "installed one: install the package (uv tool install claude-remote-mcp-agent-bridge, or from the "
+            "checkout uv tool install --editable ./agent-bridge) and run its agent-bridge setup"
+        )
+    if system.in_uv_cache():
+        raise Refused(
+            "this agent-bridge runs from uv's cache (uvx), which uv cleans away: install the package "
+            "(uv tool install claude-remote-mcp-agent-bridge) and run its agent-bridge setup"
+        )
+    installed = _installed(service)
+    enrolled = _enrolled(service)
+    warn_about_settings_in_env()
+    answers = ask_all(options, installed, enrolled, system, service, read)
+    # A new token is drawn every run; decide.config uses it when rotating or none is installed.
+    config = decide.config(
+        answers, installed, options.rotate_token, secrets.token_hex(32)
+    )
+    # Between the two: a token that won't do is refused first, an enrollment string last.
+    check_settings(config.values())
+    plan = decide.plan(config, answers, installed, options)
+    return plan, service.check(plan, options)
 
 
 def uninstall(system: System, service: Service) -> int:
