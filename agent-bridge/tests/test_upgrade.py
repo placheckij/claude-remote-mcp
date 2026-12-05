@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from agent_bridge.context.relay import encode
+from agent_bridge.infra.platform import Os, os_of
 from agent_bridge.install import upgrade
 from agent_bridge.install.common import Refused
 from agent_bridge.install.upgrade import PACKAGE
@@ -54,6 +55,10 @@ class FakeHost:
     calls: list[tuple[str, ...]] = field(default_factory=list)
     # The status line command of configs[0] as uv and setup found it.
     status_lines: list[tuple[str, str | None]] = field(default_factory=list)
+
+    @property
+    def os(self) -> Os | None:
+        return os_of(self.platform)
 
     def in_uv_cache(self) -> bool:
         return self.uv_cache
@@ -851,6 +856,7 @@ def test_the_real_system_finds_the_default_config_and_the_agents_configs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, set_home
 ) -> None:
     from agent_bridge.install import windows
+    from agent_bridge.install.windows import WindowsPlatform
 
     set_home(tmp_path / "home")
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
@@ -869,7 +875,7 @@ def test_the_real_system_finds_the_default_config_and_the_agents_configs(
     )
     monkeypatch.setattr(windows, "system", lambda: type("Host", (), {"paths": paths})())
 
-    found = upgrade.RealSystem().relay_configs()
+    found = upgrade.RealSystem(WindowsPlatform()).relay_configs()
 
     assert [path.resolve() for path in found] == [
         (tmp_path / "home" / ".claude").resolve(),
@@ -1059,15 +1065,16 @@ def test_the_real_system_tells_a_task_left_stopped_by_setups_marker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from agent_bridge.install import windows
+    from agent_bridge.install.linux import LinuxPlatform
+    from agent_bridge.install.windows import WindowsPlatform
 
     paths = windows.Paths(tmp_path / "Roaming", tmp_path / "Local")
     monkeypatch.setattr(windows, "system", lambda: type("Host", (), {"paths": paths})())
-    real = upgrade.RealSystem()
-    real.platform = "win32"
+    real = upgrade.RealSystem(WindowsPlatform())
 
     assert not real.left_stopped()
     paths.disabled_marker.parent.mkdir(parents=True)
     paths.disabled_marker.write_text("setup\n", encoding="utf-8")
     assert real.left_stopped()
-    real.platform = "linux"
+    real.platform = LinuxPlatform()
     assert not real.left_stopped()

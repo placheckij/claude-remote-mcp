@@ -7,7 +7,6 @@ server, so running agents stay. The rest of setup is flow's.
 import os
 import re
 import shutil
-import subprocess
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -16,7 +15,9 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Protocol
 
-from agent_bridge.infra.exit_codes import ExitCode
+from agent_bridge.infra.paths import Paths
+from agent_bridge.infra.platform import Os
+from agent_bridge.infra.process import exit_code
 from agent_bridge.install import flow
 from agent_bridge.install.common import (
     Read,
@@ -30,10 +31,12 @@ from agent_bridge.install.flow import (
     output,
     stable_command,
 )
+from agent_bridge.install.platform import Command
 
 __all__ = [
     "HERDR_UNIT",
     "UNIT",
+    "LinuxPlatform",
     "LinuxService",
     "LinuxSystem",
     "Options",
@@ -61,23 +64,11 @@ class System(flow.System, Protocol):
 
 
 def setup(options: Options, system: System, read: Read) -> int:
-    if _no_user_manager(system):
-        return ExitCode.FAILED
-    return flow.setup(options, system, LinuxService(system), read)
+    return LinuxPlatform().setup(options, system, read)
 
 
 def uninstall(system: System) -> int:
-    if _no_user_manager(system):
-        return ExitCode.FAILED
-    return flow.uninstall(system, LinuxService(system))
-
-
-def _no_user_manager(system: System) -> bool:
-    """Said before any question. Root is left to flow, which says to run as your own user."""
-    if system.is_root() or system.has_user_manager():
-        return False
-    print(f"error: {NO_USER_MANAGER}", file=sys.stderr)
-    return True
+    return LinuxPlatform().uninstall(system)
 
 
 NO_USER_MANAGER = (
@@ -107,6 +98,9 @@ def unit(name: str, placeholder: str, value: str) -> str:
 @dataclass
 class LinuxService:
     system: System
+    # Where setup puts the env and state files: the defaults, without AGENT_BRIDGE_ENV_FILE/
+    # STATE_FILE, as systemd starts serve without them.
+    paths: Paths
     machine: str = "host"
     runner: str = "systemd unit"
     name_fallback: str = "linux"
@@ -117,11 +111,11 @@ class LinuxService:
     @property
     def env_file(self) -> Path:
         # Where `agent-bridge serve` reads its settings, as systemd starts it with none.
-        return self.system.home / ".config" / "agent-bridge" / "env"
+        return self.paths.env_file
 
     @property
     def state_file(self) -> Path:
-        return self.system.home / ".local" / "state" / "agent-bridge" / "state.json"
+        return self.paths.state_file
 
     @property
     def unit_dir(self) -> Path:
@@ -312,9 +306,7 @@ class LinuxSystem(PosixSystem):
     def systemctl(self, *args: str) -> int:
         try:
             # Its errors are said by setup, e.g. reset-failed's for a unit just removed.
-            return subprocess.run(
-                ["systemctl", "--user", *args], capture_output=True
-            ).returncode
+            return exit_code(["systemctl", "--user", *args])
         except OSError:
             return 1
 
@@ -334,12 +326,7 @@ class LinuxSystem(PosixSystem):
 
     def enable_linger(self) -> bool:
         try:
-            return (
-                subprocess.run(
-                    ["loginctl", "enable-linger", self.user()], capture_output=True
-                ).returncode
-                == 0
-            )
+            return exit_code(["loginctl", "enable-linger", self.user()]) == 0
         except OSError:
             return False
 
@@ -356,6 +343,51 @@ class LinuxSystem(PosixSystem):
         import pwd
 
         return pwd.getpwuid(os.getuid()).pw_name
+
+
+class LinuxPlatform:
+    """Linux: systemd user units of the user who runs setup."""
+
+    os = Os.LINUX
+    Options = flow.Options
+
+    def system(self) -> LinuxSystem:
+        return system()
+
+    def guard(self, system: System, command: Command) -> str | None:
+        """Said before any question. Root is left to flow, which says to run as your own user."""
+        return (
+            None if system.is_root() or system.has_user_manager() else NO_USER_MANAGER
+        )
+
+    def service(self, system: System, read: Read) -> LinuxService:
+        return LinuxService(system, Paths.defaults(Os.LINUX, system.home, os.environ))
+
+    def setup(self, options: flow.Options, system: System, read: Read) -> int:
+        return flow.run_setup(self, options, system, read)
+
+    def uninstall(self, system: System) -> int:
+        return flow.run_uninstall(self, system)
+
+    def installs(self) -> list[str]:
+        return []
+
+    def homebrew_command(self) -> str | None:
+        return None
+
+    def left_stopped(self) -> bool:
+        return False
+
+    def installed_env_file(self) -> Path:
+        return Paths.defaults(Os.LINUX, Path.home(), os.environ).env_file
+
+    def stop_for_upgrade(
+        self, environment: Path | None, programs: Iterable[str]
+    ) -> None:
+        return None
+
+    def relays(self, environment: Path | None, programs: Iterable[str]) -> list[str]:
+        return []
 
 
 def system() -> LinuxSystem:

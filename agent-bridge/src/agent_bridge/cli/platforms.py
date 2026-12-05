@@ -1,13 +1,16 @@
-"""setup, upgrade and uninstall: each runs the install module of this platform."""
+"""setup, upgrade and uninstall: each runs this OS's install Platform."""
 
 import argparse
 import locale
 import os
 import sys
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 
 from agent_bridge.cli.common import Context
 from agent_bridge.infra.exit_codes import ExitCode
+
+if TYPE_CHECKING:
+    from agent_bridge.install.platform import Platform
 
 
 def register(commands: argparse._SubParsersAction) -> None:
@@ -92,9 +95,10 @@ def setup(args: argparse.Namespace, context: Context) -> int:
     platform = _platform("setup")
     if platform is None:
         return ExitCode.FAILED
-    options = platform.Options.from_args(args)
     return platform.setup(
-        options, platform.system(), lambda: read_line(sys.stdin.buffer)
+        platform.Options.from_args(args),
+        platform.system(),
+        lambda: read_line(sys.stdin.buffer),
     )
 
 
@@ -124,18 +128,13 @@ def uninstall(args: argparse.Namespace, context: Context) -> int:
     return platform.uninstall(platform.system())
 
 
-def _platform(command: str):  # The platform's install module.
-    if sys.platform == "darwin":
-        from agent_bridge.install import macos
+def _platform(command: str) -> "Platform | None":
+    """This OS's install platform; None, said, on any other OS."""
+    from agent_bridge.install.platform import current_platform
 
-        return macos
-    if sys.platform.startswith("linux"):
-        from agent_bridge.install import linux
-
-        return linux
-    if sys.platform == "win32":
-        from agent_bridge.install import windows
-
-        return windows
-    print(f"agent-bridge {command} is for macOS, Linux and Windows.", file=sys.stderr)
-    return None
+    platform = current_platform()
+    if platform is None:
+        print(
+            f"agent-bridge {command} is for macOS, Linux and Windows.", file=sys.stderr
+        )
+    return platform

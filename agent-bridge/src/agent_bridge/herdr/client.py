@@ -7,7 +7,6 @@ parses its JSON envelopes (`{"result": ...}` or `{"error": {"code", "message"}}`
 import asyncio
 import json
 import subprocess
-import sys
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
@@ -28,13 +27,13 @@ from agent_bridge.herdr.models import (
     ServerStatus,
     WorkspaceCreated,
 )
-from agent_bridge.infra.platform import NO_WINDOW
+from agent_bridge.infra.platform import NO_WINDOW, Os, current
 
 Answer = TypeVar("Answer", bound=BaseModel)
 
 Runner = Callable[[Sequence[str]], Awaitable[tuple[int, str, str]]]
 
-WINDOWS = sys.platform == "win32"
+WINDOWS = current() is Os.WINDOWS
 # Windows hands a program its arguments as one command line of at most 32,767 UTF-16
 # units, the closing NUL included. Python quotes the arguments into it, so a `"` takes two
 # (`\"`), and so does an emoji: a 20,000-character prompt of quotes doesn't fit.

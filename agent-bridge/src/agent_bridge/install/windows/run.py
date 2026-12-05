@@ -1,43 +1,15 @@
-"""setup, uninstall, and the upgrade's stop and relays: what the CLI and the upgrade
-call, each refused when run as another account than the desktop's."""
+"""The upgrade's stop and relays, refused when run as another account than the desktop's,
+as setup and uninstall are (WindowsPlatform's guard)."""
 
 import os
-import sys
 from collections.abc import Iterable
 from pathlib import Path, PureWindowsPath
 
 from agent_bridge.context.relay import RELAY
-from agent_bridge.infra.exit_codes import ExitCode
-from agent_bridge.install import flow
-from agent_bridge.install.common import Read, Refused
-from agent_bridge.install.flow import Options
+from agent_bridge.install.common import Refused
 from agent_bridge.install.windows.model import Listener, System
 from agent_bridge.install.windows.service import WindowsService
 from agent_bridge.install.windows.tasks import TASK, Task
-
-
-def setup(options: Options, system: System, read: Read) -> int:
-    # Before any question.
-    if (refusal := _other_account(system)) is not None:
-        print(f"error: {refusal}", file=sys.stderr)
-        return ExitCode.FAILED
-    service = WindowsService(system, read)
-    code: int = ExitCode.FAILED
-    try:
-        code = flow.setup(options, system, service, read)
-    finally:
-        # However it stopped (a refusal, Ctrl+C), and also before it stopped anything, after
-        # an earlier setup was killed with the task disabled.
-        if code != ExitCode.OK:
-            service.abandon()
-    return code
-
-
-def uninstall(system: System) -> int:
-    if (refusal := _other_account(system)) is not None:
-        print(f"error: {refusal}", file=sys.stderr)
-        return ExitCode.FAILED
-    return flow.uninstall(system, WindowsService(system, lambda: None))
 
 
 def stop_for_upgrade(

@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agent_bridge.infra.exit_codes import ExitCode
+from agent_bridge.infra.platform import is_superuser
 from agent_bridge.infra.process import bridge_env, run
 from agent_bridge.install.common import (
     Refused,
@@ -60,9 +61,7 @@ class PosixSystem:
         self.home = Path.home()
 
     def is_root(self) -> bool:
-        if sys.platform == "win32":
-            raise NotImplementedError("a Mac or Linux host's")
-        return os.geteuid() == 0
+        return is_superuser()
 
     def in_checkout(self) -> bool:
         # A checkout's agent-bridge runs from <checkout>/.venv.
@@ -112,14 +111,14 @@ class PosixSystem:
         environment = {**os.environ, "CLAUDE_CONFIG_DIR": str(config_dir)}
         try:
             # errors="replace": a byte herdr prints that isn't UTF-8 must not end setup midway.
-            result = subprocess.run(
+            result = run(
                 [binary, "integration", "install", "claude"],
                 env=environment,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
                 encoding="utf-8",
                 errors="replace",
                 timeout=60,
+                no_input=True,
+                with_stderr=True,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             return ExitCode.FAILED, str(error)

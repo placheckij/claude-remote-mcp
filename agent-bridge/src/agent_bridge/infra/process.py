@@ -34,6 +34,8 @@ def bridge_env(
 class Completed:
     returncode: int
     stdout: str
+    # Empty unless asked for.
+    stderr: str = ""
 
 
 def run(
@@ -45,11 +47,16 @@ def run(
     env: Mapping[str, str] | None = None,
     cwd: str | Path | None = None,
     no_window: bool = False,
+    no_input: bool = False,
+    with_stderr: bool = False,
 ) -> Completed:
-    """Runs `argv` and captures its stdout, decoded as `encoding` (the locale's by default).
-    Raises OSError if it can't start, and subprocess.TimeoutExpired past `timeout`; a caller
-    keeps the failure result it had."""
+    """Runs `argv` and captures its stdout, and its stderr `with_stderr`, decoded as `encoding`
+    (the locale's by default; given, without newline translation). `no_input` gives it no
+    stdin. Raises OSError if it can't start, and subprocess.TimeoutExpired past `timeout`; a
+    caller keeps the failure result it had."""
     options: dict[str, object] = {"capture_output": True}
+    if no_input:
+        options["stdin"] = subprocess.DEVNULL
     if timeout is not None:
         options["timeout"] = timeout
     if env is not None:
@@ -60,8 +67,26 @@ def run(
         options["creationflags"] = NO_WINDOW
     if encoding is None:
         options["text"] = True
+        if errors != "strict":
+            options["errors"] = errors
     result = subprocess.run(argv, **options)  # type: ignore[call-overload]
-    stdout = (
-        result.stdout if encoding is None else result.stdout.decode(encoding, errors)
+    return Completed(
+        result.returncode,
+        _decoded(result.stdout, encoding, errors),
+        # Read only when asked: a stand-in may have no stderr.
+        _decoded(result.stderr, encoding, errors) if with_stderr else "",
     )
-    return Completed(result.returncode, stdout)
+
+
+def exit_code(argv: Sequence[str], *, no_window: bool = False) -> int:
+    """Runs `argv` with its output captured and dropped, undecoded; its exit code. Raises
+    OSError if it can't start."""
+    options: dict[str, object] = {"capture_output": True}
+    if no_window:
+        options["creationflags"] = NO_WINDOW
+    return subprocess.run(argv, **options).returncode  # type: ignore[call-overload]
+
+
+def _decoded(output: str | bytes, encoding: str | None, errors: str) -> str:
+    # Text already when no encoding is given (text=True).
+    return output if encoding is None else output.decode(encoding, errors)  # type: ignore[return-value, union-attr]

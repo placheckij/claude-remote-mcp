@@ -15,8 +15,9 @@ import time
 from base64 import b64encode
 from pathlib import Path
 
+from agent_bridge.infra import paths as infra_paths
 from agent_bridge.infra.exit_codes import ExitCode
-from agent_bridge.infra.platform import NO_WINDOW
+from agent_bridge.infra.platform import NO_WINDOW, Os
 from agent_bridge.infra.process import bridge_env, is_bridge_setting, run
 from agent_bridge.install.common import Refused
 from agent_bridge.install.windows.firewall import RULE
@@ -43,9 +44,8 @@ class WindowsSystem:
 
     def __init__(self) -> None:
         self.home = Path.home()
-        self.paths = Paths(
-            Path(os.environ.get("APPDATA") or self.home / "AppData" / "Roaming"),
-            Path(os.environ.get("LOCALAPPDATA") or self.home / "AppData" / "Local"),
+        self.paths = Paths.from_defaults(
+            infra_paths.Paths.defaults(Os.WINDOWS, self.home, os.environ)
         )
 
     # --- Who and what runs setup

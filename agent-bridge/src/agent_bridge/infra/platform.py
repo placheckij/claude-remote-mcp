@@ -2,6 +2,7 @@
 relay imports it)."""
 
 import enum
+import os
 import subprocess
 import sys
 
@@ -14,13 +15,25 @@ class Os(enum.StrEnum):
 
 def current() -> Os | None:
     """The OS this runs on, read from sys.platform each call; None for any other."""
-    if sys.platform == "darwin":
+    return os_of(sys.platform)
+
+
+def os_of(platform: str) -> Os | None:
+    """The OS a sys.platform value names; None for any other."""
+    if platform == "darwin":
         return Os.MACOS
-    if sys.platform == "win32":
+    if platform == "win32":
         return Os.WINDOWS
-    if sys.platform.startswith("linux"):
+    if platform.startswith("linux"):
         return Os.LINUX
     return None
+
+
+def is_superuser() -> bool:
+    """Whether this runs as root, on a Mac or Linux host."""
+    if sys.platform == "win32":
+        raise NotImplementedError("a Mac or Linux host's")
+    return os.geteuid() == 0
 
 
 def platform_name() -> str:
