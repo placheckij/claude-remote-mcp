@@ -108,13 +108,13 @@ jobs:
         if: needs.changes.outputs.bridge != 'false'
         run: >-
           uv run --frozen --package claude-remote-mcp-agent-bridge pytest agent-bridge
-          --cov=agent_bridge --cov-fail-under=93
+          --cov=agent_bridge --cov-fail-under=94
           --cov-report=term --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
       - name: mcp-gateway tests
         if: needs.changes.outputs.gateway != 'false'
         run: >-
           uv run --frozen --package claude-remote-mcp-gateway pytest mcp-gateway
-          --cov=mcp_gateway --cov-fail-under=96
+          --cov=mcp_gateway --cov-fail-under=98
           --cov-report=term --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
       # tests/, and the test folders of the packages that ran above. Exact, so packages the
       # steps above installed from member dev groups are gone and the root dev group alone has
