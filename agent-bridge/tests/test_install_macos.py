@@ -2,6 +2,7 @@
 touches launchd, real ports or a gateway, so it runs on any platform."""
 
 import json
+import os
 import plistlib
 import shutil
 import stat
@@ -19,7 +20,10 @@ from agent_bridge import cli
 from agent_bridge.cli import commands
 from agent_bridge.context.relay import encode
 from agent_bridge.gateway import ENROLL_AGAIN
-from agent_bridge.install import common, herdr_config, macos
+from agent_bridge.infra import paths
+from agent_bridge.infra.paths import Paths
+from agent_bridge.infra.platform import Os
+from agent_bridge.install import common, macos
 from agent_bridge.install.flow import InstallConfig, Plan, ServiceFacts
 from agent_bridge.settings import check_name_format
 
@@ -230,6 +234,11 @@ class FakeMac:
 
     def sleep(self, seconds: float) -> None:
         pass
+
+    @property
+    def files(self) -> Paths:
+        # Built each time, as a test may change the environment between runs.
+        return Paths.defaults(Os.MACOS, self.home, os.environ)
 
     @property
     def support(self) -> Path:
@@ -453,7 +462,7 @@ def test_no_herdr_service_removes_the_herdr_launch_agent_and_reruns_keep_it_off(
 def herdr_resume(path: Path | None = None) -> bool | None:
     """herdr's resume_agents_on_restore as its config file has it (the tests' HERDR_CONFIG_PATH
     unless given), None when it isn't set."""
-    path = path or herdr_config.herdr_config_paths()[0]
+    path = path or paths.herdr_configs()[0]
     if not path.exists():
         return None
     return (
@@ -538,7 +547,7 @@ def test_with_xdg_config_home_elsewhere_both_herdr_configs_are_edited_and_undone
 def test_a_resume_setting_of_your_own_is_left_as_you_set_it(
     mac: FakeMac, capsys
 ) -> None:
-    path = herdr_config.herdr_config_paths()[0]
+    path = mac.files.herdr_configs[0]
     path.write_text("[session]\nresume_agents_on_restore = true\n", encoding="utf-8")
 
     run = setup(mac, capsys, *every_flag(mac))
@@ -555,12 +564,62 @@ def test_a_resume_setting_of_your_own_is_left_as_you_set_it(
 
 
 def test_a_herdr_config_it_cant_read_is_a_warning(mac: FakeMac, capsys) -> None:
-    herdr_config.herdr_config_paths()[0].write_text("[session\n", encoding="utf-8")
+    mac.files.herdr_configs[0].write_text("[session\n", encoding="utf-8")
 
     run = setup(mac, capsys, *every_flag(mac))
 
     assert run.code == 0, run.out
     assert "warning: couldn't turn off herdr's resume_agents_on_restore" in run.out
+
+
+@dataclass
+class MacWithOwnFiles(FakeMac):
+    """A Mac whose files aren't where this process's environment and home put them."""
+
+    elsewhere: Path = Path()
+
+    @property
+    def files(self) -> Paths:
+        return Paths.defaults(
+            Os.MACOS,
+            self.elsewhere,
+            {"HERDR_CONFIG_PATH": str(self.elsewhere / "herdr.toml")},
+        )
+
+    @property
+    def support(self) -> Path:
+        return self.files.env_file.parent
+
+
+def test_setup_and_uninstall_take_herdrs_and_claudes_configs_from_the_systems_files(
+    mac: FakeMac, capsys, tmp_path: Path
+) -> None:
+    host = MacWithOwnFiles(home=mac.home, herdr=mac.herdr, elsewhere=tmp_path / "own")
+    hooked_default = host.elsewhere / ".claude"
+    hooked_default.mkdir(parents=True)
+    (hooked_default / "settings.json").write_text(
+        json.dumps(
+            {
+                "hooks": {
+                    "SessionStart": [
+                        {"hooks": [{"command": "herdr-agent-state.sh session"}]}
+                    ]
+                }
+            }
+        )
+    )
+
+    run = setup(host, capsys, *every_flag(host))
+
+    assert run.code == 0, run.out
+    assert herdr_resume(host.elsewhere / "herdr.toml") is False
+    assert herdr_resume(paths.herdr_configs()[0]) is None
+    assert "herdr's Claude hook isn't in the default Claude config" not in run.out
+
+    code, out = uninstall(host, capsys)
+
+    assert code == 0, out
+    assert herdr_resume(host.elsewhere / "herdr.toml") is None
 
 
 def test_installs_herdrs_claude_hook_in_the_agents_configs_but_never_the_default(

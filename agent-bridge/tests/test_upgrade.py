@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from agent_bridge.context.relay import encode
+from agent_bridge.infra.paths import Paths
 from agent_bridge.infra.platform import Os, os_of
 from agent_bridge.install import upgrade
 from agent_bridge.install.common import Refused
@@ -869,20 +870,22 @@ def test_the_real_system_finds_the_default_config_and_the_agents_configs(
 
     set_home(tmp_path / "home")
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
-    paths = windows.Paths(tmp_path / "Roaming", tmp_path / "Local")
-    paths.env_file.parent.mkdir(parents=True)
+    files = Paths.defaults(
+        Os.WINDOWS, tmp_path / "home", {"APPDATA": str(tmp_path / "Roaming")}
+    )
+    files.env_file.parent.mkdir(parents=True)
     accounts = json.dumps(
         {
             "work": {"config_dir": (tmp_path / "work").as_posix()},
             "personal": {"config_dir": None},
         }
     )
-    paths.env_file.write_text(
+    files.env_file.write_text(
         f"AGENT_BRIDGE_CLAUDE_CONFIG_DIR='{(tmp_path / 'agents').as_posix()}'\n"
         f"AGENT_BRIDGE_ACCOUNTS='{accounts}'\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(windows, "system", lambda: type("Host", (), {"paths": paths})())
+    monkeypatch.setattr(windows, "system", lambda: type("Host", (), {"files": files})())
 
     found = upgrade.RealSystem(WindowsPlatform()).relay_configs()
 

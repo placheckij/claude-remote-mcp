@@ -319,6 +319,7 @@ class MacService:
 
 
 class MacSystem(PosixSystem):
+    kind = Os.MACOS
     herdr_places = ("/opt/homebrew/bin/herdr", "/usr/local/bin/herdr")
     # The formula's opt links, on Apple silicon and on Intel.
     homebrew_commands = (
@@ -441,7 +442,7 @@ class MacPlatform:
         )
 
     def service(self, system: System, read: Read) -> MacService:
-        return MacService(system, Paths.defaults(Os.MACOS, system.home, os.environ))
+        return MacService(system, system.files)
 
     def setup(self, options: flow.Options, system: System, read: Read) -> int:
         return flow.run_setup(self, options, system, read)
@@ -464,9 +465,6 @@ class MacPlatform:
 
     def left_stopped(self) -> bool:
         return False
-
-    def installed_env_file(self) -> Path:
-        return Paths.defaults(Os.MACOS, Path.home(), os.environ).env_file
 
     def stop_for_upgrade(
         self, environment: Path | None, programs: Iterable[str]

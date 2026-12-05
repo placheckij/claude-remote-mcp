@@ -10,7 +10,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from agent_bridge.infra.exit_codes import ExitCode
-from agent_bridge.infra.platform import is_superuser
+from agent_bridge.infra.paths import Paths
+from agent_bridge.infra.platform import Os, current, is_superuser
 from agent_bridge.infra.process import bridge_env, run
 from agent_bridge.install.common import (
     Refused,
@@ -56,9 +57,12 @@ class PosixSystem:
 
     # Where herdr is looked for when it isn't on the PATH.
     herdr_places: tuple[str, ...] = ()
+    # The OS whose defaults its files follow; None: the one it runs.
+    kind: Os | None = None
 
     def __init__(self) -> None:
         self.home = Path.home()
+        self.files = Paths.defaults(self.kind or current(), self.home, os.environ)
 
     def is_root(self) -> bool:
         return is_superuser()

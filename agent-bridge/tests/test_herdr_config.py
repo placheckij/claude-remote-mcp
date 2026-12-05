@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from agent_bridge.infra.paths import herdr_configs
 from agent_bridge.install.herdr_config import (
     MARKER,
     has_claude_hook,
-    herdr_config_paths,
     hook_config_dirs,
     turn_off_resume,
     undo_resume,
@@ -182,7 +182,7 @@ def test_herdr_config_path_alone_names_the_file(
     monkeypatch.setenv("HERDR_CONFIG_PATH", str(tmp_path / "herdr.toml"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
 
-    assert herdr_config_paths() == [tmp_path / "herdr.toml"]
+    assert list(herdr_configs()) == [tmp_path / "herdr.toml"]
 
 
 def test_the_config_path_defaults_to_herdrs(
@@ -198,7 +198,7 @@ def test_the_config_path_defaults_to_herdrs(
         if sys.platform == "win32"
         else tmp_path / ".config"
     )
-    assert herdr_config_paths() == [expected / "herdr" / "config.toml"]
+    assert list(herdr_configs()) == [expected / "herdr" / "config.toml"]
 
 
 @pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
@@ -218,7 +218,7 @@ def test_xdg_config_home_elsewhere_names_both_files(
     default = (
         tmp_path / "home" / ("AppData/Roaming" if platform == "win32" else ".config")
     )
-    assert herdr_config_paths() == [
+    assert list(herdr_configs()) == [
         tmp_path / "xdg" / "herdr" / "config.toml",
         default / "herdr" / "config.toml",
     ]
@@ -240,7 +240,7 @@ def test_xdg_config_home_at_the_default_or_relative_names_one_file(
     monkeypatch.setenv("XDG_CONFIG_HOME", xdg.format(home=tmp_path))
     set_home(tmp_path)
 
-    assert herdr_config_paths() == [tmp_path / ".config" / "herdr" / "config.toml"]
+    assert list(herdr_configs()) == [tmp_path / ".config" / "herdr" / "config.toml"]
 
 
 def hooked(config_dir: Path, script_dir: Path) -> Path:
