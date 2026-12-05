@@ -18,10 +18,11 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from mcp_gateway.edge.caller import Caller
 from mcp_gateway.events import Deliverer, Registration, WebhookState
 from mcp_gateway.infra.network import BadUrl, check_private_url
 from mcp_gateway.infra.secrets import hash_secret
-from mcp_gateway.lan.router import Refused, peer, read_body
+from mcp_gateway.lan.router import Refused, read_body
 
 log = logging.getLogger(__name__)
 
@@ -83,7 +84,7 @@ def webhook_routes(
         return JSONResponse(registration.model_dump() | {"secret": "********"})
 
     async def register(request: Request) -> Response:
-        keys.check(_bearer(request), peer(request))
+        keys.check(_bearer(request), Caller.in_scope(request.scope).peer)
         registration = await read_body(request, Registration)
         try:
             check_private_url(registration.url)
@@ -105,7 +106,7 @@ def webhook_routes(
         return masked(registration)
 
     async def show(request: Request) -> Response:
-        keys.check(_bearer(request), peer(request))
+        keys.check(_bearer(request), Caller.in_scope(request.scope).peer)
         registration = state.registration()
         if registration is None:
             raise Refused(404, "not_registered", "No webhook is registered.")

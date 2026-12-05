@@ -31,6 +31,12 @@ def is_loopback(address: str) -> bool:
     return ip is not None and ip.is_loopback
 
 
+def address(value: str) -> str | None:
+    """`value` as an IP address, an IPv4-mapped IPv6 one as IPv4; None if it isn't one."""
+    ip = _ip(value)
+    return None if ip is None else str(ip)
+
+
 def lan_url(value: str) -> str:
     """A bridge's address, refused unless it is an IP address on the LAN: the gateway calls
     it, and mustn't be made to call anything else."""

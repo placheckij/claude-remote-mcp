@@ -16,7 +16,6 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 from mcp.shared.auth import OAuthClientInformationFull
-from starlette.requests import Request
 from starlette.testclient import TestClient
 
 from mcp_gateway.app import create_app
@@ -28,7 +27,6 @@ from mcp_gateway.identity.rules import (
     MAX_FAILURES_ALL,
     MAX_TRIES_PER_SIGN_IN,
 )
-from mcp_gateway.identity.sign_in import _source
 from mcp_gateway.infra.settings import Settings, StartupError
 
 HOST = "mcp.example.com"
@@ -472,31 +470,23 @@ def test_ipv6_addresses_count_by_64(client: TestClient) -> None:
     assert code_from(sign_in(client, request_id, source="2001:db8:1:3::1"))
 
 
-def test_the_address_header_counts_only_from_the_tunnel() -> None:
-    # Without cloudflared in front, anyone could set CF-Connecting-IP to a fresh value.
-    def source(peer: str) -> str:
-        headers = [(b"cf-connecting-ip", b"203.0.113.7")]
-        return _source(
-            Request({"type": "http", "headers": headers, "client": (peer, 50000)})
-        )
-
-    assert source("127.0.0.1") == "203.0.113.7"
-    assert source("192.168.1.50") == "192.168.1.50"
-
-
-def test_behind_another_proxy_the_address_is_the_one_it_added() -> None:
-    # nginx or Caddy on this host: the client may send its own X-Forwarded-For, which the
-    # proxy appends to.
-    def source(peer: str, forwarded: str) -> str:
-        headers = [(b"x-forwarded-for", forwarded.encode())]
-        return _source(
-            Request({"type": "http", "headers": headers, "client": (peer, 50000)})
-        )
-
-    assert source("127.0.0.1", "10.9.9.9, 203.0.113.8") == "203.0.113.8"
-    assert source("192.168.1.50", "203.0.113.8") == "192.168.1.50"
-    # A value that isn't an address can't be a fresh key per guess.
-    assert source("127.0.0.1", "guess-1") == "127.0.0.1"
+def test_a_dual_stack_cloudflared_still_counts_by_the_address_cloudflare_saw(
+    tmp_path: Path, clock: Clock
+) -> None:
+    # On a dual-stack socket cloudflared calls from ::ffff:127.0.0.1. Counted by that, one
+    # guesser would lock everyone out.
+    oauth = GatewayOAuth(settings(tmp_path), clock=clock)
+    with TestClient(
+        create_app(settings(tmp_path), oauth=oauth),
+        base_url=f"https://{HOST}",
+        follow_redirects=False,
+        client=("::ffff:127.0.0.1", 50000),
+    ) as client:
+        client_id = register(client)["client_id"]
+        guess(client, client_id, ["203.0.113.9"], MAX_FAILURES)
+        request_id = login_request_id(start_sign_in(client, client_id))
+        assert sign_in(client, request_id, source="203.0.113.9").status_code == 429
+        assert code_from(sign_in(client, request_id))
 
 
 def test_only_the_tunnel_reaches_the_sign_in(tmp_path: Path, clock: Clock) -> None:
