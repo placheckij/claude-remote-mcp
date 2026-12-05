@@ -1,7 +1,6 @@
 """send_prompt: a prompt to one agent, waited for when the owner sends it."""
 
-from mcp_gateway.bridge import BridgeError, BridgeTimeout
-from mcp_gateway.fleet import Refusal
+from mcp_gateway.bridge import BridgeError
 from mcp_gateway.operations.operation import (
     Effect,
     Operation,
@@ -43,24 +42,26 @@ class SendPrompt(Operation):
         # An agent's prompt isn't waited for, but the bridge may take a while (behind another
         # agent's prompt, then until the agent starts on it), so it gets the longest wait.
         timeout_s = wait_seconds if from_agent is None else MAX_WAIT_SECONDS
-        try:
-            result = await agent.prompt(text, timeout_s, lines, sender=from_agent)
-        except BridgeTimeout as error:
-            # Not a refusal: the prompt may well have been typed, and sending it again
-            # would make the agent do the work twice.
-            return Unconfirmed(
-                f"{str(error).rstrip('.')}; the prompt may have been sent. Check with "
-                "wait_for_agent before sending it again."
-            )
-        except BridgeError as error:
+
+        def refusal(error: BridgeError) -> str:
             # Facts only. Without what the agent asks (its screen couldn't be read), the owner
             # keeps agent-bridge's text; an agent doesn't get its "answer it with
             # answer_agent", which is not an agent's call.
             if error.code == "agent_blocked" and (
                 error.approval or from_agent is not None
             ):
-                raise Refusal(not_sent_blocked(error.approval)) from error
-            raise Refusal(str(error)) from error
+                return not_sent_blocked(error.approval)
+            return str(error)
+
+        result = await self._act(
+            agent.prompt(text, timeout_s, lines, sender=from_agent),
+            happened="the prompt may have been sent",
+            check_with="wait_for_agent",
+            retry="sending it",
+            refusal=refusal,
+        )
+        if isinstance(result, Unconfirmed):
+            return result
         if result.delivery in ("queued", "sent"):
             return Reply(handed_over(result))
         return Reply(report(result, wait_seconds))

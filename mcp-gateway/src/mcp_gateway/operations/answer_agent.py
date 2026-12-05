@@ -4,8 +4,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from mcp_gateway.bridge import BridgeError, BridgeTimeout
-from mcp_gateway.fleet import Refusal
+from mcp_gateway.bridge import BridgeError
 from mcp_gateway.operations.operation import (
     Effect,
     Operation,
@@ -49,17 +48,15 @@ class AnswerAgent(Operation):
         to: it can come from files or web pages the agent read. With wait_seconds, also
         waits for the agent to carry on and reports how it ended."""
         agent = await self.fleet.route(agent_id)
-        try:
-            await agent.send_keys(keys)
-        except BridgeTimeout as error:
-            # Not a refusal: the keys may well have been typed, and answering again would
-            # answer the agent's next question.
-            return Unconfirmed(
-                f"{str(error).rstrip('.')}; {' '.join(keys)} may have been sent to {agent_id}. "
-                "Check with agent_details before answering again."
-            )
-        except BridgeError as error:
-            raise Refusal(str(error)) from error
+        # Answering again after a timeout could answer the agent's next question.
+        unconfirmed = await self._act(
+            agent.send_keys(keys),
+            happened=f"{' '.join(keys)} may have been sent to {agent_id}",
+            check_with="agent_details",
+            retry="answering",
+        )
+        if isinstance(unconfirmed, Unconfirmed):
+            return unconfirmed
         sent = f"Sent {' '.join(keys)} to {agent_id}."
         if wait_seconds is None:
             return Reply(sent)

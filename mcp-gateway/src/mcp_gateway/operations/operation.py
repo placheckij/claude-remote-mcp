@@ -1,11 +1,11 @@
 """What an operation is: one tool's work, free of MCP, and what it comes back with."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from enum import Enum, auto
 from typing import Any, ClassVar, TypeVar
 
-from mcp_gateway.bridge import BridgeError
+from mcp_gateway.bridge import BridgeError, BridgeTimeout
 from mcp_gateway.fleet import Fleet, Refusal
 
 T = TypeVar("T")
@@ -64,6 +64,29 @@ class Operation(ABC):
             return await call
         except BridgeError as error:
             raise Refusal(str(error)) from error
+
+    async def _act(
+        self,
+        call: Awaitable[T],
+        *,
+        happened: str,
+        check_with: str,
+        retry: str,
+        refusal: Callable[[BridgeError], str] = str,
+    ) -> T | Unconfirmed:
+        """A bridge call that acts on an agent. A timeout is Unconfirmed, not refused: the
+        bridge may still have acted, and trying again could do the work twice. Its text is
+        "<timeout>; <happened>. Check with <check_with> before <retry> again." Any other
+        BridgeError becomes a Refusal with `refusal(error)` as its text."""
+        try:
+            return await call
+        except BridgeTimeout as error:
+            return Unconfirmed(
+                f"{str(error).rstrip('.')}; {happened}. Check with {check_with} before "
+                f"{retry} again."
+            )
+        except BridgeError as error:
+            raise Refusal(refusal(error)) from error
 
     @abstractmethod
     async def run(self, *args: Any, **kwargs: Any) -> Outcome: ...
