@@ -1,5 +1,5 @@
 """One router for the LAN routes, which enrollment.py and webhook.py contribute, and what
-they share: a refusal (Refused) answered as JSON, the request body, the caller."""
+they share: a refusal (Refused) answered as JSON, and the request body."""
 
 from collections.abc import Sequence
 
@@ -44,10 +44,6 @@ class LanRouter(Router):
             await super().__call__(scope, receive, send)
         except Refused as error:
             await _error(error.status, error.code, str(error))(scope, receive, send)
-
-
-def peer(request: Request) -> str:
-    return request.client.host if request.client else "?"
 
 
 async def read_body(request: Request, model: type[BaseModel]):

@@ -24,11 +24,12 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from mcp_gateway.bridge import AgentBridge, BridgeError, Info
+from mcp_gateway.edge.caller import Caller
 from mcp_gateway.fleet import API_VERSION
 from mcp_gateway.infra import network
 from mcp_gateway.infra.json_state import InvalidState, JsonState
 from mcp_gateway.infra.secrets import check_token, hash_secret
-from mcp_gateway.lan.router import Refused, peer, read_body
+from mcp_gateway.lan.router import Refused, read_body
 from mcp_gateway.state.registry import (
     NameTaken,
     Registry,
@@ -159,7 +160,7 @@ def enrollment_routes(
 
     async def enroll(request: Request) -> Response:
         body = await read_body(request, _EnrollRequest)
-        address = peer(request)
+        address = Caller.in_scope(request.scope).peer
         enrollment.check(body.secret, address)
         url = _lan_url(body.url)
         _check(check_name_format, body.name, "name")

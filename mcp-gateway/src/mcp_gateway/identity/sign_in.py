@@ -1,5 +1,5 @@
-"""The sign-in page: the sign-ins in progress, the passphrase and its lockout, where a
-request comes from, and the page itself."""
+"""The sign-in page: the sign-ins in progress, the passphrase and its lockout, and the page
+itself."""
 
 import hmac
 import html
@@ -20,6 +20,7 @@ from mcp.shared.auth import OAuthClientInformationFull
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
+from mcp_gateway.edge.caller import Caller
 from mcp_gateway.identity.rules import (
     CODE_TTL_S,
     FAILURE_WINDOW_S,
@@ -179,46 +180,16 @@ class _SignIn:
 
 
 def _source(request: Request) -> str:
-    """Where a request comes from, for counting wrong passphrases.
-
-    Behind the tunnel the peer is the local cloudflared, and the address is the one
-    Cloudflare saw, from CF-Connecting-IP (Cloudflare sets it; a client can't forge it
-    through the tunnel). Behind another reverse proxy on this host it is the last
-    X-Forwarded-For entry, the one the proxy added. From any other peer the headers are
-    ignored. IPv6 addresses count by /64, the block one host usually has to itself.
-    """
-    peer = request.client.host if request.client else "?"
-    address = peer
-    if _is_loopback(peer):
-        forwarded = (
-            request.headers.get("x-forwarded-for", "").rsplit(",", 1)[-1].strip()
-        )
-        address = request.headers.get("cf-connecting-ip") or forwarded or peer
-        # Not a free-form key: a value that isn't an address counts as the peer.
-        if not _is_address(address):
-            address = peer
+    """Where a request comes from, for counting wrong passphrases: the caller's source,
+    IPv6 addresses by /64, the block one host usually has to itself."""
+    source = Caller.in_scope(request.scope).source
     try:
-        ip = ipaddress.ip_address(address)
+        ip = ipaddress.ip_address(source)
     except ValueError:
-        return address
+        return source
     if ip.version == 6:
         return str(ipaddress.ip_network(f"{ip}/64", strict=False))
     return str(ip)
-
-
-def _is_address(value: str) -> bool:
-    try:
-        ipaddress.ip_address(value)
-    except ValueError:
-        return False
-    return True
-
-
-def _is_loopback(address: str) -> bool:
-    try:
-        return ipaddress.ip_address(address).is_loopback
-    except ValueError:
-        return False
 
 
 def _sign_in_form(
