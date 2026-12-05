@@ -1,8 +1,9 @@
-"""Agent-bridges adding themselves: the window, the routes and who may call them."""
+"""The enrollment routes over HTTP: what each refusal answers, who may call them, and
+`mcp-gateway enroll`. What enrolling and a bridge's own changes do is test_self_service.py's;
+the window's is test_enrollment_window.py's."""
 
 import json
 import logging
-import os
 import socket
 from pathlib import Path
 
@@ -16,8 +17,8 @@ from mcp_gateway import cli
 from mcp_gateway.app import create_app
 from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.cli.enroll import reachable
+from mcp_gateway.enrollment.window import WINDOW_S, Enrollment
 from mcp_gateway.infra.network import is_lan
-from mcp_gateway.lan.enrollment import MAX_FAILURES, WINDOW_S, Enrollment
 from mcp_gateway.state.registry import Registry
 
 BRIDGE_ID = "1" * 32
@@ -117,20 +118,6 @@ def test_enrolls_a_bridge_that_answers_as_itself(
     assert "mac" in warning.message and "192.168.1.20" in warning.message
 
 
-def test_the_window_takes_any_number_of_bridges(gateway: Gateway) -> None:
-    secret = gateway.open()
-    gateway.bridges["http://192.168.1.21:8765"] = httpx.Response(
-        200, json={**INFO, "bridge_id": "2" * 32}
-    )
-
-    assert gateway.enroll(secret).status_code == 200
-    second = gateway.enroll(
-        secret, bridge_id="2" * 32, url="http://192.168.1.21:8765", name="linux"
-    )
-    assert second.status_code == 200, second.text
-    assert [host["name"] for host in gateway.hosts()] == ["mac", "linux"]
-
-
 def test_refuses_a_wrong_secret(gateway: Gateway) -> None:
     gateway.open()
     response = gateway.enroll("0" * 24)
@@ -167,22 +154,6 @@ def test_limits_wrong_secrets_per_address(gateway: Gateway) -> None:
     assert gateway.enroll(secret).status_code == 429
     # Another address may still enroll.
     assert gateway.enroll(secret, peer=("192.168.1.21", 50000)).status_code == 200
-
-
-def test_closes_the_window_after_ten_wrong_secrets(gateway: Gateway) -> None:
-    secret = gateway.open()
-    for attempt in range(MAX_FAILURES):
-        assert (
-            gateway.enroll(
-                "0" * 24, peer=(f"192.168.1.{100 + attempt}", 50000)
-            ).status_code
-            == 401
-        )
-
-    response = gateway.enroll(secret)
-    assert response.json()["error"]["code"] == "enrollment_closed"
-    # A new window opens again.
-    assert gateway.enroll(gateway.open()).status_code == 200
 
 
 def test_refuses_a_bridge_id_that_isnt_the_bridge_at_that_address(
@@ -282,42 +253,6 @@ def test_outsiders_get_the_same_404_for_any_method_or_path(
     assert f"404 {method} {path}" in caplog.text
 
 
-def test_re_enrolling_replaces_the_record_in_place(gateway: Gateway) -> None:
-    secret = gateway.open()
-    gateway.bridges["http://192.168.1.21:8765"] = httpx.Response(
-        200, json={**INFO, "bridge_id": "2" * 32}
-    )
-    gateway.enroll(secret)
-    gateway.enroll(
-        secret, bridge_id="2" * 32, url="http://192.168.1.21:8765", name="linux"
-    )
-    gateway.bridges["http://192.168.1.22:9000"] = httpx.Response(200, json=INFO)
-
-    response = gateway.enroll(
-        secret, url="http://192.168.1.22:9000", token="c" * 32, name="studio"
-    )
-
-    assert response.json()["name"] == "studio"
-    hosts = gateway.hosts()
-    assert [(h["name"], h["url"], h["token"]) for h in hosts] == [
-        ("studio", "http://192.168.1.22:9000", "c" * 32),
-        ("linux", "http://192.168.1.21:8765", TOKEN),
-    ]
-
-
-def test_a_bridge_now_at_an_old_records_address_replaces_it(gateway: Gateway) -> None:
-    # E.g. added by hand with `bridges add`, or enrolled before a reinstall.
-    Registry(gateway.state_dir / "bridges.json").add(
-        "mac", URL, "a" * 32, {"api_version": 2}
-    )
-
-    response = gateway.enroll(gateway.open())
-
-    assert response.status_code == 200, response.text
-    [host] = gateway.hosts()
-    assert (host["bridge_id"], host["token"]) == (BRIDGE_ID, TOKEN)
-
-
 def test_refuses_a_name_another_bridge_has(gateway: Gateway) -> None:
     Registry(gateway.state_dir / "bridges.json").add(
         "mac", "http://192.168.1.50:8765", "a" * 32, None
@@ -373,48 +308,6 @@ def test_a_bridge_updates_its_address_with_its_token(gateway: Gateway) -> None:
     assert gateway.hosts()[0]["url"] == "http://192.168.1.20:9999"
 
 
-def test_an_address_report_records_what_the_bridge_says(gateway: Gateway) -> None:
-    # A bridge reports its address on every start, which is when its version changes.
-    gateway.enroll(gateway.open())
-    gateway.bridges[URL] = httpx.Response(200, json={**INFO, "bridge_version": "0.2.0"})
-
-    response = address(gateway, URL)
-
-    assert response.status_code == 200, response.text
-    assert gateway.hosts()[0]["info"]["bridge_version"] == "0.2.0"
-
-
-def test_an_unchanged_report_leaves_the_file_alone(gateway: Gateway) -> None:
-    # The gateway may run from an SD card.
-    gateway.enroll(gateway.open())
-    path = gateway.state_dir / "bridges.json"
-    # A write replaces the file, so its inode changes even within one tick of a coarse clock.
-    before = path.stat().st_ino, path.stat().st_mtime_ns
-
-    response = address(gateway, URL)
-
-    assert response.status_code == 200, response.text
-    assert (path.stat().st_ino, path.stat().st_mtime_ns) == before
-
-
-def test_an_unchanged_address_is_taken_even_if_it_cant_be_asked(
-    gateway: Gateway, caplog: pytest.LogCaptureFixture
-) -> None:
-    # The report itself got through; only what the bridge says isn't recorded.
-    gateway.enroll(gateway.open())
-    gateway.bridges[URL] = httpx.Response(
-        200, json={**INFO, "bridge_id": "9" * 32, "bridge_version": "9.9.9"}
-    )
-    other = address(gateway, URL)
-    del gateway.bridges[URL]
-    with caplog.at_level(logging.WARNING):
-        down = address(gateway, URL)
-
-    assert (other.status_code, down.status_code) == (200, 200)
-    assert [(h["url"], h["info"]) for h in gateway.hosts()] == [(URL, INFO)]
-    assert f"Couldn't ask mac at {URL} about itself (bridge_unreachable)" in caplog.text
-
-
 def test_a_new_address_must_answer_as_the_bridge(gateway: Gateway) -> None:
     gateway.enroll(gateway.open())
     gateway.bridges["http://127.0.0.1:2000"] = httpx.Response(
@@ -432,21 +325,6 @@ def test_a_new_address_must_answer_as_the_bridge(gateway: Gateway) -> None:
     # Nothing of what the address answered comes back.
     assert "private metrics" not in refused.text
     assert gateway.hosts()[0]["url"] == URL
-
-
-def test_a_bridge_now_at_another_records_address_takes_it(gateway: Gateway) -> None:
-    # E.g. two hosts that swapped addresses: the one still holding it is out of date.
-    secret = gateway.open()
-    other = "http://192.168.1.21:8765"
-    gateway.bridges[other] = httpx.Response(200, json={**INFO, "bridge_id": "2" * 32})
-    gateway.enroll(secret)
-    gateway.enroll(secret, bridge_id="2" * 32, url=other, name="linux")
-    gateway.bridges[other] = httpx.Response(200, json=INFO)
-
-    response = address(gateway, other)
-
-    assert response.status_code == 200, response.text
-    assert [(h["name"], h["url"]) for h in gateway.hosts()] == [("mac", other)]
 
 
 def test_address_updates_are_refused_without_the_token_or_off_the_lan(
@@ -617,29 +495,6 @@ def test_a_host_removed_by_hand_is_refused_at_once(gateway: Gateway) -> None:
 )
 def test_what_counts_as_the_lan(address: str, lan: bool) -> None:
     assert is_lan(address) is lan
-
-
-def test_the_window_keeps_the_gateway_id(tmp_path: Path) -> None:
-    enrollment = Enrollment(tmp_path / "enrollment.json")
-    gateway_id = enrollment.gateway_id()
-    enrollment.open()
-    enrollment.open()
-
-    assert Enrollment(tmp_path / "enrollment.json").gateway_id() == gateway_id
-    if os.name == "posix":
-        assert oct((tmp_path / "enrollment.json").stat().st_mode & 0o777) == "0o600"
-
-
-def test_an_unreadable_file_starts_over_once(tmp_path: Path) -> None:
-    (tmp_path / "enrollment.json").write_text("{broken")
-    enrollment = Enrollment(tmp_path / "enrollment.json")
-
-    gateway_id = enrollment.gateway_id()
-
-    assert enrollment.gateway_id() == gateway_id
-    assert (
-        json.loads((tmp_path / "enrollment.json").read_text())["secret_sha256"] is None
-    )
 
 
 def run_cli(

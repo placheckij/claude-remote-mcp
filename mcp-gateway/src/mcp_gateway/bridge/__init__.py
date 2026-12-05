@@ -8,6 +8,7 @@ from mcp_gateway.bridge.client import (
     UNUSABLE,
     WAIT_MARGIN_S,
     AgentBridge,
+    ask_info,
 )
 from mcp_gateway.bridge.errors import BridgeError, BridgeTimeout
 from mcp_gateway.bridge.models import (
@@ -41,4 +42,5 @@ __all__ = [
     "Output",
     "PromptResult",
     "StartedAgent",
+    "ask_info",
 ]

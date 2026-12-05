@@ -15,8 +15,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.cli import bridges, enroll, setup, webhook
 from mcp_gateway.cli.common import Refused
+from mcp_gateway.enrollment.window import WINDOW_S, Enrollment
 from mcp_gateway.infra.settings import ENV_FILE
-from mcp_gateway.lan.enrollment import WINDOW_S, Enrollment
 from mcp_gateway.state.registry import Registry, RegistryError
 
 

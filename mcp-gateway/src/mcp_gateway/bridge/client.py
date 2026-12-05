@@ -1,5 +1,6 @@
 """Client for the agent-bridge HTTP API over the LAN: each answer comes back as its model."""
 
+from collections.abc import Callable
 from typing import Any, TypeVar
 from urllib.parse import quote
 
@@ -208,6 +209,18 @@ class AgentBridge:
 
     async def aclose(self) -> None:
         await self.client.aclose()
+
+
+async def ask_info(
+    connect: Callable[[str, str], AgentBridge], url: str, token: str
+) -> Info:
+    """The /info of the agent-bridge at `url`, asked with `token` on a client of its own:
+    for a bridge not (or not yet) one of the fleet's hosts."""
+    bridge = connect(url, token)
+    try:
+        return await bridge.info()
+    finally:
+        await bridge.aclose()
 
 
 def _parsed(model: type[M], answer: Any) -> M:
