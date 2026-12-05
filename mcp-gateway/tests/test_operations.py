@@ -46,7 +46,7 @@ class _Host:
     name = "mac"
 
     def __init__(self, bridge: _Bridge):
-        self.bridge = bridge
+        self._bridge = bridge
 
     def show(self, bare: str) -> str:
         return bare
@@ -172,7 +172,7 @@ def test_an_absolute_path_on_several_hosts_is_refused_with_which_to_name() -> No
     class _TwoHosts(_Fleet):
         def all(self) -> list[_Host]:
             assert self.host is not None
-            pc = _Host(self.host.bridge)
+            pc = _Host(self.host._bridge)
             pc.name = "pc"
             return [self.host, pc]
 
