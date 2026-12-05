@@ -17,12 +17,79 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A pull request's newer run replaces its older one. Anything else gets a group of its own
+  # commit: a push's run tests only what that push brought, and GitHub cancels a run waiting
+  # in a group when another joins it, cancel-in-progress or not. The ref stays in, so a
+  # release's tag run and main's run of the same commit don't share one.
+  group: ci-${{ github.ref }}${{ github.event_name != 'pull_request' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: true
 
 jobs:
+  # Which tests the change needs (.github/scripts/ci_scope.py): a package's own tests when
+  # its files change, the root tests for tests/ and READMEs too, and everything for the
+  # files both packages share. The test jobs always run, so the required checks report, and
+  # skip the steps nothing needs. If this job fails it writes no outputs, and they run all.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      bridge: ${{ steps.scope.outputs.bridge }}
+      gateway: ${{ steps.scope.outputs.gateway }}
+      root: ${{ steps.scope.outputs.root }}
+      root_paths: ${{ steps.scope.outputs.root_paths }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A push compares against the commit before it, which may be several back.
+          fetch-depth: 0
+      - name: List what the change touches
+        id: scope
+        env:
+          COMPONENT: ${{ inputs.component }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        # With pipefail; the outputs are written only once the list and the script succeed.
+        shell: bash
+        run: |
+          if [ -n "$COMPONENT" ]; then
+            # A release: the released package's tests, and the root step on every folder.
+            bridge=false
+            gateway=false
+            if [ "$COMPONENT" = agent-bridge ]; then bridge=true; fi
+            if [ "$COMPONENT" = mcp-gateway ]; then gateway=true; fi
+            {
+              echo "bridge=$bridge"
+              echo "gateway=$gateway"
+              echo "root=true"
+              echo "root_paths=agent-bridge/tests mcp-gateway/tests tests"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # NUL-separated: any file name comes as it is, unquoted.
+          changed="$RUNNER_TEMP/changed"
+          everything=()
+          if [ "$EVENT" = pull_request ]; then
+            # The pull request's merge commit against its base.
+            git diff -z --name-only --no-renames HEAD^1 HEAD > "$changed"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
+            && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            # A push: every commit it brought.
+            git diff -z --name-only --no-renames "$BEFORE" "$GITHUB_SHA" > "$changed"
+          else
+            # A new branch, or a force push from a commit that's gone: everything.
+            : > "$changed"
+            everything=(--all)
+          fi
+          scope=$(python3 .github/scripts/ci_scope.py "${everything[@]}" < "$changed")
+          echo "$scope" >> "$GITHUB_OUTPUT"
+
   tests:
     name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    needs: changes
+    # Even when changes failed: its outputs are empty then, so every step runs.
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     # Each job's limit is about 2.5 times its slowest recent run (2.7 minutes here), and at
     # least 3 minutes for the installs from PyPI, so a hung test fails the job instead of
@@ -40,30 +107,44 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # root is set whenever any test step runs.
       - name: Install uv
+        if: needs.changes.outputs.root != 'false'
         run: pipx install uv==0.13.9
       - name: Install dependencies
+        if: needs.changes.outputs.root != 'false'
         run: uv sync --all-packages --frozen
-      # inputs.component is empty outside a release, so both run.
+      # Each package's coverage on its own tests, to the run's summary only: no external
+      # coverage service.
       - name: agent-bridge tests
-        if: inputs.component != 'mcp-gateway'
-        run: uv run --frozen --package claude-remote-mcp-agent-bridge pytest agent-bridge
-      - name: mcp-gateway tests
-        if: inputs.component != 'agent-bridge'
-        run: uv run --frozen --package claude-remote-mcp-gateway pytest mcp-gateway
-      # Exact, so packages the steps above installed from member dev groups are gone and the
-      # root dev group alone has to cover this run. Keep it last for the same reason.
-      # The coverage report goes to the run's summary only: no external coverage service.
-      - name: root tests (both packages in one run)
+        if: needs.changes.outputs.bridge != 'false'
         run: >-
-          uv run --frozen --exact pytest
-          --cov=agent_bridge --cov=mcp_gateway --cov-fail-under=92
+          uv run --frozen --package claude-remote-mcp-agent-bridge pytest agent-bridge
+          --cov=agent_bridge --cov-fail-under=94
           --cov-report=term --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
+      - name: mcp-gateway tests
+        if: needs.changes.outputs.gateway != 'false'
+        run: >-
+          uv run --frozen --package claude-remote-mcp-gateway pytest mcp-gateway
+          --cov=mcp_gateway --cov-fail-under=98
+          --cov-report=term --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
+      # tests/, and the test folders of the packages that ran above. Exact, so packages the
+      # steps above installed from member dev groups are gone and the root dev group alone has
+      # to cover this run. Keep it last for the same reason.
+      - name: root tests
+        if: needs.changes.outputs.root != 'false'
+        env:
+          # Empty when changes failed: pytest then runs every folder.
+          ROOT_PATHS: ${{ needs.changes.outputs.root_paths }}
+        # Unquoted: one argument per folder.
+        run: uv run --frozen --exact pytest $ROOT_PATHS
 
   # Native Windows, for the agent-bridge only: the gateway runs on Linux.
   windows:
     name: agent-bridge tests (windows-latest, Python ${{ matrix.python }})
-    if: inputs.component != 'mcp-gateway'
+    needs: changes
+    # Even when changes failed: its outputs are empty then, so every step runs.
+    if: ${{ !cancelled() && inputs.component != 'mcp-gateway' }}
     runs-on: windows-latest
     timeout-minutes: 4
     strategy:
@@ -77,10 +158,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Install uv
+        if: needs.changes.outputs.bridge != 'false'
         run: pipx install uv==0.13.9
       - name: Install dependencies
+        if: needs.changes.outputs.bridge != 'false'
         run: uv sync --package claude-remote-mcp-agent-bridge --frozen
       - name: agent-bridge tests
+        if: needs.changes.outputs.bridge != 'false'
         run: uv run --frozen --package claude-remote-mcp-agent-bridge pytest agent-bridge
 
   # The commit-stage hooks of .pre-commit-config.yaml (ruff, format, shellcheck, file

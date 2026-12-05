@@ -708,7 +708,7 @@ including the mobile app (and with it, on iPhone, CarPlay).
 ```sh
 uv sync --all-packages
 uv run --package claude-remote-mcp-gateway pytest mcp-gateway
-# From the repo root: both packages and the root tests (tests/, e.g. enrollment end to end), as CI runs them
+# From the repo root: both packages and the root tests (tests/, e.g. enrollment end to end), as CI's root step runs them when shared files change
 uv run --exact pytest
 
 # Local run against an agent-bridge on this machine
