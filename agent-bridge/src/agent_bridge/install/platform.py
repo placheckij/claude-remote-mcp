@@ -24,7 +24,8 @@ class Platform(Protocol[SystemT]):
     # flow.Options on every OS.
     Options: type[model.Options]
 
-    # The real host: its module's system(), which tests replace.
+    # The real host: its module's system(), which tests replace. Its `files` are where setup
+    # installed agent-bridge's, e.g. the env file that names the agents' Claude configs.
     def system(self) -> SystemT: ...
     # Why `command` is refused on this host, before any question; None when it isn't.
     def guard(self, system: SystemT, command: Command) -> str | None: ...
@@ -39,8 +40,6 @@ class Platform(Protocol[SystemT]):
     def homebrew_command(self) -> str | None: ...
     # An earlier upgrade or setup stopped the service and left it so.
     def left_stopped(self) -> bool: ...
-    # The env file setup installed, which names the agents' Claude configs.
-    def installed_env_file(self) -> Path: ...
     # Stops the service, and makes sure nothing else runs from the install.
     def stop_for_upgrade(
         self, environment: Path | None, programs: Iterable[str]

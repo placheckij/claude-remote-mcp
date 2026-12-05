@@ -5,6 +5,7 @@ flow's, tested in test_install_macos.py. Never touches Task Scheduler, the firew
 processes, ports or a gateway, so it runs on any platform."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -18,8 +19,10 @@ from dotenv import dotenv_values
 
 from agent_bridge import cli
 from agent_bridge.cli import commands
-from agent_bridge.infra.platform import NO_WINDOW
-from agent_bridge.install import common, herdr_config, windows
+from agent_bridge.infra import paths
+from agent_bridge.infra.paths import Paths
+from agent_bridge.infra.platform import NO_WINDOW, Os
+from agent_bridge.install import common, windows
 from agent_bridge.install.common import Refused
 from agent_bridge.install.flow import InstallConfig, Plan, ServiceFacts
 from agent_bridge.install.windows import Listener, machine
@@ -337,6 +340,11 @@ class FakeWindows:
             )
         )
 
+    @property
+    def files(self) -> Paths:
+        # Built each time, as a test may change the environment between runs.
+        return Paths.defaults(Os.WINDOWS, self.home, os.environ)
+
     def ran(self, kind: str) -> list[tuple[str, ...]]:
         return [call[1:] for call in self.calls if call[0] == kind]
 
@@ -584,7 +592,7 @@ def test_no_herdr_service_removes_the_task_and_later_runs_keep_it_off(
 
 
 def herdr_resume() -> bool | None:
-    path = herdr_config.herdr_config_paths()[0]
+    path = paths.herdr_configs()[0]
     if not path.exists():
         return None
     return (

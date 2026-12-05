@@ -28,7 +28,7 @@ from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import ServerStatus
 from agent_bridge.infra.exit_codes import ExitCode, Refused
 from agent_bridge.infra.paths import Paths
-from agent_bridge.install.herdr_config import default_claude_config, has_claude_hook
+from agent_bridge.install.herdr_config import has_claude_hook
 from agent_bridge.settings import check_name_format, check_token_format
 from agent_bridge.state import HostStateStore
 
@@ -92,7 +92,7 @@ def probe(paths: Paths) -> Iterator[CheckLine]:
             yield CheckLine(Mark.FAIL, "herdr's server runs", str(error))
         else:
             yield _herdr_server(server, version)
-    if settings.restore_agents and not has_claude_hook(default_claude_config()):
+    if settings.restore_agents and not has_claude_hook(paths.claude_config):
         # Only a note: agents started there by hand still come back, as their folder's latest
         # conversation, and setup leaves your own config to you.
         yield CheckLine(

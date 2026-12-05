@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from agent_bridge.infra.exit_codes import ExitCode
+from agent_bridge.infra.paths import Paths
 from agent_bridge.infra.platform import Os
 from agent_bridge.install import flow, linux, macos, upgrade, windows
 from agent_bridge.install.linux import LinuxPlatform
@@ -30,7 +31,6 @@ MEMBERS = (
     "installs",
     "homebrew_command",
     "left_stopped",
-    "installed_env_file",
     "stop_for_upgrade",
     "relays",
 )
@@ -215,24 +215,26 @@ def test_a_guards_refusal_comes_before_any_service(capsys) -> None:
 
 
 def test_setup_writes_the_default_paths_not_the_overrides(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, set_home
 ) -> None:
     # launchd and systemd start serve without AGENT_BRIDGE_ENV_FILE and STATE_FILE.
     monkeypatch.setenv("AGENT_BRIDGE_ENV_FILE", str(tmp_path / "elsewhere" / "env"))
     monkeypatch.setenv(
         "AGENT_BRIDGE_STATE_FILE", str(tmp_path / "elsewhere" / "s.json")
     )
-    host = Host(home=tmp_path / "home")
+    home = tmp_path / "home"
+    set_home(home)
 
-    mac = MacPlatform().service(host, lambda: None)  # type: ignore[arg-type]
-    linux_service = LinuxPlatform().service(host, lambda: None)  # type: ignore[arg-type]
+    # Each host's own files, whatever OS the tests run on.
+    mac = MacPlatform().service(macos.MacSystem(), lambda: None)
+    linux_service = LinuxPlatform().service(linux.LinuxSystem(), lambda: None)
 
-    support = host.home / "Library" / "Application Support" / "agent-bridge"
+    support = home / "Library" / "Application Support" / "agent-bridge"
     assert mac.env_file == support / "env"
     assert mac.state_file == support / "state.json"
-    assert linux_service.env_file == host.home / ".config" / "agent-bridge" / "env"
+    assert linux_service.env_file == home / ".config" / "agent-bridge" / "env"
     assert linux_service.state_file == (
-        host.home / ".local" / "state" / "agent-bridge" / "state.json"
+        home / ".local" / "state" / "agent-bridge" / "state.json"
     )
 
 
@@ -240,7 +242,8 @@ def test_setup_writes_the_default_paths_not_the_overrides(
 class HookPlatform:
     """The upgrade's hooks, each recording its call."""
 
-    env_file: Path
+    # Where setup installed agent-bridge's files.
+    files: Paths
     calls: list[tuple] = field(default_factory=list)
     os: Os = Os.WINDOWS
 
@@ -256,9 +259,9 @@ class HookPlatform:
         self.calls.append(("left_stopped",))
         return True
 
-    def installed_env_file(self) -> Path:
-        self.calls.append(("installed_env_file",))
-        return self.env_file
+    def system(self) -> object:
+        self.calls.append(("system",))
+        return type("Host", (), {"files": self.files})()
 
     def stop_for_upgrade(
         self, environment: Path | None, programs: Iterable[str]
@@ -275,12 +278,15 @@ def test_the_real_system_asks_its_platform(
 ) -> None:
     set_home(tmp_path / "home")
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
-    env_file = tmp_path / "env"
-    env_file.write_text(
+    files = Paths.defaults(
+        Os.WINDOWS, tmp_path / "home", {"APPDATA": str(tmp_path / "Roaming")}
+    )
+    files.env_file.parent.mkdir(parents=True)
+    files.env_file.write_text(
         f"AGENT_BRIDGE_CLAUDE_CONFIG_DIR='{(tmp_path / 'agents').as_posix()}'\n",
         encoding="utf-8",
     )
-    platform = HookPlatform(env_file)
+    platform = HookPlatform(files)
     real = upgrade.RealSystem(platform)  # type: ignore[arg-type]
     install = upgrade.Install(
         upgrade.InstallKind.UV,
@@ -306,7 +312,7 @@ def test_the_real_system_asks_its_platform(
         ("left_stopped",),
         ("stop_for_upgrade", tmp_path / "tool", ("/b/agent-bridge",)),
         ("relays", tmp_path / "tool", ("/b/agent-bridge",)),
-        ("installed_env_file",),
+        ("system",),
     ]
 
 

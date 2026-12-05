@@ -203,7 +203,7 @@ def uninstall(system: System, service: Service) -> int:
         return ExitCode.FAILED
     _remove_context_relay(relay_configs)
     # herdr brings its agents back itself again.
-    _give_herdr_its_resume_back()
+    _give_herdr_its_resume_back(system.files)
     for path in (
         service.env_file,
         service.state_file,

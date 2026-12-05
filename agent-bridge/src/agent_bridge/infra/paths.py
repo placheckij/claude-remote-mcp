@@ -1,4 +1,4 @@
-"""Where agent-bridge's files are, and where herdr's config is."""
+"""Where agent-bridge's files are, and where herdr's and Claude's default configs are."""
 
 import functools
 import os
@@ -43,6 +43,11 @@ class Paths:
     def herdr_configs(self) -> tuple[Path, ...]:
         """The config files herdr may read, the first one it reads first."""
         return _herdr_configs(self.kind, self.home, self.environ)
+
+    @functools.cached_property
+    def claude_config(self) -> Path:
+        """Claude Code's default config folder, which setup never writes to."""
+        return self.home() / ".claude"
 
     @property
     def agents_file(self) -> Path:

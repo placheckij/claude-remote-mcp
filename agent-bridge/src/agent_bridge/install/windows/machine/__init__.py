@@ -21,9 +21,8 @@ class WindowsSystem(_Firewall, _Processes, _Tasks, _Registry):
 
     def __init__(self) -> None:
         self.home = Path.home()
-        self.paths = Paths.from_defaults(
-            infra_paths.Paths.defaults(Os.WINDOWS, self.home, os.environ)
-        )
+        self.files = infra_paths.Paths.defaults(Os.WINDOWS, self.home, os.environ)
+        self.paths = Paths.from_defaults(self.files)
 
 
 def system() -> WindowsSystem:
