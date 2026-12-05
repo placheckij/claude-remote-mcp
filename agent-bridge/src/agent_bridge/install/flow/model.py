@@ -95,7 +95,8 @@ class Installed:
     winning, as the bridge reads them."""
 
     source: str  # "env_file", or "" for no install
-    values: dict[str, str | None]
+    # Holds the token, and maybe other secrets: left out of repr.
+    values: dict[str, str | None] = field(repr=False)
 
     def get(self, key: str) -> str:
         return self.values.get(f"{PREFIX}{key}") or ""

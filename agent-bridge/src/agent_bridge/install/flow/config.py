@@ -21,8 +21,8 @@ class InstallConfig:
     # "" writes none.
     accounts: str = ""
     # The env file's settings setup doesn't write itself, by value: comments and hand-written
-    # quoting don't carry over.
-    others: tuple[tuple[str, str], ...] = ()
+    # quoting don't carry over. They may be secrets too: left out of repr.
+    others: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
     def values(self) -> dict[str, str]:
         """The env file's settings, in the order it has them."""

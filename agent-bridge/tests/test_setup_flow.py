@@ -8,7 +8,7 @@ import os
 import pytest
 
 from agent_bridge.install import common
-from agent_bridge.install.flow import InstallConfig, Plan, Progress
+from agent_bridge.install.flow import InstallConfig, Installed, Plan, Progress
 
 ROOTS = ("/home/me/Projects", "/srv/work")
 ACCOUNTS = json.dumps({"work": {"config_dir": "/home/me/.claude-work"}})
@@ -161,3 +161,18 @@ def test_the_token_is_in_no_repr() -> None:
         assert token not in shown
         assert installed not in shown
     assert "studio" in repr(decided)
+
+
+def test_the_env_files_settings_are_in_no_repr() -> None:
+    # The env file may hold secrets besides the token, in settings setup doesn't write.
+    token, other = "s3cret-installed-token", "s3cret-other-setting"
+    installed = Installed(
+        "env_file", {"AGENT_BRIDGE_TOKEN": token, "AGENT_BRIDGE_EXTRA": other}
+    )
+    written = config(others=(("AGENT_BRIDGE_EXTRA", other),))
+
+    for shown in (repr(installed), repr(written), repr(plan(config=written))):
+        assert token not in shown
+        assert other not in shown
+    assert "env_file" in repr(installed)
+    assert "studio" in repr(written)

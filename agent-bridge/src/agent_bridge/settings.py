@@ -93,7 +93,8 @@ class Settings(BaseSettings):
         env_prefix="AGENT_BRIDGE_", frozen=True, extra="ignore"
     )
 
-    token: Annotated[str, AfterValidator(check_token_format)]
+    # A secret: left out of repr.
+    token: Annotated[str, AfterValidator(check_token_format), Field(repr=False)]
     # os.pathsep-separated in the environment: ":", or ";" on Windows.
     allowed_roots: Annotated[tuple[Path, ...], NoDecode]
     # The LAN address to listen on, which the gateway is given too.
