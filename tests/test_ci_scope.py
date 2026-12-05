@@ -28,6 +28,8 @@ def _load():
         (["tests/test_readme_toc.py"], False, False, True),
         (["README.md"], False, False, True),
         (["uv.lock"], True, True, True),
+        # Line endings of every checkout, Windows' included.
+        ([".gitattributes"], True, True, True),
         (["pyproject.toml"], True, True, True),
         (["agent-bridge/pyproject.toml"], True, False, True),
         ([".github/workflows/ci.yml"], True, True, True),
@@ -71,12 +73,22 @@ def test_cli_prints_github_output_lines() -> None:
             check=True,
         ).stdout.splitlines()
 
-    assert run(stdin="mcp-gateway/a.py\n") == [
+    # NUL-separated, as git diff -z lists them: a name with any character in it, a newline
+    # included, comes as it is.
+    assert run(stdin="docs/a.md\0mcp-gateway/a.py\0") == [
         "bridge=false",
         "gateway=true",
         "root=true",
         "root_paths=tests mcp-gateway/tests",
     ]
+    assert run(stdin="docs/a\nb.md\0agent-bridge/tests/zażółć.txt\0") == [
+        "bridge=true",
+        "gateway=false",
+        "root=true",
+        "root_paths=tests agent-bridge/tests",
+    ]
+    # The second line of "docs/a\nmcp-gateway" is no path of its own.
+    assert run(stdin="docs/a\nmcp-gateway\0")[1] == "gateway=false"
     assert run("--all") == [
         "bridge=true",
         "gateway=true",

@@ -1,6 +1,7 @@
 """Which tests CI runs for the paths a change touches, as lines for $GITHUB_OUTPUT.
 
-Reads the changed paths on stdin, one per line; --all runs everything. bridge and gateway
+Reads the changed paths on stdin, each ended by a NUL as git diff -z lists them, so a name
+holding any character comes as it is; --all runs everything. bridge and gateway
 run that package's own tests; root runs the root step, on tests/ and the test folders of the
 packages that run.
 """
@@ -10,7 +11,7 @@ from collections.abc import Iterable
 from pathlib import PurePosixPath
 
 # Changing one of these can break either package: everything runs.
-SHARED = {"uv.lock", "pyproject.toml", ".github/workflows/ci.yml"}
+SHARED = {"uv.lock", "pyproject.toml", ".gitattributes", ".github/workflows/ci.yml"}
 SHARED_FOLDERS = (".github/scripts",)
 
 
@@ -42,8 +43,8 @@ def scope(paths: Iterable[str]) -> dict[str, str]:
 
 def main(argv: list[str]) -> None:
     # --all: as if the shared files changed, which runs everything.
-    paths = sorted(SHARED) if "--all" in argv else sys.stdin.read().splitlines()
-    for key, value in scope(line for line in paths if line).items():
+    paths = sorted(SHARED) if "--all" in argv else sys.stdin.read().split("\0")
+    for key, value in scope(path for path in paths if path).items():
         print(f"{key}={value}")
 
 

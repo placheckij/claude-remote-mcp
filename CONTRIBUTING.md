@@ -25,9 +25,10 @@ invitation**: only the people listed below can open them.
   (`.github/compat/check.py` says how to run it locally). GitHub doesn't require it, as
   it runs only for those paths, so check its result yourself.
 - CI runs a package's tests, with that package's own coverage threshold, only when a pull
-  request changes files under it; `tests/` and READMEs run only the root tests, and
-  `uv.lock`, the root `pyproject.toml`, `.github/workflows/ci.yml` and `.github/scripts/`
-  run everything (`.github/scripts/ci_scope.py`). The required checks report either way.
+  request or a push to `main` changes files under it; `tests/` and the READMEs outside the
+  packages run only the root tests, and `uv.lock`, the root `pyproject.toml`,
+  `.gitattributes`, `.github/workflows/ci.yml` and `.github/scripts/` run everything
+  (`.github/scripts/ci_scope.py`). The required checks report either way.
 - Add or update tests with the change: a bug fix comes with a test that fails without it.
   A new dependency goes in the right `pyproject.toml`, with the updated `uv.lock`
   committed (`uv lock`): CI installs with `--frozen`. A pull request that changes `uv.lock`

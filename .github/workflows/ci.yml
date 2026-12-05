@@ -18,13 +18,15 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Pull requests only: a push's run tests only what that push brought, so a cancelled one
+  # would leave the push before it untested.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Which tests the change needs (.github/scripts/ci_scope.py): a package's own tests when
   # its files change, the root tests for tests/ and READMEs too, and everything for the
   # files both packages share. The test jobs always run, so the required checks report, and
-  # skip the steps nothing needs; if this job fails, its outputs are empty and they run all.
+  # skip the steps nothing needs. If this job fails it writes no outputs, and they run all.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -46,6 +48,8 @@ jobs:
           COMPONENT: ${{ inputs.component }}
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+        # With pipefail; the outputs are written only once the list and the script succeed.
+        shell: bash
         run: |
           if [ -n "$COMPONENT" ]; then
             # A release: the released package's tests, and the root step on every folder.
@@ -59,19 +63,25 @@ jobs:
               echo "root=true"
               echo "root_paths=tests agent-bridge/tests mcp-gateway/tests"
             } >> "$GITHUB_OUTPUT"
-          elif [ "$EVENT" = pull_request ]; then
+            exit 0
+          fi
+          # NUL-separated: any file name comes as it is, unquoted.
+          changed="$RUNNER_TEMP/changed"
+          everything=()
+          if [ "$EVENT" = pull_request ]; then
             # The pull request's merge commit against its base.
-            git diff --name-only --no-renames HEAD^1 HEAD \
-              | python3 .github/scripts/ci_scope.py >> "$GITHUB_OUTPUT"
+            git diff -z --name-only --no-renames HEAD^1 HEAD > "$changed"
           elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
             && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             # A push: every commit it brought.
-            git diff --name-only --no-renames "$BEFORE" "$GITHUB_SHA" \
-              | python3 .github/scripts/ci_scope.py >> "$GITHUB_OUTPUT"
+            git diff -z --name-only --no-renames "$BEFORE" "$GITHUB_SHA" > "$changed"
           else
             # A new branch, or a force push from a commit that's gone: everything.
-            python3 .github/scripts/ci_scope.py --all >> "$GITHUB_OUTPUT"
+            : > "$changed"
+            everything=(--all)
           fi
+          scope=$(python3 .github/scripts/ci_scope.py "${everything[@]}" < "$changed")
+          echo "$scope" >> "$GITHUB_OUTPUT"
 
   tests:
     name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
