@@ -166,7 +166,7 @@ def receipt(tools: Path, requirement: str = PLAIN) -> Path:
 @pytest.fixture
 def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeHost:
     # uvx@latest runs the latest release.
-    monkeypatch.setattr(upgrade, "BRIDGE_VERSION", "0.3.1")
+    monkeypatch.setattr(upgrade.steps, "BRIDGE_VERSION", "0.3.1")
     receipt(tmp_path / "tools")
     return FakeHost(tools=tmp_path / "tools")
 
@@ -422,7 +422,7 @@ def test_a_package_the_failed_reinstall_removed_says_how_to_get_it_back(
 def test_a_checkout_install_is_moved_and_says_so(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    monkeypatch.setattr(upgrade, "BRIDGE_VERSION", "0.3.1")
+    monkeypatch.setattr(upgrade.steps, "BRIDGE_VERSION", "0.3.1")
     receipt(
         tmp_path / "tools", f'{{ name = "{PACKAGE}", editable = "/src/agent-bridge" }}'
     )
@@ -441,7 +441,7 @@ def test_a_checkout_install_is_moved_and_says_so(
 def test_moving_a_newer_checkout_to_the_release_warns_and_says_how_to_go_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    monkeypatch.setattr(upgrade, "BRIDGE_VERSION", "0.3.1")
+    monkeypatch.setattr(upgrade.steps, "BRIDGE_VERSION", "0.3.1")
     receipt(
         tmp_path / "tools", f'{{ name = "{PACKAGE}", editable = "/src/agent-bridge" }}'
     )
@@ -460,7 +460,7 @@ def test_moving_a_newer_checkout_to_the_release_warns_and_says_how_to_go_back(
 def test_on_windows_the_way_back_from_a_downgrade_says_to_stop_agent_bridge_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    monkeypatch.setattr(upgrade, "BRIDGE_VERSION", "0.3.1")
+    monkeypatch.setattr(upgrade.steps, "BRIDGE_VERSION", "0.3.1")
     receipt(
         tmp_path / "tools", f'{{ name = "{PACKAGE}", editable = "/src/agent-bridge" }}'
     )
@@ -795,14 +795,14 @@ def test_on_windows_a_status_line_that_cant_be_taken_out_stops_the_upgrade_with_
     host, config, before = windows_host
     agents, _ = wrapped_config(tmp_path, ".claude-agents")
     host.configs.append(agents)
-    pause = upgrade.statusline.pause
+    pause = upgrade.relays.statusline.pause
 
     def failing(config_dir: Path, ours):
         if config_dir == agents:
             raise PermissionError(13, "Permission denied")
         return pause(config_dir, ours)
 
-    monkeypatch.setattr(upgrade.statusline, "pause", failing)
+    monkeypatch.setattr(upgrade.relays.statusline, "pause", failing)
 
     assert upgrade.run(host) == 1
 
@@ -815,7 +815,7 @@ def test_on_windows_a_status_line_changed_meanwhile_is_left_as_it_is(
     windows_host: tuple[FakeHost, Path, dict], monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     host, _config, _before = windows_host
-    monkeypatch.setattr(upgrade.statusline, "resume", lambda paused: False)
+    monkeypatch.setattr(upgrade.relays.statusline, "resume", lambda paused: False)
 
     assert upgrade.run(host) == 0
 
@@ -830,7 +830,7 @@ def test_on_windows_a_status_line_that_cant_be_put_back_says_what_it_was(
     def failing(paused):
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr(upgrade.statusline, "resume", failing)
+    monkeypatch.setattr(upgrade.relays.statusline, "resume", failing)
 
     assert upgrade.run(host) == 0
 
@@ -907,7 +907,7 @@ def test_the_real_system_reads_the_version_agent_bridge_prints(
         seen.update(argv=argv, env=options["env"])
         return type("Result", (), {"returncode": 0, "stdout": "agent-bridge 0.3.1\n"})()
 
-    monkeypatch.setattr(upgrade.subprocess, "run", fake_run)
+    monkeypatch.setattr(upgrade.host.subprocess, "run", fake_run)
     monkeypatch.setenv("AGENT_BRIDGE_TOKEN", "secret")
 
     assert upgrade.RealSystem().version("/b/agent-bridge") == "0.3.1"
@@ -959,12 +959,12 @@ def test_the_new_setup_runs_from_the_temp_folder(
     monkeypatch: pytest.MonkeyPatch, platform: str
 ) -> None:
     seen = {}
-    monkeypatch.setattr(upgrade.subprocess, "Popen", FakeSetup(seen))
+    monkeypatch.setattr(upgrade.host.subprocess, "Popen", FakeSetup(seen))
     real = upgrade.RealSystem()
     real.platform = platform
 
     assert real.run_installed("/b/agent-bridge", "setup") == 0
-    assert seen["cwd"] == upgrade.tempfile.gettempdir()
+    assert seen["cwd"] == upgrade.host.tempfile.gettempdir()
     assert seen["argv"] == ["/b/agent-bridge", "setup"]
 
 
@@ -973,7 +973,7 @@ def test_ctrl_c_lets_the_new_setup_finish_putting_things_back(
 ) -> None:
     # Ctrl+C reaches setup too; it is waited for, not killed, and its exit code is upgrade's.
     setup = FakeSetup({}, code=130, interrupts=2)
-    monkeypatch.setattr(upgrade.subprocess, "Popen", setup)
+    monkeypatch.setattr(upgrade.host.subprocess, "Popen", setup)
 
     assert upgrade.RealSystem().run_installed("/b/agent-bridge", "setup") == 130
     assert not setup.killed
@@ -983,7 +983,7 @@ def test_a_setup_that_cant_start_is_refused(monkeypatch: pytest.MonkeyPatch) -> 
     def fail(argv, **options):
         raise FileNotFoundError(2, "No such file")
 
-    monkeypatch.setattr(upgrade.subprocess, "Popen", fail)
+    monkeypatch.setattr(upgrade.host.subprocess, "Popen", fail)
 
     with pytest.raises(Refused, match=r"can't run /b/agent-bridge \(No such file\)"):
         upgrade.RealSystem().run_installed("/b/agent-bridge", "setup")
