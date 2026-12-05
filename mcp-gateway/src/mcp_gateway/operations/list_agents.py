@@ -6,11 +6,11 @@ from pydantic import Field
 
 from mcp_gateway.bridge import Info
 from mcp_gateway.fleet import Answered, Host
+from mcp_gateway.fleet.ids import HOST_NAME
 from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import AnySender
 from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
 from mcp_gateway.operations.speech import Listed, by_host, count, describe, notes
-from mcp_gateway.state.registry import NAME_PATTERN
 
 
 class ListAgents(Operation):
@@ -21,7 +21,7 @@ class ListAgents(Operation):
         async def agents_on(host: Host, info: Info) -> Listed:
             """The host's wanted agents, one line each. Described here, inside ask_each,
             so one host's odd answer fails that host only, not the whole list."""
-            agents = await host.list_agents()
+            agents = [agent for _, agent in await host.agents()]
             note = None
             if wanted.account is not None:
                 if wanted.account not in [name.lower() for name in info.accounts]:
@@ -42,7 +42,7 @@ class ListAgents(Operation):
         host: Annotated[
             str | None,
             Field(
-                pattern=f"^{NAME_PATTERN}$",
+                pattern=f"^{HOST_NAME}$",
                 description="Only this agent host's agents, as list_agents names it.",
             ),
         ] = None,
@@ -87,7 +87,7 @@ class ListAgents(Operation):
             )
             # Hosts that never said are asked; after answering, only those that run it count.
             asked = [
-                one for one in asked if _platform(one) in (None, PLATFORMS[platform])
+                one for one in asked if one.platform in (None, PLATFORMS[platform])
             ]
             if not asked:
                 return Reply(runs_none)
@@ -100,8 +100,8 @@ class ListAgents(Operation):
             answers = [
                 answer
                 for answer in answers
-                if _platform(answer.host) == PLATFORMS[platform]
-                or (_platform(answer.host) is None and not isinstance(answer, Answered))
+                if answer.host.platform == PLATFORMS[platform]
+                or (answer.host.platform is None and not isinstance(answer, Answered))
             ]
             if not answers:
                 return Reply(runs_none)
@@ -126,9 +126,3 @@ class ListAgents(Operation):
 # list_agents' platforms, as agent-bridge's /info names them and as they are read aloud.
 PLATFORMS = {"macos": "darwin", "linux": "linux", "windows": "windows"}
 PLATFORM_NAMES = {"macos": "macOS", "linux": "Linux", "windows": "Windows"}
-
-
-def _platform(host: Host) -> str | None:
-    """What the host last said it runs; None before it first answered. Read with .get: the
-    registry checks only a saved answer's api_version, and asking the host replaces it."""
-    return (host.record.info or {}).get("platform")

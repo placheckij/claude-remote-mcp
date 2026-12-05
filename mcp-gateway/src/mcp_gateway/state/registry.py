@@ -24,13 +24,11 @@ from pydantic import (
     model_validator,
 )
 
+from mcp_gateway.fleet.ids import HOST_NAME
 from mcp_gateway.infra.json_state import InvalidState, JsonState, Stamp
 from mcp_gateway.infra.secrets import check_token
 
 log = logging.getLogger(__name__)
-
-# The host part of an agent id ("mac/w1:p1"): short, speakable and without "/" or ":".
-NAME_PATTERN = r"[a-z][a-z0-9-]{0,31}"
 
 
 class RegistryError(Exception):
@@ -66,7 +64,7 @@ def check_info(value: dict | None) -> dict | None:
 
 
 def check_name_format(value: str) -> str:
-    if not re.fullmatch(NAME_PATTERN, value):
+    if not re.fullmatch(HOST_NAME, value):
         raise ValueError("must be a host name, like mac or linux-box")
     return value
 
@@ -394,7 +392,7 @@ class Registry:
 
 
 def _check_name(name: str) -> None:
-    if not re.fullmatch(NAME_PATTERN, name):
+    if not re.fullmatch(HOST_NAME, name):
         raise RegistryError(
             f"{name!r} can't name a host: use a lowercase letter, then up to 31 lowercase "
             'letters, digits or "-", like "mac" or "linux-box".'

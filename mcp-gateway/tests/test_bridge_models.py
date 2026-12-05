@@ -190,6 +190,10 @@ def test_stored_info_is_the_whole_answer() -> None:
     # bridges.json records /info as the bridge sent it, fields the gateway ignores too.
     answer = {**INFO, "uptime_s": 5}
     assert ask("info", answer).answer == answer
+    # The model keeps it itself, however it is made, and as a copy of what it was given.
+    made = Info.model_validate(answer)
+    answer["uptime_s"] = 6
+    assert made.answer == {**INFO, "uptime_s": 5}
 
 
 def blocked(approval: dict) -> BridgeError:

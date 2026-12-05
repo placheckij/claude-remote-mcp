@@ -53,17 +53,23 @@ def url(name: str) -> str:
 # --- Clients --------------------------------------------------------------------------
 
 
-def hosts_on(tmp_path: Path) -> tuple[Fleet, Registry, dict[str, AgentBridge]]:
-    """A fleet over a registry with mac, and the clients it made by URL."""
-    clients: dict[str, AgentBridge] = {}
+Made = list[tuple[str, str, AgentBridge]]
+
+
+def hosts_on(tmp_path: Path) -> tuple[Fleet, Registry, Made]:
+    """A fleet over a registry with mac, and the clients it made, in order, with the URL
+    and token each was made for."""
+    made: Made = []
 
     def connect(bridge_url: str, token: str) -> AgentBridge:
-        clients[bridge_url] = AgentBridge(httpx.AsyncClient(base_url=bridge_url))
-        return clients[bridge_url]
+        made.append(
+            (bridge_url, token, AgentBridge(httpx.AsyncClient(base_url=bridge_url)))
+        )
+        return made[-1][2]
 
     registry = Registry(tmp_path / "bridges.json")
     registry.add("mac", url("mac"), TOKEN, info("mac"))
-    return Fleet(registry, connect), registry, clients
+    return Fleet(registry, connect), registry, made
 
 
 def test_a_change_taken_in_by_the_gateways_own_save_gets_a_client(
@@ -83,23 +89,19 @@ def test_a_change_taken_in_by_the_gateways_own_save_gets_a_client(
 def test_a_new_url_or_token_gets_a_new_client(
     tmp_path: Path, field: str, value: str
 ) -> None:
-    hosts, _, _ = hosts_on(tmp_path)
-    old = hosts.all()[0].bridge
+    hosts, _, made = hosts_on(tmp_path)
     path = tmp_path / "bridges.json"
     data = json.loads(path.read_text())
     data["bridges"][0][field] = value
     path.write_text(json.dumps(data))
     asyncio.run(hosts.refresh())
     (host,) = hosts.all()
-    assert (
-        host.bridge is not old
-        and (host.record.url, host.record.token)[field == "token"] == value
-    )
-    assert str(host.bridge.client.base_url).rstrip("/") == host.record.url
+    (_, _, old), (new_url, new_token, new) = made
+    assert (new_url, new_token)[field == "token"] == value and new_url == host.url
     # The old one may still be in use by a request; closed at shutdown.
     assert not old.client.is_closed
     asyncio.run(hosts.aclose())
-    assert old.client.is_closed and host.bridge.client.is_closed
+    assert old.client.is_closed and new.client.is_closed
 
 
 def test_a_new_url_taken_in_by_the_gateways_own_save_gets_a_new_client(
@@ -107,28 +109,28 @@ def test_a_new_url_taken_in_by_the_gateways_own_save_gets_a_new_client(
 ) -> None:
     # The edit arrives through seen()'s save rather than a reload; the host's record then
     # already shows the new URL when the clients are compared.
-    hosts, registry, _ = hosts_on(tmp_path)
+    hosts, registry, made = hosts_on(tmp_path)
     (host,) = hosts.all()
-    old = host.bridge
     path = tmp_path / "bridges.json"
     data = json.loads(path.read_text())
     data["bridges"][0]["url"] = url("studio")
     path.write_text(json.dumps(data))
-    registry.update_info(host.record.bridge_id, info("mac", 1))
-    host.record = registry.bridges[0]
+    registry.update_info(host.bridge_id, info("mac", 1))
+    host.follow(registry.bridges[0])
     (host,) = hosts.all()
-    assert host.bridge is not old
-    assert str(host.bridge.client.base_url).rstrip("/") == url("studio")
+    assert [made_for for made_for, _, _ in made] == [url("mac"), url("studio")]
+    assert host.url == url("studio")
 
 
 def test_a_removed_hosts_client_is_closed_only_at_shutdown(tmp_path: Path) -> None:
     # A request that looked it up before the removal may still be using it.
-    hosts, _, clients = hosts_on(tmp_path)
+    hosts, _, made = hosts_on(tmp_path)
+    ((_, _, mac),) = made
     Registry(tmp_path / "bridges.json").remove("mac")
     asyncio.run(hosts.refresh())
-    assert hosts.all() == [] and not clients[url("mac")].client.is_closed
+    assert hosts.all() == [] and not mac.client.is_closed
     asyncio.run(hosts.aclose())
-    assert clients[url("mac")].client.is_closed
+    assert mac.client.is_closed
 
 
 # --- Fleets over fake bridges ---------------------------------------------------------
@@ -164,7 +166,7 @@ def fleet_of(tmp_path: Path, answers: dict[str, dict[str, object]]) -> Fleet:
 
 
 async def agent_count(host: Host, info: Info) -> int:
-    return len(await host.bridge.list_agents())
+    return len(await host.agents())
 
 
 def run(fleet: Fleet, ask, timeout: float | None = None) -> list:
@@ -414,13 +416,69 @@ def test_an_agents_answers_carry_its_id_as_the_user_gives_it(tmp_path: Path) -> 
                 (await agent.wait(5, 1)).agent.id,
                 (await agent.prompt("hi", 5, 1, sender=sender)).agent.id,
                 (await agent.details()).id,
-                *[listed.id for listed in await agent.host.list_agents()],
+                *[listed.id for _, listed in await agent.host.agents()],
             ]
         finally:
             await fleet.aclose()
 
     assert asyncio.run(go()) == ["linux/w1:p1"] * 4
     assert bodies[0]["sender"] == "mac/w2:p1"
+
+
+def test_a_host_offers_its_agents_as_handles_and_whether_it_has_a_project(
+    tmp_path: Path,
+) -> None:
+    fleet = fleet_of(
+        tmp_path,
+        {
+            "mac": {},
+            "linux": {
+                "/agents": httpx.Response(200, json=[AGENT]),
+                "/projects/webapp": httpx.Response(200, json={"cwd": "/srv/webapp"}),
+                "/projects/blog": httpx.Response(404, json={"error": "not_found"}),
+            },
+        },
+    )
+    linux = fleet.named("linux")
+
+    async def go() -> tuple[list[tuple[str, str, str]], bool, bool]:
+        try:
+            listed = [
+                (handle.id, handle.bare, agent.id)
+                for handle, agent in await linux.agents()
+            ]
+            return (
+                listed,
+                await linux.has_project("webapp"),
+                await linux.has_project("blog"),
+            )
+        finally:
+            await fleet.aclose()
+
+    assert asyncio.run(go()) == (
+        [("linux/w1:p1", "w1:p1", "linux/w1:p1")],
+        True,
+        False,
+    )
+
+
+def test_a_host_says_what_its_last_info_said(tmp_path: Path) -> None:
+    fleet = fleet_of(tmp_path, {"mac": {}})
+    (mac,) = fleet.all()
+    assert (mac.api_version, mac.platform, mac.bridge_version) == (2, "darwin", "0.1.0")
+    # An older bridge's answer, as bridges.json may still hold it: only api_version is
+    # checked on reading, so anything else may be missing or of another type.
+    fleet.registry.update_info(mac.bridge_id, {"api_version": 1, "platform": 7})
+    (mac,) = fleet.all()
+    assert (mac.api_version, mac.platform, mac.bridge_version) == (1, None, None)
+    unknown = fleet_of(tmp_path / "unknown", {"pi": {}})
+    path = tmp_path / "unknown" / "bridges.json"
+    data = json.loads(path.read_text())
+    data["bridges"][0]["info"] = None
+    path.write_text(json.dumps(data))
+    asyncio.run(unknown.refresh())
+    (pi,) = unknown.all()
+    assert (pi.api_version, pi.platform, pi.bridge_version) == (None, None, None)
 
 
 def test_an_outdated_host_is_refused_and_a_down_one_fails(tmp_path: Path) -> None:

@@ -16,6 +16,7 @@ from mcp_gateway.bridge import (
     Info,
 )
 from mcp_gateway.fleet import Answered, Host, Refusal
+from mcp_gateway.fleet.ids import HOST_NAME
 from mcp_gateway.operations.operation import (
     Effect,
     Operation,
@@ -25,7 +26,6 @@ from mcp_gateway.operations.operation import (
 )
 from mcp_gateway.operations.params import AnySender
 from mcp_gateway.operations.speech import and_list, describe, remote_control_note
-from mcp_gateway.state.registry import NAME_PATTERN
 
 
 class StartAgent(Operation):
@@ -45,7 +45,7 @@ class StartAgent(Operation):
         host: Annotated[
             str | None,
             Field(
-                pattern=f"^{NAME_PATTERN}$",
+                pattern=f"^{HOST_NAME}$",
                 description="Agent host to start on, as list_agents names it. Leave it out to start "
                 "on the host that has the project; needed for an absolute path when there are several hosts.",
             ),
@@ -138,7 +138,7 @@ class StartAgent(Operation):
         otherwise what to tell the user."""
 
         async def has(host: Host, info: Info) -> bool:
-            return await host.bridge.find_project(project) is not None
+            return await host.has_project(project)
 
         answers = await self.fleet.ask_each(everywhere, has, INFO_TIMEOUT_S)
         matches = [

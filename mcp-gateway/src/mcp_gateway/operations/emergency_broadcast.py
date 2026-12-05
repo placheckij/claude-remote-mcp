@@ -9,11 +9,11 @@ from pydantic import Field
 
 from mcp_gateway.bridge import WAIT_MARGIN_S, BridgeError, BridgeTimeout, Info
 from mcp_gateway.fleet import AgentHandle, Answered, Host
+from mcp_gateway.fleet.ids import HOST_NAME
 from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import MAX_WAIT_SECONDS, OWNER, PromptText, Sender
 from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
 from mcp_gateway.operations.speech import broadcast_reply
-from mcp_gateway.state.registry import NAME_PATTERN
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ class EmergencyBroadcast(Operation):
         host: Annotated[
             str | None,
             Field(
-                pattern=f"^{NAME_PATTERN}$",
+                pattern=f"^{HOST_NAME}$",
                 description="Only this agent host's agents, as list_agents names it.",
             ),
         ] = None,
@@ -60,9 +60,9 @@ class EmergencyBroadcast(Operation):
         wanted = _Wanted(project, None)
 
         async def recipients_on(one: Host, info: Info) -> list[AgentHandle]:
-            # As the bridge lists them, by bare id.
-            agents = await one.bridge.list_agents()
-            return [one.agent(agent.id) for agent in agents if wanted.matches(agent)]
+            return [
+                handle for handle, agent in await one.agents() if wanted.matches(agent)
+            ]
 
         answers = await fleet.ask_each(asked, recipients_on, LIST_TIMEOUT_S)
         unreached = [
