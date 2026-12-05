@@ -1,13 +1,13 @@
 """`mcp-gateway enroll`: opens a window for agent-bridges to add themselves
-(lan/enrollment.py) and prints the string they need."""
+(enrollment/window.py) and prints the string they need."""
 
 import socket
 from collections.abc import Callable
 from datetime import datetime
 
 from mcp_gateway.cli.common import Refused
+from mcp_gateway.enrollment.window import Enrollment, enrollment_string
 from mcp_gateway.infra.network import is_lan
-from mcp_gateway.lan.enrollment import PREFIX, Enrollment
 
 # Where the gateway listens (setup.sh's PORT).
 DEFAULT_PORT = 8766
@@ -41,7 +41,7 @@ def enroll(
     print(
         f"Agent hosts can enroll until {until}, as many as you like. On each one, run:"
     )
-    print(f"  agent-bridge enroll '{PREFIX}@{host}:{port}#{secret}'")
+    print(f"  agent-bridge enroll '{enrollment_string(address, port, secret)}'")
 
 
 def reachable(address: str, port: int) -> bool:

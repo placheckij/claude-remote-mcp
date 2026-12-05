@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable
 from urllib.parse import urlsplit
 
-from mcp_gateway.bridge import AgentBridge, BridgeError, Info
+from mcp_gateway.bridge import AgentBridge, BridgeError, Info, ask_info
 from mcp_gateway.cli.common import Refused
 from mcp_gateway.fleet import Fleet, Host, version_problem
 from mcp_gateway.fleet.ids import HOST_NAME
@@ -58,7 +58,7 @@ def add(
         raise Refused(
             "That isn't an agent-bridge token: it has characters other than printable ASCII."
         )
-    info = asyncio.run(_info(url, connect(url, token)))
+    info = asyncio.run(_info(connect, url, token))
     if name is None:
         name = info.name
         # The bridge names itself after its hostname, which may not fit a host name here.
@@ -78,17 +78,17 @@ def add(
         )
 
 
-async def _info(url: str, bridge: AgentBridge) -> Info:
+async def _info(
+    connect: Callable[[str, str], AgentBridge], url: str, token: str
+) -> Info:
     try:
-        return await bridge.info()
+        return await ask_info(connect, url, token)
     except BridgeError as error:
         if error.status == 404:
             raise Refused(
                 f"{url} didn't answer /info (HTTP 404): is it an agent-bridge?"
             ) from None
         raise Refused(f"Couldn't add it: {error}") from None
-    finally:
-        await bridge.aclose()
 
 
 def list_hosts(registry: Registry, connect: Callable[[str, str], AgentBridge]) -> None:

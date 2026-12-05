@@ -3,11 +3,12 @@
 Layout: mcp/ (the MCP tools, their instructions and the call pipeline) → operations/
 (what each tool does, and its speakable reply in operations/speech.py) → fleet/ (which
 agent host an id names) → bridge/ (agent-bridge client and its typed answers);
-state/registry.py keeps the hosts in bridges.json, cli/ changes it, and lan/ lets
-bridges on the LAN add themselves and a LAN service register for events/, which tells it
-about tool calls (through mcp/'s CallEvents middleware). identity/ signs the connector in
-and keeps its tokens. edge/ stands in front of it all: it lets only the LAN reach lan/ and
-only loopback (the tunnel) the rest, checks the tokens and guards the MCP endpoint.
+state/registry.py keeps the hosts in bridges.json, cli/ changes it, enrollment/ lets
+bridges add themselves to it, and lan/ serves that to bridges on the LAN and lets a LAN
+service register for events/, which tells it about tool calls (through mcp/'s CallEvents
+middleware). identity/ signs the connector in and keeps its tokens. edge/ stands in front
+of it all: it lets only the LAN reach lan/ and only loopback (the tunnel) the rest, checks
+the tokens and guards the MCP endpoint.
 infra/ holds what they all build on: state files, the state folder's lock, secret
 hashing, LAN address rules, settings, logging, invalid input in words. This module builds
 them from the settings, stacks them and starts and stops them; server.py is uvicorn's
@@ -26,11 +27,13 @@ from starlette.types import ASGIApp
 
 from mcp_gateway.bridge import AgentBridge, BridgeError
 from mcp_gateway.edge import ALLOWED_ORIGINS, BearerAuth, McpGuard, ZoneGate
+from mcp_gateway.enrollment.self_service import SelfService
+from mcp_gateway.enrollment.window import Enrollment
 from mcp_gateway.events import Deliverer, WebhookState
 from mcp_gateway.fleet import Fleet
 from mcp_gateway.identity import GatewayOAuth
 from mcp_gateway.infra.settings import Settings, StartupError
-from mcp_gateway.lan.enrollment import Enrollment, enrollment_routes
+from mcp_gateway.lan.enrollment import enrollment_routes
 from mcp_gateway.lan.router import LanRouter
 from mcp_gateway.lan.webhook import webhook_routes
 from mcp_gateway.mcp import build_server, instructions
@@ -103,7 +106,7 @@ def _build(
 
     lan = LanRouter(
         [
-            *enrollment_routes(registry, enrollment, connect),
+            *enrollment_routes(SelfService(registry, enrollment, connect)),
             *webhook_routes(deliverer.state, deliverer, tool_names),
         ]
     )
