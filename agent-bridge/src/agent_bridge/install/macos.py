@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.install import flow
 from agent_bridge.install.common import PREFIX, Read, Refused, write_file
 from agent_bridge.install.flow import (
@@ -76,7 +77,7 @@ def setup(options: Options, system: System, read: Read) -> int:
             "again: it keeps the settings, the token and the enrollment",
             file=sys.stderr,
         )
-        return flow.FAILED
+        return ExitCode.FAILED
     return flow.setup(options, system, MacService(system), read)
 
 

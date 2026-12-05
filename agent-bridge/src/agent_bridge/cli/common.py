@@ -1,42 +1,42 @@
-"""What every command shares: the exit codes, the refusal that exits 1, and reading
-the settings."""
+"""What every command shares: what it is run with, reading the settings, and checking a
+value's format."""
 
+import argparse
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 
+from agent_bridge.infra.exit_codes import ExitCode, Refused
+from agent_bridge.infra.paths import Paths
 from agent_bridge.settings import Settings
-from agent_bridge.state import (
-    env_file,
-)
-
-OK, FAILED, INVALID, NAME_TAKEN, UNREACHABLE, SAVE_FAILED = (
-    0,
-    1,
-    2,
-    3,
-    4,
-    5,
-)
 
 
-class _Refused(Exception):
-    """What to print before exiting with 1."""
+@dataclass(frozen=True)
+class Context:
+    """Where the files are, and what serves the app (tests replace it)."""
+
+    paths: Paths
+    run: Callable[..., None]
 
 
-def _settings(for_service: bool = True) -> Settings:
+# What runs one command: its parsed arguments in, its exit code out.
+Handler = Callable[[argparse.Namespace, Context], int]
+
+
+def load_settings(paths: Paths, for_service: bool = True) -> Settings:
     try:
-        settings = Settings.from_env()
+        settings = Settings.from_env(paths.env_file)
     except RuntimeError as error:
-        raise _Refused(str(error)) from None
+        raise Refused(str(error)) from None
     if for_service and (missing := settings.missing_for_service()):
-        raise _Refused(f"Set {', '.join(missing)} in {env_file()}.")
+        raise Refused(f"Set {', '.join(missing)} in {paths.env_file}.")
     return settings
 
 
-def _format(check: Callable[[str], str], value: str, what: str) -> int:
+def format_check(check: Callable[[str], str], value: str, what: str) -> ExitCode:
     try:
         check(value)
     except ValueError as error:
         print(f"{what} {error}.", file=sys.stderr)
-        return INVALID
-    return OK
+        return ExitCode.INVALID
+    return ExitCode.OK

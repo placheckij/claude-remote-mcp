@@ -15,9 +15,9 @@ import time
 from base64 import b64encode
 from pathlib import Path
 
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.infra.platform import NO_WINDOW
 from agent_bridge.infra.process import bridge_env, is_bridge_setting, run
-from agent_bridge.install import flow
 from agent_bridge.install.common import Refused
 from agent_bridge.install.windows.firewall import RULE
 from agent_bridge.install.windows.model import Listener, Paths
@@ -439,7 +439,7 @@ class WindowsSystem:
                 creationflags=NO_WINDOW,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            return flow.FAILED, str(error)
+            return ExitCode.FAILED, str(error)
         return result.returncode, result.stdout + result.stderr
 
     def sleep(self, seconds: float) -> None:

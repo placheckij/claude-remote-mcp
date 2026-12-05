@@ -7,17 +7,19 @@ and enrollment stay, and the service runs the package from then on. What a platf
 is (a launch agent, a systemd unit) is its `Service`.
 """
 
-from agent_bridge.cli import FAILED, OK
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.install.common import PREFIX
 from agent_bridge.install.flow.model import Installed, Options, Plan, Service, System
 from agent_bridge.install.flow.posix import PosixSystem, output, stable_command
 from agent_bridge.install.flow.questions import DEFAULT_PORT, canonical
 from agent_bridge.install.flow.run import remove_with_temporary, setup, uninstall
 
+# Kept for the test that checks this code by its old name.
+FAILED = ExitCode.FAILED
+
 __all__ = [
     "DEFAULT_PORT",
     "FAILED",
-    "OK",
     "PREFIX",
     "Installed",
     "Options",

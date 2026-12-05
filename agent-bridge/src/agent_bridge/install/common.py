@@ -12,6 +12,7 @@ from dotenv import dotenv_values
 from pydantic import ValidationError
 
 from agent_bridge.infra.atomic import install_file, write_atomic
+from agent_bridge.infra.exit_codes import Refused as Refused
 from agent_bridge.infra.process import SETTINGS_PREFIX, is_bridge_setting
 from agent_bridge.settings import Settings, describe
 
@@ -19,10 +20,6 @@ from agent_bridge.settings import Settings, describe
 Read = Callable[[], str | None]
 
 PREFIX = SETTINGS_PREFIX
-
-
-class Refused(Exception):
-    """Why setup stopped."""
 
 
 def ask(read: Read, question: str, default: str = "", hint: str = "") -> str:

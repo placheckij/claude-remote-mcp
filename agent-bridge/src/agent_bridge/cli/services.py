@@ -1,22 +1,21 @@
-"""What the platforms' services run: serve, start-herdr, and save-agents before a
-shutdown."""
+"""What the platforms' services run besides serve: save-agents before a shutdown, and
+start-herdr at login."""
 
+import argparse
 import asyncio
 import logging
-import logging.handlers
 import sys
 import time
-from collections.abc import Callable
 from pathlib import Path
 
-from agent_bridge.app import create_app
-from agent_bridge.cli.common import FAILED, OK, _Refused, _settings
-from agent_bridge.cli.logs import _open_log
+from agent_bridge.cli.common import Context, load_settings
+from agent_bridge.cli.logs import logging_to
 from agent_bridge.herdr import Herdr, HerdrError, spawn_server
+from agent_bridge.infra.exit_codes import ExitCode, Refused
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.saved.snapshot import snapshot
-from agent_bridge.saved.store import SavedAgentsStore, agents_file
-from agent_bridge.state import HostStateStore, StateError, state_file
+from agent_bridge.saved.store import SavedAgentsStore
+from agent_bridge.state import StateError
 
 # How long start-herdr waits for the server it started to answer: 30 looks, 0.5 s apart.
 HERDR_START_LOOKS, HERDR_START_POLL_S = 30, 0.5
@@ -25,92 +24,78 @@ HERDR_START_LOOKS, HERDR_START_POLL_S = 30, 0.5
 log = logging.getLogger(__name__)
 
 
-def _serve(run: Callable[..., None], log_file: Path | None) -> int:
-    if log_file is None:
-        logging.basicConfig(level=logging.INFO, format="%(levelname)-9s %(message)s")
-        handler = None
-    else:
-        handler = _open_log(log_file)
-    try:
-        settings = _settings()
-        path = state_file()
-        app = create_app(
-            settings, state=HostStateStore(path).load_or_create(), state_path=path
-        )
-        # uvicorn's loggers then reach the log file too, through the root logger.
-        options = {"log_config": None} if handler else {}
-        run(app, host=settings.host, port=settings.port, server_header=False, **options)
-    except (_Refused, StateError) as error:
-        # Printed too, where no one may see it (the Windows task has no console).
-        if handler:
-            log.error("Not starting: %s", error)
-        raise
-    except Exception as error:
-        # Its type alone: the message or traceback may hold a setting.
-        log.error("agent-bridge stopped: %s", type(error).__name__)
-        raise
-    finally:
-        if handler:
-            logging.getLogger().removeHandler(handler)
-            handler.close()
-    return OK
+def register(commands: argparse._SubParsersAction) -> None:
+    save_agents_command = commands.add_parser(
+        "save-agents",
+        help="save the Claude agents running in herdr now, to restore after a restart",
+    )
+    save_agents_command.set_defaults(handler=save_agents)
+    start_herdr_command = commands.add_parser(
+        "start-herdr",
+        help="start herdr's server in the background unless one runs (what the macOS launch "
+        "agent and the Windows task agent-bridge-herdr run at login)",
+    )
+    start_herdr_command.add_argument(
+        "--herdr-bin", metavar="PATH", help="herdr (default: AGENT_BRIDGE_HERDR_BIN)"
+    )
+    start_herdr_command.add_argument(
+        "--log-file", type=Path, metavar="PATH", help="append to PATH instead of stderr"
+    )
+    start_herdr_command.set_defaults(handler=start_herdr)
 
 
-def _start_herdr(herdr_bin: str | None, log_file: Path | None) -> int:
+def start_herdr(args: argparse.Namespace, context: Context) -> int:
     """Starts herdr's server in the background, in your home folder, unless one runs, and waits
     until it answers. What the macOS launch agent and the Windows task run at login: herdr starts
     its server only when you open it, and on Windows its own CLI would open a console window."""
-    handler = _open_log(log_file, "herdr's server") if log_file else None
-    if handler is None:
-        logging.basicConfig(level=logging.INFO, format="%(levelname)-9s %(message)s")
-    try:
-        binary = herdr_bin or _settings(for_service=False).herdr_bin
-        herdr = Herdr(binary=binary)
-
-        def running() -> bool:
-            return bool(asyncio.run(herdr.server_status()).running)
-
-        if running():
-            log.info("herdr's server already runs")
-            return OK
+    with logging_to(args.log_file, "herdr's server") as handler:
         try:
-            spawn_server(binary, str(Path.home()))
-        except OSError as error:
-            raise _Refused(
-                f"Couldn't start herdr's server ({binary} server): {error.strerror or error}"
-            ) from None
-        for _ in range(HERDR_START_LOOKS):
-            time.sleep(HERDR_START_POLL_S)
+            binary = (
+                args.herdr_bin
+                or load_settings(context.paths, for_service=False).herdr_bin
+            )
+            herdr = Herdr(binary=binary)
+
+            def running() -> bool:
+                return bool(asyncio.run(herdr.server_status()).running)
+
             if running():
-                log.info("started herdr's server (%s server)", binary)
-                return OK
-        raise _Refused(
-            f"herdr's server ({binary} server) didn't answer within "
-            f"{HERDR_START_LOOKS * HERDR_START_POLL_S:g} s; see herdr's own server log"
-        )
-    except (_Refused, HerdrError) as error:
-        if handler:
-            log.error("%s", error)
-        print(error, file=sys.stderr)
-        return FAILED
-    finally:
-        if handler:
-            logging.getLogger().removeHandler(handler)
-            handler.close()
+                log.info("herdr's server already runs")
+                return ExitCode.OK
+            try:
+                spawn_server(binary, str(Path.home()))
+            except OSError as error:
+                raise Refused(
+                    f"Couldn't start herdr's server ({binary} server): {error.strerror or error}"
+                ) from None
+            for _ in range(HERDR_START_LOOKS):
+                time.sleep(HERDR_START_POLL_S)
+                if running():
+                    log.info("started herdr's server (%s server)", binary)
+                    return ExitCode.OK
+            raise Refused(
+                f"herdr's server ({binary} server) didn't answer within "
+                f"{HERDR_START_LOOKS * HERDR_START_POLL_S:g} s; see herdr's own server log"
+            )
+        except (Refused, HerdrError) as error:
+            if handler:
+                log.error("%s", error)
+            print(error, file=sys.stderr)
+            return ExitCode.FAILED
 
 
-def _save_agents() -> int:
+def save_agents(args: argparse.Namespace, context: Context) -> int:
     """Writes the running Claude agents to agents.json at once, e.g. before a shutdown, rather
     than waiting for the service's next snapshot."""
-    settings = _settings(for_service=False)
+    settings = load_settings(context.paths, for_service=False)
     if not settings.restore_agents:
         # A file saved now would bring back agents long gone once restore is on again.
         print(
             "Agent restore is off (AGENT_BRIDGE_RESTORE_AGENTS=false), so no agents were saved."
         )
-        return OK
+        return ExitCode.OK
     herdr = Herdr(binary=settings.herdr_bin)
-    store = SavedAgentsStore(agents_file())
+    store = SavedAgentsStore(context.paths.agents_file)
     path = store.path
     try:
         found = asyncio.run(snapshot(herdr))
@@ -127,6 +112,6 @@ def _save_agents() -> int:
         # forgotten at the restore. Ageing entries is left to the service's saves.
         kept = store.merge_and_write(seen, restarted=True)
     except (HerdrError, OSError, StateError) as error:
-        raise _Refused(f"Couldn't save the agents: {error}") from None
+        raise Refused(f"Couldn't save the agents: {error}") from None
     print(f"Saved {len(kept)} agents to {path}.")
-    return OK
+    return ExitCode.OK

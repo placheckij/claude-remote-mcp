@@ -4,8 +4,9 @@ enrollment fails and the old token goes back."""
 import contextlib
 import sys
 
-from agent_bridge.cli import NAME_TAKEN, OK, SAVE_FAILED, UNREACHABLE
+from agent_bridge.check_lines import GATEWAY_AT, SERVICE_ANSWERS, Mark, start
 from agent_bridge.gateway import ENROLL_AGAIN, parse_enrollment
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.install.common import (
     PREFIX,
     Read,
@@ -71,7 +72,7 @@ def _start(system: System, service: Service, enrolls: bool) -> None:
     print("\n==> Checks")
     for _ in range(CHECKS):
         _, result = system.bridge("check", capture=True)
-        if "FAIL  agent-bridge answers" not in result:
+        if start(Mark.FAIL, SERVICE_ANSWERS) not in result:
             break
         system.sleep(0.5)
     print(result.replace(f" {ENROLL_AGAIN}", "") if enrolls else result, end="")
@@ -84,16 +85,17 @@ def _enroll(
     while plan.enrollment:
         print("\n==> Enrolling with the gateway")
         code, _ = system.bridge("enroll", plan.enrollment)
-        if code == OK:
+        if code == ExitCode.OK:
             enrolled.now = True
             break
-        if code == UNREACHABLE:  # it printed the command to run once the gateway is up
+        if code == ExitCode.UNREACHABLE:
+            # It printed the command to run once the gateway is up.
             break
-        if code == SAVE_FAILED:
+        if code == ExitCode.SAVE_FAILED:
             # The gateway has it: another string wouldn't help with the state file.
             enrolled.gateway_took = True
             break
-        if code == NAME_TAKEN:
+        if code == ExitCode.NAME_TAKEN:
             taken = plan.name
             # It drops an old record only at the same address, e.g. one added with bridges add.
             print(
@@ -141,7 +143,7 @@ def _put_token_back(
         _, result = system.bridge("check", capture=True)
     except Refused:
         result = ""
-    if "ok    the gateway at" in result:
+    if start(Mark.OK, GATEWAY_AT) in result:
         enrolled.now = True
         return False
     plan.values[f"{PREFIX}TOKEN"] = plan.installed_token

@@ -85,13 +85,14 @@ def create_app(
     herdr: Herdr | None = None,
     state: State | None = None,
     state_path: Path | None = None,
+    agents_path: Path | None = None,
 ) -> FastAPI:
     """The app with everything it serves wired: the herdr client, the services, the
     restore and its watcher, the token check, the error envelope and the routes."""
     cli = herdr or Herdr(binary=settings.herdr_bin)
     bridge_id = state.bridge_id if state is not None else None
     # Read once: the restore's store and, with restore off, the cleanup use the same file.
-    saved_path = agents_file()
+    saved_path = agents_path if agents_path is not None else agents_file()
     # With restore off, agents.json is neither made nor kept: a stale one would bring back
     # agents long gone once restore is on again.
     store = SavedAgentsStore(saved_path) if settings.restore_agents else None

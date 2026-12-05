@@ -5,10 +5,11 @@ import contextlib
 import logging
 import logging.handlers
 import os
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
-from agent_bridge.cli.common import _Refused
+from agent_bridge.infra.exit_codes import Refused
 
 # A --log-file larger than this is set aside as <name>.1.
 LOG_LIMIT = 1024 * 1024
@@ -57,7 +58,7 @@ def _open_log(path: Path, starting: str = "agent-bridge") -> logging.Handler:
             path, maxBytes=LOG_LIMIT, backupCount=1, encoding="utf-8"
         )
     except OSError as error:
-        raise _Refused(f"Can't write {path} ({error.strerror}).") from None
+        raise Refused(f"Can't write {path} ({error.strerror}).") from None
     # Open already: the handler isn't delayed.
     assert handler.stream is not None
     handler.stream.write(
@@ -70,3 +71,21 @@ def _open_log(path: Path, starting: str = "agent-bridge") -> logging.Handler:
     root.setLevel(logging.INFO)
     root.addHandler(handler)
     return handler
+
+
+@contextlib.contextmanager
+def logging_to(
+    log_file: Path | None, starting: str = "agent-bridge"
+) -> Iterator[logging.Handler | None]:
+    """Logging to `log_file` (see `_open_log`), else to stderr; the file's handler, None for
+    stderr. A log file that can't be written is refused before anything runs."""
+    if log_file is None:
+        logging.basicConfig(level=logging.INFO, format="%(levelname)-9s %(message)s")
+        yield None
+        return
+    handler = _open_log(log_file, starting)
+    try:
+        yield handler
+    finally:
+        logging.getLogger().removeHandler(handler)
+        handler.close()
