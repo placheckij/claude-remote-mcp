@@ -197,7 +197,7 @@ def hosts(
         if name.startswith(("AGENT_BRIDGE_", "MCP_GATEWAY_")):
             monkeypatch.delenv(name)
     # The address report tries soon after a start.
-    monkeypatch.setattr(bridge_gateway, "REPORT_DELAYS", (0.1, 0.2, 0.4, 0.8))
+    monkeypatch.setattr(bridge_gateway.address, "REPORT_DELAYS", (0.1, 0.2, 0.4, 0.8))
     gateway = Gateway("", tmp_path / "gateway")
     sock = loopback_socket()
     seed_access_token(gateway.state_dir, MCP_TOKEN)

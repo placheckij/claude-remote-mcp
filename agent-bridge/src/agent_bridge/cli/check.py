@@ -7,11 +7,12 @@ from pathlib import Path
 
 import httpx
 
-from agent_bridge.cli.common import FAILED, NOT_KNOWN, OK, _Refused, _settings
+from agent_bridge.cli.common import FAILED, OK, _Refused, _settings
 from agent_bridge.gateway import (
     ENROLL_AGAIN,
+    NOT_KNOWN,
+    GatewayClient,
     GatewayError,
-    report_address,
 )
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import ServerStatus
@@ -72,9 +73,11 @@ def _check() -> int:
         print("--    not enrolled with a gateway")
     else:
         try:
-            name = asyncio.run(report_address(state.gateway.url, state, settings))[
-                "name"
-            ]
+            name = asyncio.run(
+                GatewayClient(state.gateway.url, settings.token).report_address(
+                    state.bridge_id, settings.url
+                )
+            ).name
             report(True, f"the gateway at {state.gateway.url} has this host as {name}")
             HostStateStore(state_file()).rename(state.gateway, name)
         except GatewayError as error:

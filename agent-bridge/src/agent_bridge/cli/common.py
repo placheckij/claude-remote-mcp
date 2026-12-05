@@ -19,10 +19,6 @@ OK, FAILED, INVALID, NAME_TAKEN, UNREACHABLE, SAVE_FAILED = (
 )
 
 
-# The gateway's codes for a host it has no record of with this token (lan/enrollment.py).
-NOT_KNOWN = ("not_enrolled", "unauthorized")
-
-
 class _Refused(Exception):
     """What to print before exiting with 1."""
 
