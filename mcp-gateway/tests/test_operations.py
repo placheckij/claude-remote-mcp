@@ -3,13 +3,12 @@
 import asyncio
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from mcp_gateway import operations
 from mcp_gateway.bridge import BridgeError, BridgeTimeout, Output
-from mcp_gateway.fleet import API_VERSION, AgentHandle, Host, NoHosts
+from mcp_gateway.fleet import AgentHandle, Host, NoHosts
 from mcp_gateway.operations import (
     AgentDetails,
     AnswerAgent,
@@ -67,8 +66,13 @@ class _Fleet:
     def all(self) -> list[_Host]:
         return [self.host] if self.host else []
 
-    async def info(self, host: _Host) -> SimpleNamespace:
-        return SimpleNamespace(api_version=API_VERSION)
+    def asked(self, name: str | None) -> list[_Host]:
+        if not self.all():
+            raise NoHosts()
+        return self.all()
+
+    async def usable_now(self, host: _Host) -> None:
+        pass
 
     async def route(self, agent_id: str) -> AgentHandle:
         return self.locate(agent_id)
@@ -166,10 +170,11 @@ def test_a_stop_that_timed_out_is_unconfirmed_not_refused() -> None:
 
 def test_an_absolute_path_on_several_hosts_is_refused_with_which_to_name() -> None:
     class _TwoHosts(_Fleet):
-        registry = SimpleNamespace(names=lambda: ["mac", "pc"])
-
         def all(self) -> list[_Host]:
-            return [self.host, self.host] if self.host else []
+            assert self.host is not None
+            pc = _Host(self.host.bridge)
+            pc.name = "pc"
+            return [self.host, pc]
 
     two_hosts = _TwoHosts(_Host(_Bridge(Output(text="", truncated=False))))
     with pytest.raises(Refusal) as raised:

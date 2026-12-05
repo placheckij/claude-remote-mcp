@@ -5,7 +5,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Generic, TypeAlias, TypeVar
+from typing import Generic, NoReturn, TypeAlias, TypeVar
 
 from mcp_gateway.bridge import INFO_TIMEOUT_S, AgentBridge, BridgeError, Info
 from mcp_gateway.fleet import addressing
@@ -32,6 +32,9 @@ class Answered(Generic[T]):
     host: Host
     answer: T
 
+    def result(self) -> T:
+        return self.answer
+
 
 @dataclass(frozen=True)
 class Failed:
@@ -39,6 +42,9 @@ class Failed:
 
     host: Host
     error: BridgeError
+
+    def result(self) -> NoReturn:
+        raise HostFailed(str(self.error)) from self.error
 
 
 @dataclass(frozen=True)
@@ -48,7 +54,11 @@ class Outdated:
     host: Host
     problem: str
 
+    def result(self) -> NoReturn:
+        raise HostOutdated(self.problem)
 
+
+# A host's answer; `result()` is the answer, or raises the refusal a single host gets.
 HostAnswer: TypeAlias = Answered[T] | Failed | Outdated
 
 
@@ -85,6 +95,13 @@ class Fleet:
         if not self.registry.bridges:
             raise NoHosts()
         raise UnknownHost(name, self.registry.names())
+
+    def asked(self, name: str | None) -> list[Host]:
+        """The hosts a call asks: the one named, or every host when none is."""
+        everywhere = self.all()
+        if not everywhere:
+            raise NoHosts()
+        return everywhere if name is None else [self.named(name)]
 
     async def route(self, agent_id: str) -> AgentHandle:
         """The agent an id names, on a host whose bridge the gateway calls. A bare id is
@@ -148,14 +165,17 @@ class Fleet:
     async def usable(self, host: Host) -> None:
         """Refuses a host whose bridge version the gateway doesn't call. The bridge may
         have been updated since it last said, so it is asked again before refusing."""
-        if version_problem(host.name, host.api_version) is None:
-            return
+        if version_problem(host.name, host.api_version) is not None:
+            await self.usable_now(host)
+
+    async def usable_now(self, host: Host) -> None:
+        """usable() asking the host first, for a call that must not reach a bridge whose
+        version changed since it last said."""
         try:
             info = await self.info(host)
         except BridgeError as error:
             raise HostFailed(str(error)) from error
-        problem = version_problem(host.name, info.api_version)
-        if problem is not None:
+        if problem := version_problem(host.name, info.api_version):
             raise HostOutdated(problem)
 
     async def aclose(self) -> None:

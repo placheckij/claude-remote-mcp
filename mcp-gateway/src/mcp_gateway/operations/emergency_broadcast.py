@@ -8,7 +8,7 @@ from typing import Annotated
 from pydantic import Field
 
 from mcp_gateway.bridge import WAIT_MARGIN_S, BridgeError, BridgeTimeout, Info
-from mcp_gateway.fleet import AgentHandle, Answered, Host, NoHosts
+from mcp_gateway.fleet import AgentHandle, Answered, Host
 from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import MAX_WAIT_SECONDS, OWNER, PromptText, Sender
 from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
@@ -56,10 +56,7 @@ class EmergencyBroadcast(Operation):
         fleet = self.fleet
         began = monotonic()
         from_agent = None if sender == OWNER else fleet.locate(sender)
-        everywhere = fleet.all()
-        if not everywhere:
-            raise NoHosts()
-        asked = everywhere if host is None else [fleet.named(host)]
+        asked = fleet.asked(host)
         wanted = _Wanted(project, None)
 
         async def recipients_on(one: Host, info: Info) -> list[AgentHandle]:
