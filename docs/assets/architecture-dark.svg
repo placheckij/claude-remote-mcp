@@ -65,7 +65,7 @@
   <text class="mono head-l" x="40" y="34">CLAUDE-REMOTE-MCP // SYSTEM MAP</text>
   <text class="mono head-r" x="920" y="34" text-anchor="end">3 LAYERS · 4 TRUST BOUNDARIES</text>
   <path class="ruler" d="M40,48 H920 M40,48 V42 M60,48 V45 M80,48 V45 M100,48 V45 M120,48 V45 M140,48 V42 M160,48 V45 M180,48 V45 M200,48 V45 M220,48 V45 M240,48 V42 M260,48 V45 M280,48 V45 M300,48 V45 M320,48 V45 M340,48 V42 M360,48 V45 M380,48 V45 M400,48 V45 M420,48 V45 M440,48 V42 M460,48 V45 M480,48 V45 M500,48 V45 M520,48 V45 M540,48 V42 M560,48 V45 M580,48 V45 M600,48 V45 M620,48 V45 M640,48 V42 M660,48 V45 M680,48 V45 M700,48 V45 M720,48 V45 M740,48 V42 M760,48 V45 M780,48 V45 M800,48 V45 M820,48 V45 M840,48 V42 M860,48 V45 M880,48 V45 M900,48 V45 M920,48 V45 "/>
-  
+
   <path class="panel" d="M40,60 H902 L920,78 V172 H58 L40,154 V60 Z"/>
   <text class="mono label" x="58" y="81">L1 // INTERACTION</text>
   <text class="mono tag" x="900" y="81" text-anchor="end">ANY CLAUDE CLIENT</text>
@@ -87,7 +87,7 @@
   <text class="mono roval" x="886" y="157" text-anchor="end">a few spoken lines</text>
   <path class="wire" d="M220,152 V286"/>
   <path class="head" d="M215,278 L220,286 L225,278 Z"/>
-  
+
   <path class="boundary" d="M40,214 H920"/>
   <path class="bdiamond" d="M40,210 L44,214 L40,218 L36,214 Z"/>
   <text class="mono btext" x="916" y="207" text-anchor="end">TRUST BOUNDARY 01 · INTERNET → GATEWAY</text>
@@ -96,7 +96,7 @@
   <text class="mono wiretext" x="256" y="201">MCP over HTTPS</text>
   <text class="mono wiretext" x="256" y="216">Cloudflare Tunnel</text>
   <text class="mono wiretext" x="256" y="231">OAuth access token</text>
-  
+
   <path class="panel" d="M40,252 H902 L920,270 V412 H58 L40,394 V252 Z"/>
   <text class="mono label" x="58" y="273">L2 // ORCHESTRATION</text>
   <text class="mono tag" x="900" y="273" text-anchor="end">GATEWAY HOST</text>
@@ -129,7 +129,7 @@
   <text class="mono roval" x="886" y="340" text-anchor="end">90 d, rotated</text>
   <text class="mono rokey" x="690" y="355">credential</text>
   <text class="mono roval" x="886" y="355" text-anchor="end">passphrase</text>
-  
+
   <path class="dotted" d="M300,526 V392 M166,526 H742 M166,572 V526 M454,572 V526 M742,572 V526"/>
   <path class="head" d="M295,400 L300,392 L305,400 Z"/>
   <path class="wire" d="M220,392 V514 M96,514 H672 M96,514 V572 M384,514 V572 M672,514 V572"/>
@@ -148,14 +148,14 @@
   <path class="wirestub" d="M300,446 H314"/>
   <text class="mono wiretext" x="328" y="443">POST /enroll · LAN only</text>
   <text class="mono wiretext" x="328" y="458">the window's secret</text>
-  
+
   <path class="panel" d="M40,478 H902 L920,496 V864 H58 L40,846 V478 Z"/>
   <text class="mono label" x="58" y="499">L3 // EXECUTION</text>
   <text class="mono tag" x="900" y="499" text-anchor="end">AGENT HOSTS</text>
   <path class="boundary" d="M40,662 H920"/>
   <path class="bdiamond" d="M40,658 L44,662 L40,666 L36,662 Z"/>
   <text class="mono btext" x="896" y="655" text-anchor="end">TRUST BOUNDARY 04 · AGENTS</text>
-  
+
   <path class="panel" d="M68,538 H328 V836 L316,848 H56 V550 Z"/>
   <text class="mono label" x="314" y="556" text-anchor="end">MACOS</text>
   <path class="node" d="M80,572 H208 V616 L196,628 H68 V584 Z"/>
@@ -190,7 +190,7 @@
   <text class="sans sessiontitle" x="104" y="807">Claude Code</text>
   <text class="mono sub" x="308" y="807" text-anchor="end">mac/w2:p1</text>
   <text class="mono sub" x="96" y="834">Claude account per folder</text>
-  
+
   <path class="panel" d="M356,538 H616 V836 L604,848 H344 V550 Z"/>
   <text class="mono label" x="602" y="556" text-anchor="end">LINUX</text>
   <path class="node" d="M368,572 H496 V616 L484,628 H356 V584 Z"/>
@@ -225,7 +225,7 @@
   <text class="sans sessiontitle" x="392" y="807">Claude Code</text>
   <text class="mono sub" x="596" y="807" text-anchor="end">linux/w2:p1</text>
   <text class="mono sub" x="384" y="834">Claude account per folder</text>
-  
+
   <path class="panel" d="M644,538 H904 V836 L892,848 H632 V550 Z"/>
   <text class="mono label" x="890" y="556" text-anchor="end">WINDOWS</text>
   <path class="node" d="M656,572 H784 V616 L772,628 H644 V584 Z"/>
@@ -260,7 +260,7 @@
   <text class="sans sessiontitle" x="680" y="807">Claude Code</text>
   <text class="mono sub" x="884" y="807" text-anchor="end">win/w2:p1</text>
   <text class="mono sub" x="672" y="834">Claude account per folder</text>
-  
+
   <path class="ruler" d="M40,886 H920 M40,886 V880 M60,886 V883 M80,886 V883 M100,886 V883 M120,886 V883 M140,886 V880 M160,886 V883 M180,886 V883 M200,886 V883 M220,886 V883 M240,886 V880 M260,886 V883 M280,886 V883 M300,886 V883 M320,886 V883 M340,886 V880 M360,886 V883 M380,886 V883 M400,886 V883 M420,886 V883 M440,886 V880 M460,886 V883 M480,886 V883 M500,886 V883 M520,886 V883 M540,886 V880 M560,886 V883 M580,886 V883 M600,886 V883 M620,886 V883 M640,886 V880 M660,886 V883 M680,886 V883 M700,886 V883 M720,886 V883 M740,886 V880 M760,886 V883 M780,886 V883 M800,886 V883 M820,886 V883 M840,886 V880 M860,886 V883 M880,886 V883 M900,886 V883 M920,886 V883 "/>
   <path class="spark s1" pathLength="100" d="M220,152 V286"/>
   <path class="spark s2" pathLength="100" d="M220,392 V514 H96 V572"/>

@@ -83,23 +83,31 @@ jobs:
       - name: agent-bridge tests
         run: uv run --frozen --package claude-remote-mcp-agent-bridge pytest agent-bridge
 
-  ruff:
-    name: ruff
+  # The commit-stage hooks of .pre-commit-config.yaml (ruff, format, shellcheck, file
+  # hygiene, gitleaks, uv lock), so each check is defined there only.
+  lint:
+    name: lint
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    # Room for building the hook envs (gitleaks from source) when the cache misses.
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Install uv
         run: pipx install uv==0.13.9
-      # The root dev group alone: ruff needs neither package installed.
-      - name: Lint
-        run: uv run --frozen --only-group dev ruff check
-      # Runs even when lint fails, so one push reports both.
-      - name: Format
-        if: ${{ !cancelled() }}
-        run: uv run --frozen --only-group dev ruff format --check
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      # gitleaks and check-added-large-files look at staged changes only. Staging the
+      # change under test (a PR's merge commit against its base, or a push's last commit)
+      # gives them that change; the other hooks check every file.
+      - name: Stage the change under test
+        run: git reset --soft HEAD^1
+      - name: Run the hooks
+        run: uv run --frozen --only-group dev pre-commit run --all-files --show-diff-on-failure
 
   mypy:
     name: mypy
@@ -120,15 +128,3 @@ jobs:
       - name: Type-check the agent-bridge for Windows
         if: ${{ !cancelled() }}
         run: uv run --frozen mypy --platform win32 agent-bridge/src
-
-  shellcheck:
-    name: shellcheck
-    if: inputs.component != 'agent-bridge'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check the gateway's setup script
-        run: shellcheck mcp-gateway/src/mcp_gateway/deploy/setup.sh

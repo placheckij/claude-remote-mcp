@@ -23,3 +23,14 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The hook repos' revs in .pre-commit-config.yaml (local hooks are skipped).
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      hooks:
+        patterns: ["*"]

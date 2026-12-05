@@ -1,0 +1,73 @@
+# Install once: uv run --frozen pre-commit install
+# CI's lint job runs the commit-stage hooks on every file: this file is the only place they're defined.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      # These three set their own stages upstream, which default_stages doesn't override.
+      - id: check-added-large-files
+        stages: [pre-commit]
+      - id: check-merge-conflict
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+        stages: [pre-commit]
+      - id: end-of-file-fixer
+        stages: [pre-commit]
+      - id: mixed-line-ending
+        args: [--fix=lf]
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: a6564f5d57444e123433a5c9af733e3975c77229  # frozen: v0.11.0.1-1
+    hooks:
+      - id: shellcheck
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 2ca41cc1372d1e939a6a879f18cdc19fc1cac1ce  # frozen: v8.30.0
+    hooks:
+      - id: gitleaks
+
+  # The versions uv.lock pins, as in CI.
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check --fix
+        entry: uv run --frozen --only-group dev ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen --only-group dev ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: uv-lock
+        name: uv lock --check
+        entry: uv lock --check
+        language: system
+        files: (^|/)(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+      - id: mypy-linux
+        name: mypy (Linux)
+        entry: uv run --frozen mypy --platform linux
+        language: system
+        files: (\.pyi?|pyproject\.toml|^uv\.lock)$
+        pass_filenames: false
+        stages: [pre-push]
+      - id: mypy-windows
+        name: mypy (Windows, agent-bridge)
+        entry: uv run --frozen mypy --platform win32 agent-bridge/src
+        language: system
+        files: (\.pyi?|pyproject\.toml|^uv\.lock)$
+        pass_filenames: false
+        stages: [pre-push]
+      - id: pytest
+        name: pytest
+        entry: uv run --frozen --exact pytest
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-push]

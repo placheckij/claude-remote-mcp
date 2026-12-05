@@ -122,6 +122,7 @@ uv workspace; each component is its own package.
 
 ```sh
 uv sync --all-packages --frozen
+uv run --frozen pre-commit install   # once: CI's lint checks on commit, mypy and tests on push
 uv run --frozen --package claude-remote-mcp-agent-bridge pytest agent-bridge
 uv run --frozen --package claude-remote-mcp-gateway pytest mcp-gateway
 uv run --frozen --exact pytest   # both packages plus tests/ (enrollment end to end)
