@@ -93,9 +93,10 @@ class Served:
     """An ASGI app served by uvicorn on a loopback port, in a thread."""
 
     def __init__(self, sock: socket.socket, app, **options):
-        self.server = uvicorn.Server(
-            uvicorn.Config(app, log_level="warning", **options)
-        )
+        # No log config or level: uvicorn would set them on its loggers for the whole
+        # process, and agent-bridge's serve tests need those loggers as a fresh process has
+        # them.
+        self.server = uvicorn.Server(uvicorn.Config(app, log_config=None, **options))
         self.thread = threading.Thread(
             target=self.server.run, kwargs={"sockets": [sock]}, daemon=True
         )
