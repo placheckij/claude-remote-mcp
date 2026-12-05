@@ -29,6 +29,7 @@ from agent_bridge.install.flow import (
     output as _output,
     stable_command,
 )
+from agent_bridge.install.herdr_start import start_and_wait
 from agent_bridge.install.platform import Command
 
 __all__ = [
@@ -51,8 +52,6 @@ LABEL = "dev.claude-remote.agent-bridge"
 HERDR_LABEL = "dev.claude-remote.agent-bridge-herdr"
 # launchctl bootout returns before the old job is gone, so a bootstrap right after can fail.
 BOOTSTRAPS = 10
-# How long setup waits for the herdr launch agent to start herdr's server: 40 looks, 0.5 s apart.
-HERDR_LOOKS = 40
 # Each install's uninstall command.
 UNINSTALLS = {
     "Homebrew": "brew uninstall agent-bridge",
@@ -241,22 +240,8 @@ class MacService:
                 )
                 return
             self.system.sleep(1)
-        if running:
-            print("herdr's server already runs; it is left as it is.")
-            return
-        print("Starting herdr's server")
-        for _ in range(HERDR_LOOKS):
-            self.system.sleep(0.5)
-            if self.system.herdr_running(herdr):
-                print("ok")
-                return
-        print(
-            f"warning: herdr's server didn't start; see {self.herdr_log}",
-            file=sys.stderr,
-        )
-        self.notes.append(
-            "herdr's server didn't start (see above), so agents can't start until you open herdr."
-        )
+        if note := start_and_wait(self.system, herdr, running, self.herdr_log):
+            self.notes.append(note)
 
     def _no_herdr_agent(self) -> None:
         """Removes the herdr launch agent, and remembers that, so the next setup doesn't add it
