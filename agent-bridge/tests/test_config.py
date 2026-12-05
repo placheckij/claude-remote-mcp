@@ -237,6 +237,8 @@ def test_reads_accounts_as_json(env: pytest.MonkeyPatch, tmp_path: Path) -> None
             '{"work": {"config": "/x"}}',
             r"AGENT_BRIDGE_ACCOUNTS \(work.config\): Extra inputs",
         ),
+        ("not json", "AGENT_BRIDGE_ACCOUNTS: isn't valid JSON"),
+        ("", "AGENT_BRIDGE_ACCOUNTS: isn't valid JSON"),
     ],
 )
 def test_refuses_bad_accounts(
