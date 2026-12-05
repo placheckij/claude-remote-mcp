@@ -13,7 +13,6 @@ from dotenv import dotenv_values
 from agent_bridge.check_lines import GATEWAY_AT, HAS_THIS_HOST, Mark, start
 from agent_bridge.gateway import parse_enrollment
 from agent_bridge.install.common import (
-    PREFIX,
     Read,
     Refused,
     absolute,
@@ -23,7 +22,15 @@ from agent_bridge.install.common import (
     default_name,
     warn_about_settings_in_env,
 )
-from agent_bridge.install.flow.model import Installed, Options, Plan, Service, System
+from agent_bridge.install.flow.config import InstallConfig
+from agent_bridge.install.flow.model import (
+    Installed,
+    Options,
+    Plan,
+    Service,
+    ServiceFacts,
+    System,
+)
 from agent_bridge.settings import check_host, check_name_format, check_token_format
 from agent_bridge.state import Gateway, HostStateStore, StateError
 
@@ -43,7 +50,9 @@ project folders by opening claude in each one.
 """
 
 
-def _decide(options: Options, system: System, service: Service, read: Read) -> Plan:
+def _decide(
+    options: Options, system: System, service: Service, read: Read
+) -> tuple[Plan, ServiceFacts]:
     if system.is_root():
         raise Refused(
             "run as your own user, not with sudo: agent-bridge must run next to your herdr server"
@@ -124,22 +133,20 @@ def _decide(options: Options, system: System, service: Service, read: Read) -> P
             "the installed token won't do; run again with --rotate-token"
         ) from None
 
-    values = {
-        f"{PREFIX}TOKEN": token,
-        f"{PREFIX}ALLOWED_ROOTS": os.pathsep.join(roots),
-        f"{PREFIX}HOST": host,
-        f"{PREFIX}PORT": str(port),
-        f"{PREFIX}NAME": name,
-        f"{PREFIX}HERDR_BIN": herdr,
-        # Written even when empty, so the next run knows folder trust was answered.
-        f"{PREFIX}CLAUDE_CONFIG_DIR": config_dir,
-        f"{PREFIX}TRUST_ROOT": trust_root,
-        f"{PREFIX}RESTORE_AGENTS": "true" if restore else "false",
-    }
-    if accounts:
-        values[f"{PREFIX}ACCOUNTS"] = accounts
-    values.update(installed.others())
-    check_settings(values)
+    config = InstallConfig(
+        token=token,
+        roots=tuple(roots),
+        host=host,
+        port=port,
+        name=name,
+        herdr_bin=herdr,
+        claude_config_dir=config_dir,
+        trust_root=trust_root,
+        restore_agents=restore,
+        accounts=accounts or "",
+        others=tuple(installed.others().items()),
+    )
+    check_settings(config.values())
     # Here, not where it's used: a rename on the gateway comes first.
     if options.enrollment:
         try:
@@ -157,7 +164,7 @@ def _decide(options: Options, system: System, service: Service, read: Read) -> P
         and installed.source == "env_file"
     )
     plan = Plan(
-        values,
+        config,
         login_hint,
         installed_token,
         new_token,
@@ -166,8 +173,7 @@ def _decide(options: Options, system: System, service: Service, read: Read) -> P
         gone,
         rename,
     )
-    service.check(plan, options)
-    return plan
+    return plan, service.check(plan, options)
 
 
 def _installed(service: Service) -> Installed:

@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING
 from agent_bridge.infra.atomic import remove_with_leftovers
 from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.install.common import (
-    PREFIX,
     Read,
     Refused,
 )
+from agent_bridge.install.flow.config import InstallConfig
 from agent_bridge.install.flow.configs import (
     _context_relay,
     _give_herdr_its_resume_back,
@@ -25,7 +25,15 @@ from agent_bridge.install.flow.enrollment import (
     _start,
     _write_env,
 )
-from agent_bridge.install.flow.model import Enrolled, Options, Plan, Service, System
+from agent_bridge.install.flow.model import (
+    Enrolled,
+    Options,
+    Plan,
+    Progress,
+    Service,
+    ServiceFacts,
+    System,
+)
 from agent_bridge.install.flow.questions import _decide, _enrolled, _installed
 from agent_bridge.install.herdr_config import (
     hook_config_dirs,
@@ -65,40 +73,41 @@ def run_uninstall(platform: "Platform", system: System) -> int:
 
 
 def setup(options: Options, system: System, service: Service, read: Read) -> int:
-    plan: Plan | None = None
+    progress: Progress | None = None
     try:
-        plan = _decide(options, system, service, read)
-        _rename(plan, system)
-        plan.enrollment = _enrollment(options, plan, read)
+        plan, facts = _decide(options, system, service, read)
+        progress = Progress(plan.config)
+        _rename(plan, progress, system)
+        progress.enrollment = _enrollment(options, plan, progress, read)
         enrolled = Enrolled()
         try:
             service.prepare()
-            _write_env(plan, service)
-            service.install(plan)
-            _herdr_resume(plan, system)
-            _context_relay(plan.values, system)
-            _start(system, service, plan.gone or plan.new_token)
-            _drop_saved_agents(plan, service)
-            _enroll(plan, enrolled, system, service, read)
+            _write_env(progress.config, service)
+            service.install(progress.config, facts)
+            _herdr_resume(progress.config, system)
+            _context_relay(progress.config, system)
+            _start(system, service, progress.config, plan.gone or plan.new_token)
+            _drop_saved_agents(progress.config, service)
+            _enroll(plan, progress, enrolled, system, service, read)
         except (Refused, KeyboardInterrupt):
             # However setup stops, a new token the gateway didn't confirm doesn't stay.
-            if _put_token_back(plan, enrolled, system, service):
+            if _put_token_back(plan, progress, enrolled, system, service):
                 print(
                     "note: the gateway didn't confirm the new token, so the installed one is back.",
                     file=sys.stderr,
                 )
             service.abandon()
             raise
-        if _put_token_back(plan, enrolled, system, service):
+        if _put_token_back(plan, progress, enrolled, system, service):
             raise Refused(
                 "the gateway didn't confirm the new token, so the installed one is back; run again with "
                 "--rotate-token and a new enrollment string"
             )
     except Refused as error:
         print(f"error: {error}", file=sys.stderr)
-        if plan is not None and plan.renamed:
+        if progress is not None and progress.renamed:
             print(
-                f"note: the gateway has this host as {plan.renamed} now; the next run takes that name.",
+                f"note: the gateway has this host as {progress.renamed} now; the next run takes that name.",
                 file=sys.stderr,
             )
         return ExitCode.FAILED
@@ -108,7 +117,7 @@ def setup(options: Options, system: System, service: Service, read: Read) -> int
             file=sys.stderr,
         )
         return ExitCode.FAILED
-    _summary(plan, enrolled, system, service)
+    _summary(plan, progress, facts, enrolled, system, service)
     return ExitCode.OK
 
 
@@ -183,7 +192,7 @@ def remove_with_temporary(path: Path) -> None:
     remove_with_leftovers(path)
 
 
-def _rename(plan: Plan, system: System) -> None:
+def _rename(plan: Plan, progress: Progress, system: System) -> None:
     """Renames the host on the gateway when it can take it that way; when it can't (it refuses or
     doesn't answer), an enrollment string is asked for, as enrolling again renames it too."""
     if not plan.rename:
@@ -196,31 +205,39 @@ def _rename(plan: Plan, system: System) -> None:
             "another --name"
         )
     if code in (ExitCode.OK, ExitCode.SAVE_FAILED):
-        plan.renamed = plan.name
+        progress.renamed = plan.name
     if code == ExitCode.SAVE_FAILED:
-        plan.unsaved_name = plan.name
+        progress.unsaved_name = plan.name
 
 
-def _drop_saved_agents(plan: Plan, service: Service) -> None:
+def _drop_saved_agents(config: InstallConfig, service: Service) -> None:
     """With restore off, agents.json goes: kept, it would bring back agents long gone once
     restore is on again. Once the service has restarted, so the old one can't write it again."""
-    if plan.values[f"{PREFIX}RESTORE_AGENTS"] != "true":
+    if not config.restore_agents:
         remove_with_temporary(service.state_file.with_name("agents.json"))
 
 
-def _summary(plan: Plan, enrolled: Enrolled, system: System, service: Service) -> None:
-    host, port = plan.values[f"{PREFIX}HOST"], plan.values[f"{PREFIX}PORT"]
+def _summary(
+    plan: Plan,
+    progress: Progress,
+    facts: ServiceFacts,
+    enrolled: Enrolled,
+    system: System,
+    service: Service,
+) -> None:
+    config = progress.config
+    host, port = config.host, config.port
     url_host = f"[{host}]" if ":" in host else host
     print()
-    for line in service.done(f"http://{url_host}:{port}"):
+    for line in service.done(f"http://{url_host}:{port}", config, facts):
         print(line)
-    if plan.login_hint:
-        print(f"\n{plan.login_hint}")
+    if facts.login_hint:
+        print(f"\n{facts.login_hint}")
     try:
         gateway = _enrolled(service)
     except Refused:
         gateway = None
-    name = (plan.unsaved_name or gateway.name) if gateway is not None else ""
+    name = (progress.unsaved_name or gateway.name) if gateway is not None else ""
     later = f"  {system.command()} enroll '<what it printed>'"
     if enrolled.gateway_took:
         print(
@@ -247,8 +264,8 @@ def _summary(plan: Plan, enrolled: Enrolled, system: System, service: Service) -
             f"\nIt is enrolled with the gateway at {gateway.url} as {name}: Claude reaches its agents as "
             f"{name}/…"
         )
-        if plan.renaming and not enrolled.now:
+        if progress.renaming(plan) and not enrolled.now:
             print(
-                f"The gateway still has it as {name}, not {plan.name}: run again with --name {plan.name} and an "
+                f"The gateway still has it as {name}, not {config.name}: run again with --name {config.name} and an "
                 "enrollment string to rename it."
             )

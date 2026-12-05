@@ -25,9 +25,11 @@ from agent_bridge.install.common import (
     write_file,
 )
 from agent_bridge.install.flow import (
+    InstallConfig,
     Options,
     Plan,
     PosixSystem,
+    ServiceFacts,
     output,
     stable_command,
 )
@@ -105,7 +107,6 @@ class LinuxService:
     runner: str = "systemd unit"
     name_fallback: str = "linux"
     retries: str = "every 10 s"
-    herdr_service: bool = True
     linger_hint: str = field(default="", init=False)
 
     @property
@@ -121,16 +122,18 @@ class LinuxService:
     def unit_dir(self) -> Path:
         return self.system.home / ".config" / "systemd" / "user"
 
-    def check(self, plan: Plan, options: Options) -> None:
+    def check(self, plan: Plan, options: Options) -> ServiceFacts:
         # Kept as installed unless passed: a host set up without it stays so, and a new one gets it.
+        herdr_service = True
         if options.herdr_service is not None:
-            self.herdr_service = options.herdr_service
+            herdr_service = options.herdr_service
         elif (self.unit_dir / UNIT).exists():
-            self.herdr_service = (self.unit_dir / HERDR_UNIT).exists()
+            herdr_service = (self.unit_dir / HERDR_UNIT).exists()
         # Refused here, before anything changes, rather than when the units are written.
         unit(UNIT, "AGENT_BRIDGE", self.system.command())
-        if self.herdr_service:
-            unit(HERDR_UNIT, "HERDR_BIN", plan.values[f"{flow.PREFIX}HERDR_BIN"])
+        if herdr_service:
+            unit(HERDR_UNIT, "HERDR_BIN", plan.config.herdr_bin)
+        return ServiceFacts(herdr_service=herdr_service, login_hint=plan.login_hint)
 
     def prepare(self) -> None:
         pass
@@ -138,14 +141,14 @@ class LinuxService:
     def abandon(self) -> None:
         pass
 
-    def install(self, plan: Plan) -> None:
-        herdr = plan.values[f"{flow.PREFIX}HERDR_BIN"]
+    def install(self, config: InstallConfig, facts: ServiceFacts) -> None:
+        herdr = config.herdr_bin
         # herdr's first: a re-run reads an agent-bridge unit without it as no herdr service.
-        if self.herdr_service:
+        if facts.herdr_service:
             self._write(HERDR_UNIT, unit(HERDR_UNIT, "HERDR_BIN", herdr))
         self._write(UNIT, unit(UNIT, "AGENT_BRIDGE", self.system.command()))
         self._reload()
-        self._herdr(herdr)
+        self._herdr(herdr, facts.herdr_service)
         # Lingering starts the user's services at boot and keeps them after logout.
         if not self.system.lingering():
             print("\n==> Turning on lingering, so the services run without a login")
@@ -166,8 +169,8 @@ class LinuxService:
         print(f"\n==> Writing {self.unit_dir / name}")
         write_file(self.unit_dir / name, text.encode(), 0o644)
 
-    def _herdr(self, herdr: str) -> None:
-        if not self.herdr_service:
+    def _herdr(self, herdr: str, herdr_service: bool) -> None:
+        if not herdr_service:
             if (self.unit_dir / HERDR_UNIT).exists():
                 print(
                     f"\n==> Removing {HERDR_UNIT} (its server keeps running until it stops)"
@@ -205,7 +208,7 @@ class LinuxService:
             raise Refused(f"can't remove {path} ({error.strerror})") from None
         flow.remove_with_temporary(path)
 
-    def start(self) -> None:
+    def start(self, config: InstallConfig) -> None:
         print(f"\n==> Starting {UNIT}")
         if (
             self.system.systemctl("enable", "--quiet", UNIT) != 0
@@ -215,7 +218,7 @@ class LinuxService:
                 f"systemctl --user couldn't start {UNIT}; see: journalctl --user -u {UNIT}"
             )
 
-    def done(self, url: str) -> list[str]:
+    def done(self, url: str, config: InstallConfig, facts: ServiceFacts) -> list[str]:
         lines = [
             f"Done. agent-bridge listens on {url} and starts at boot.",
             f"If a check failed: journalctl --user -u {UNIT} (herdr failing means its server isn't running).",

@@ -2,38 +2,45 @@
 enrollment fails and the old token goes back."""
 
 import contextlib
+import dataclasses
 import sys
 
 from agent_bridge.check_lines import GATEWAY_AT, SERVICE_ANSWERS, Mark, start
 from agent_bridge.gateway import ENROLL_AGAIN, parse_enrollment
 from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.install.common import (
-    PREFIX,
     Read,
     Refused,
     ask,
-    env_text,
     write_file,
 )
-from agent_bridge.install.flow.model import Enrolled, Options, Plan, Service, System
+from agent_bridge.install.flow.config import InstallConfig
+from agent_bridge.install.flow.model import (
+    Enrolled,
+    Options,
+    Plan,
+    Progress,
+    Service,
+    System,
+)
 from agent_bridge.settings import check_name_format
 
 # Half-second waits for a started bridge to answer.
 CHECKS = 30
 
 
-def _enrollment(options: Options, plan: Plan, read: Read) -> str:
+def _enrollment(options: Options, plan: Plan, progress: Progress, read: Read) -> str:
     """Asked for until this host is enrolled, and again with a new token or a new name."""
     if options.enrollment is not None:
         enrollment = options.enrollment.strip()  # checked in _decide
-    elif not plan.enrolled_as or plan.new_token or plan.renaming:
+    elif not plan.enrolled_as or plan.new_token or progress.renaming(plan):
         print(
             "\nTo enroll with the gateway, run on the gateway host: sudo mcp-gateway enroll",
             file=sys.stderr,
         )
-        if plan.renaming:
+        if progress.renaming(plan):
             print(
-                f"The gateway has this host as {plan.enrolled_as}; enrolling again renames it {plan.name}.",
+                f"The gateway has this host as {plan.enrolled_as}; enrolling again renames it {progress.config.name}.",
                 file=sys.stderr,
             )
         enrollment = _ask_enrollment(read, "Enrollment string it printed, crm1@…")
@@ -58,17 +65,17 @@ def _ask_enrollment(read: Read, question: str) -> str:
     return ""
 
 
-def _write_env(plan: Plan, service: Service) -> None:
-    write_file(
-        service.env_file, env_text(plan.values).encode(), 0o600, folder_mode=0o700
-    )
+def _write_env(config: InstallConfig, service: Service) -> None:
+    write_file(service.env_file, config.env_text().encode(), 0o600, folder_mode=0o700)
 
 
-def _start(system: System, service: Service, enrolls: bool) -> None:
+def _start(
+    system: System, service: Service, config: InstallConfig, enrolls: bool
+) -> None:
     """Starts the service and prints its checks; `enrolls`: setup enrolls next, or says how at
     the end (the gateway lost this host, or the token is new), so check's own advice to enroll
     again is left out."""
-    service.start()
+    service.start(config)
     print("\n==> Checks")
     for _ in range(CHECKS):
         _, result = system.bridge("check", capture=True)
@@ -79,12 +86,17 @@ def _start(system: System, service: Service, enrolls: bool) -> None:
 
 
 def _enroll(
-    plan: Plan, enrolled: Enrolled, system: System, service: Service, read: Read
+    plan: Plan,
+    progress: Progress,
+    enrolled: Enrolled,
+    system: System,
+    service: Service,
+    read: Read,
 ) -> None:
     """Records in `enrolled` how far it got."""
-    while plan.enrollment:
+    while progress.enrollment:
         print("\n==> Enrolling with the gateway")
-        code, _ = system.bridge("enroll", plan.enrollment)
+        code, _ = system.bridge("enroll", progress.enrollment)
         if code == ExitCode.OK:
             enrolled.now = True
             break
@@ -96,7 +108,7 @@ def _enroll(
             enrolled.gateway_took = True
             break
         if code == ExitCode.NAME_TAKEN:
-            taken = plan.name
+            taken = progress.config.name
             # It drops an old record only at the same address, e.g. one added with bridges add.
             print(
                 f"If {taken} is this {service.machine}'s old record (its address has changed), remove it on "
@@ -108,11 +120,11 @@ def _enroll(
             if not name:
                 enrolled.name_taken = taken
                 break
-            plan.values[f"{PREFIX}NAME"] = name
-            _write_env(plan, service)
-            _start(system, service, plan.gone or plan.new_token)
+            progress.config = dataclasses.replace(progress.config, name=name)
+            _write_env(progress.config, service)
+            _start(system, service, progress.config, plan.gone or plan.new_token)
             continue
-        plan.enrollment = _ask_enrollment(read, "Enrollment string, crm1@…")
+        progress.enrollment = _ask_enrollment(read, "Enrollment string, crm1@…")
 
 
 def _another_name(read: Read) -> str:
@@ -126,7 +138,11 @@ def _another_name(read: Read) -> str:
 
 
 def _put_token_back(
-    plan: Plan, enrolled: Enrolled, system: System, service: Service
+    plan: Plan,
+    progress: Progress,
+    enrolled: Enrolled,
+    system: System,
+    service: Service,
 ) -> bool:
     """Whether the installed token went back. Unless the gateway took the new one, it still
     has the installed one, and the new one would lock it out. `enroll` can fail after the
@@ -146,9 +162,9 @@ def _put_token_back(
     if start(Mark.OK, GATEWAY_AT) in result:
         enrolled.now = True
         return False
-    plan.values[f"{PREFIX}TOKEN"] = plan.installed_token
-    _write_env(plan, service)
+    progress.config = dataclasses.replace(progress.config, token=plan.installed_token)
+    _write_env(progress.config, service)
     # A service that wouldn't start before may not now either; its next start reads it.
     with contextlib.suppress(Refused):
-        _start(system, service, plan.gone or plan.new_token)
+        _start(system, service, progress.config, plan.gone or plan.new_token)
     return True

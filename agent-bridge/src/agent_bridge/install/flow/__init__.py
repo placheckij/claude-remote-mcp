@@ -10,7 +10,16 @@ is (a launch agent, a systemd unit) is its `Service`; what else differs by OS is
 
 from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.install.common import PREFIX
-from agent_bridge.install.flow.model import Installed, Options, Plan, Service, System
+from agent_bridge.install.flow.config import InstallConfig
+from agent_bridge.install.flow.model import (
+    Installed,
+    Options,
+    Plan,
+    Progress,
+    Service,
+    ServiceFacts,
+    System,
+)
 from agent_bridge.install.flow.posix import PosixSystem, output, stable_command
 from agent_bridge.install.flow.questions import DEFAULT_PORT, canonical
 from agent_bridge.install.flow.run import (
@@ -28,11 +37,14 @@ __all__ = [
     "DEFAULT_PORT",
     "FAILED",
     "PREFIX",
+    "InstallConfig",
     "Installed",
     "Options",
     "Plan",
     "PosixSystem",
+    "Progress",
     "Service",
+    "ServiceFacts",
     "System",
     "canonical",
     "output",

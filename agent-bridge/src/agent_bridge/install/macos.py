@@ -19,11 +19,13 @@ from agent_bridge.infra.paths import Paths
 from agent_bridge.infra.platform import Os
 from agent_bridge.infra.process import exit_code
 from agent_bridge.install import flow
-from agent_bridge.install.common import PREFIX, Read, Refused, write_file
+from agent_bridge.install.common import Read, Refused, write_file
 from agent_bridge.install.flow import (
+    InstallConfig,
     Options,
     Plan,
     PosixSystem,
+    ServiceFacts,
     output as _output,
     stable_command,
 )
@@ -121,10 +123,7 @@ class MacService:
     runner: str = "launch agent"
     name_fallback: str = "mac"
     retries: str = "every 10 s"
-    # The launch agent that starts herdr's server at login, and the herdr it starts.
-    herdr_service: bool = True
-    herdr: str = ""
-    # launchd loaded that launch agent this run.
+    # launchd loaded the launch agent that starts herdr's server at login, this run.
     herdr_loaded: bool = False
     # Lines for the end: what setup couldn't do.
     notes: list[str] = field(default_factory=list)
@@ -165,13 +164,15 @@ class MacService:
         the herdr launch agent existed have neither, and get it."""
         return self.support / "no-herdr-agent"
 
-    def check(self, plan: Plan, options: Options) -> None:
-        # Kept as the last setup left it unless passed: off only after --no-herdr-service.
-        if options.herdr_service is not None:
-            self.herdr_service = options.herdr_service
-        else:
-            self.herdr_service = not self.no_herdr_agent.exists()
-        self.herdr = plan.values[f"{PREFIX}HERDR_BIN"]
+    def check(self, plan: Plan, options: Options) -> ServiceFacts:
+        # The launch agent that starts herdr's server at login. Kept as the last setup left it
+        # unless passed: off only after --no-herdr-service.
+        return ServiceFacts(
+            herdr_service=options.herdr_service
+            if options.herdr_service is not None
+            else not self.no_herdr_agent.exists(),
+            login_hint=plan.login_hint,
+        )
 
     def prepare(self) -> None:
         pass
@@ -179,7 +180,7 @@ class MacService:
     def abandon(self) -> None:
         pass
 
-    def install(self, plan: Plan) -> None:
+    def install(self, config: InstallConfig, facts: ServiceFacts) -> None:
         write_file(
             self.plist,
             plistlib.dumps(launch_agent(self.system.command(), self.log)),
@@ -191,22 +192,22 @@ class MacService:
         except OSError as error:
             raise Refused(f"can't make {self.log.parent} ({error.strerror})") from None
         # Here, not in start(): setup restarts agent-bridge, and herdr's server needs no restart.
-        if self.herdr_service:
-            self._herdr_agent()
+        if facts.herdr_service:
+            self._herdr_agent(config.herdr_bin)
         else:
             self._no_herdr_agent()
 
-    def _herdr_agent(self) -> None:
+    def _herdr_agent(self, herdr: str) -> None:
         """Loads the launch agent that starts herdr's server at login. Loading it runs it once,
         which starts the server unless one runs; a running one is never restarted."""
         print(
             f"\n==> Starting {HERDR_LABEL}, which starts herdr's server at every login"
         )
-        running = self.system.herdr_running(self.herdr)
+        running = self.system.herdr_running(herdr)
         write_file(
             self.herdr_plist,
             plistlib.dumps(
-                herdr_launch_agent(self.system.command(), self.herdr, self.herdr_log)
+                herdr_launch_agent(self.system.command(), herdr, self.herdr_log)
             ),
             0o644,
         )
@@ -246,7 +247,7 @@ class MacService:
         print("Starting herdr's server")
         for _ in range(HERDR_LOOKS):
             self.system.sleep(0.5)
-            if self.system.herdr_running(self.herdr):
+            if self.system.herdr_running(herdr):
                 print("ok")
                 return
         print(
@@ -274,7 +275,7 @@ class MacService:
         ):
             flow.remove_with_temporary(path)
 
-    def start(self) -> None:
+    def start(self, config: InstallConfig) -> None:
         print(f"\n==> Starting {LABEL}")
         service = f"{self.system.domain()}/{LABEL}"
         self.system.launchctl("bootout", service)
@@ -295,13 +296,13 @@ class MacService:
                 )
             self.system.sleep(1)
 
-    def done(self, url: str) -> list[str]:
+    def done(self, url: str, config: InstallConfig, facts: ServiceFacts) -> list[str]:
         # A herdr launch agent that didn't load has a note of its own.
         herdr = (
             [f"herdr's server starts at every login too ({HERDR_LABEL})."]
             if self.herdr_loaded
             else []
-            if self.herdr_service
+            if facts.herdr_service
             else [
                 "Open herdr after each login: its server must run for agents to start."
             ]
