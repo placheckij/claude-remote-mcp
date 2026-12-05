@@ -463,6 +463,23 @@ def test_says_once_when_uvicorn_gave_the_tunnels_caller(
     assert len(errors) == 1 and "--no-proxy-headers" in errors[0]
 
 
+@pytest.mark.parametrize("path", ["address", "name"])
+def test_the_token_is_checked_before_the_body(gateway: Gateway, path: str) -> None:
+    gateway.enroll(gateway.open())
+    client = gateway.client()
+
+    def put(bridge_id: str, token: str) -> httpx.Response:
+        return client.put(
+            f"/bridges/{bridge_id}/{path}",
+            json={},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert put(BRIDGE_ID, "x" * 32).json()["error"]["code"] == "unauthorized"
+    assert put("9" * 32, TOKEN).json()["error"]["code"] == "not_enrolled"
+    assert put(BRIDGE_ID, TOKEN).json()["error"]["code"] == "invalid_request"
+
+
 def test_a_host_removed_by_hand_is_refused_at_once(gateway: Gateway) -> None:
     gateway.enroll(gateway.open())
     # In another process, as `sudo mcp-gateway bridges remove mac` runs.

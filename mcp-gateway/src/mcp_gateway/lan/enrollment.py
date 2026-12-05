@@ -25,7 +25,7 @@ from mcp_gateway.enrollment.window import TooManyAttempts, WindowClosed, WrongSe
 from mcp_gateway.fleet import API_VERSION
 from mcp_gateway.infra.network import BadUrl, NotOnLan
 from mcp_gateway.lan.router import Refused, read_body
-from mcp_gateway.state.registry import NameTaken, RegistryError, UnknownBridge
+from mcp_gateway.state.registry import Bridge, NameTaken, RegistryError, UnknownBridge
 
 log = logging.getLogger(__name__)
 
@@ -79,18 +79,29 @@ def enrollment_routes(service: SelfService) -> list[Route]:
         )
         return _joined(record.name)
 
+    # Each checks the token before reading the body: a caller without it learns nothing more.
     async def update_address(request: Request) -> Response:
+        before = _authorized(request)
         body = await read_body(request, _AddressRequest)
-        record = await service.report_address(*_caller(request), body.url)
+        record = await service.report_address(before, body.url)
         return _joined(record.name)
 
     async def rename(request: Request) -> Response:
+        before = _authorized(request)
         body = await read_body(request, _NameRequest)
-        return _joined(service.rename(*_caller(request), body.name).name)
+        return _joined(service.rename(before, body.name).name)
 
     async def unenroll(request: Request) -> Response:
-        service.unenroll(*_caller(request))
+        service.unenroll(_authorized(request))
         return Response(status_code=204)
+
+    def _authorized(request: Request) -> Bridge:
+        """The record of the bridge_id in the path, if the request has its bearer token."""
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        return service.authorized(
+            request.path_params["bridge_id"],
+            token if scheme.lower() == "bearer" else "",
+        )
 
     def _joined(name: str) -> Response:
         return JSONResponse(
@@ -109,12 +120,6 @@ def enrollment_routes(service: SelfService) -> list[Route]:
         Route("/bridges/{bridge_id}/name", _refusing(rename), methods=["PUT"]),
         Route("/bridges/{bridge_id}", _refusing(unenroll), methods=["DELETE"]),
     ]
-
-
-def _caller(request: Request) -> tuple[str, str]:
-    """The bridge_id in the path, and the bearer token the request came with."""
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    return request.path_params["bridge_id"], token if scheme.lower() == "bearer" else ""
 
 
 def _refusing(

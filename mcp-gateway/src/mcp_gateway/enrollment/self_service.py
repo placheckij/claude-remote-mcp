@@ -3,7 +3,8 @@
 It enrolls with the open window's secret, its id, address, token and name; the gateway asks
 that address's /info whether it is that bridge, and adds it. Afterwards, with its own token,
 it reports its address on every start (its /info there is recorded, and a new address is
-checked the same way), renames itself and unenrolls on uninstall.
+checked the same way), renames itself and unenrolls on uninstall: each takes the record
+authorized() gives for its id and token.
 
 Refusals are domain errors: the window's (window.py), the registry's (NameTaken,
 UnknownBridge, RegistryError), infra.network's BadUrl and NotOnLan, and those below. An
@@ -82,8 +83,19 @@ class SelfService:
         )
         return record
 
-    async def report_address(self, bridge_id: str, token: str, url: str) -> Bridge:
-        before = self._authorized(bridge_id, token)
+    def authorized(self, bridge_id: str, token: str) -> Bridge:
+        """The bridge's record, if `token` is that bridge's."""
+        # A host `bridges remove`d, or added again with another token, is out at once.
+        self.registry.reload()
+        record = self.registry.find_id(bridge_id)
+        if record is None:
+            raise UnknownBridge("This agent host isn't enrolled with the gateway.")
+        if not hmac.compare_digest(token.encode(), record.token.encode()):
+            raise WrongToken("That isn't this agent host's token.")
+        return record
+
+    async def report_address(self, before: Bridge, url: str) -> Bridge:
+        bridge_id = before.bridge_id
         url = network.lan_url(url)
         info = None
         # Asked every time: a bridge reports on every start, which is when its version changes.
@@ -105,33 +117,20 @@ class SelfService:
             log.info("%s moved from %s to %s.", record.name, before.url, record.url)
         return record
 
-    def rename(self, bridge_id: str, token: str, name: str) -> Bridge:
+    def rename(self, before: Bridge, name: str) -> Bridge:
         # As at enrollment, only to a name no other host has; logged, as hosts are named by it.
-        before = self._authorized(bridge_id, token)
         _check(check_name_format, name, "name")
         try:
-            record = self.registry.rename_id(bridge_id, name)
+            record = self.registry.rename_id(before.bridge_id, name)
         except NameTaken as error:
             raise NameTaken(f"{error} Choose another name.") from None
         if before.name != record.name:
             log.warning("%s renamed itself %s.", before.name, record.name)
         return record
 
-    def unenroll(self, bridge_id: str, token: str) -> Bridge:
-        self._authorized(bridge_id, token)
-        record = self.registry.forget(bridge_id)
+    def unenroll(self, record: Bridge) -> Bridge:
+        record = self.registry.forget(record.bridge_id)
         log.warning("%s at %s removed itself.", record.name, record.url)
-        return record
-
-    def _authorized(self, bridge_id: str, token: str) -> Bridge:
-        """The bridge's record, if `token` is that bridge's."""
-        # A host `bridges remove`d, or added again with another token, is out at once.
-        self.registry.reload()
-        record = self.registry.find_id(bridge_id)
-        if record is None:
-            raise UnknownBridge("This agent host isn't enrolled with the gateway.")
-        if not hmac.compare_digest(token.encode(), record.token.encode()):
-            raise WrongToken("That isn't this agent host's token.")
         return record
 
     async def _info_of(self, bridge_id: str, url: str, token: str) -> Info:

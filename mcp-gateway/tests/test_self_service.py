@@ -18,7 +18,7 @@ from mcp_gateway.enrollment.self_service import (
 )
 from mcp_gateway.enrollment.window import Enrollment, WrongSecret
 from mcp_gateway.infra.network import BadUrl, NotOnLan
-from mcp_gateway.state.registry import NameTaken, Registry, UnknownBridge
+from mcp_gateway.state.registry import Bridge, NameTaken, Registry, UnknownBridge
 
 BRIDGE_ID = "1" * 32
 OTHER_ID = "2" * 32
@@ -76,6 +76,10 @@ class Setup:
             **fields,
         }
         return await self.service.enroll(**values)
+
+    def me(self) -> Bridge:
+        """The enrolled bridge's record, as its own token authorizes it."""
+        return self.service.authorized(BRIDGE_ID, TOKEN)
 
     def hosts(self) -> list[tuple[str, str, str]]:
         registry = Registry(self.state_dir / "bridges.json")
@@ -221,9 +225,7 @@ async def test_a_bridge_reports_a_new_address(setup: Setup) -> None:
     await setup.enroll()
     setup.bridges.answer_as("http://192.168.1.20:9999", BRIDGE_ID)
 
-    record = await setup.service.report_address(
-        BRIDGE_ID, TOKEN, "http://192.168.1.20:9999"
-    )
+    record = await setup.service.report_address(setup.me(), "http://192.168.1.20:9999")
 
     assert record.name == "mac"
     assert setup.hosts() == [("mac", "http://192.168.1.20:9999", TOKEN)]
@@ -235,7 +237,7 @@ async def test_an_address_report_records_what_the_bridge_says(setup: Setup) -> N
     await setup.enroll()
     setup.bridges.answer_as(URL, BRIDGE_ID, bridge_version="0.2.0")
 
-    record = await setup.service.report_address(BRIDGE_ID, TOKEN, URL)
+    record = await setup.service.report_address(setup.me(), URL)
 
     assert record.info is not None and record.info["bridge_version"] == "0.2.0"
 
@@ -248,7 +250,7 @@ async def test_an_unchanged_report_leaves_the_file_alone(setup: Setup) -> None:
     # A write replaces the file, so its inode changes even within one tick of a coarse clock.
     before = path.stat().st_ino, path.stat().st_mtime_ns
 
-    await setup.service.report_address(BRIDGE_ID, TOKEN, URL)
+    await setup.service.report_address(setup.me(), URL)
 
     assert (path.stat().st_ino, path.stat().st_mtime_ns) == before
 
@@ -260,10 +262,10 @@ async def test_an_unchanged_address_is_taken_even_if_it_cant_be_asked(
     # The report itself got through; only what the bridge says isn't recorded.
     await setup.enroll()
     setup.bridges.answer_as(URL, "9" * 32, bridge_version="9.9.9")
-    await setup.service.report_address(BRIDGE_ID, TOKEN, URL)
+    await setup.service.report_address(setup.me(), URL)
     del setup.bridges.answers[URL]
     with caplog.at_level(logging.WARNING):
-        await setup.service.report_address(BRIDGE_ID, TOKEN, URL)
+        await setup.service.report_address(setup.me(), URL)
 
     assert [(r.url, r.info) for r in setup.registry.bridges] == [(URL, INFO)]
     assert f"Couldn't ask mac at {URL} about itself: The gateway" in caplog.text
@@ -276,13 +278,13 @@ async def test_a_new_address_must_answer_as_the_bridge(setup: Setup) -> None:
     setup.bridges.answer_as("http://127.0.0.1:2001", "9" * 32)
 
     with pytest.raises(BridgeUnreachable):
-        await setup.service.report_address(BRIDGE_ID, TOKEN, "http://127.0.0.1:2000")
+        await setup.service.report_address(setup.me(), "http://127.0.0.1:2000")
     with pytest.raises(BridgeMismatch):
-        await setup.service.report_address(BRIDGE_ID, TOKEN, "http://127.0.0.1:2001")
+        await setup.service.report_address(setup.me(), "http://127.0.0.1:2001")
     with pytest.raises(BridgeUnreachable):
-        await setup.service.report_address(BRIDGE_ID, TOKEN, "http://127.0.0.1:2002")
+        await setup.service.report_address(setup.me(), "http://127.0.0.1:2002")
     with pytest.raises(NotOnLan):
-        await setup.service.report_address(BRIDGE_ID, TOKEN, "http://8.8.8.8:8765")
+        await setup.service.report_address(setup.me(), "http://8.8.8.8:8765")
 
     assert setup.hosts() == [("mac", URL, TOKEN)]
 
@@ -295,7 +297,7 @@ async def test_a_bridge_now_at_another_records_address_takes_it(setup: Setup) ->
     await setup.enroll(bridge_id=OTHER_ID, url=OTHER_URL, name="linux")
     setup.bridges.answer_as(OTHER_URL, BRIDGE_ID)
 
-    await setup.service.report_address(BRIDGE_ID, TOKEN, OTHER_URL)
+    await setup.service.report_address(setup.me(), OTHER_URL)
 
     assert setup.hosts() == [("mac", OTHER_URL, TOKEN)]
 
@@ -303,20 +305,13 @@ async def test_a_bridge_now_at_another_records_address_takes_it(setup: Setup) ->
 @pytest.mark.asyncio
 async def test_changes_need_the_bridges_own_token(setup: Setup) -> None:
     await setup.enroll()
-    setup.bridges.answer_as("http://192.168.1.20:9999", BRIDGE_ID)
-    asked = len(setup.bridges.asked)
 
-    with pytest.raises(WrongToken):
-        await setup.service.report_address(
-            BRIDGE_ID, "x" * 32, "http://192.168.1.20:9999"
-        )
-    with pytest.raises(WrongToken):
-        setup.service.rename(BRIDGE_ID, "x" * 32, "studio")
-    with pytest.raises(WrongToken):
-        setup.service.unenroll(BRIDGE_ID, "")
-
-    assert len(setup.bridges.asked) == asked
-    assert setup.hosts() == [("mac", URL, TOKEN)]
+    assert setup.service.authorized(BRIDGE_ID, TOKEN).name == "mac"
+    for token in ("x" * 32, ""):
+        with pytest.raises(WrongToken):
+            setup.service.authorized(BRIDGE_ID, token)
+    with pytest.raises(UnknownBridge, match="isn't enrolled"):
+        setup.service.authorized("9" * 32, TOKEN)
 
 
 @pytest.mark.asyncio
@@ -324,13 +319,9 @@ async def test_a_host_removed_by_hand_is_refused_at_once(setup: Setup) -> None:
     await setup.enroll()
     # In another process, as `sudo mcp-gateway bridges remove mac` runs.
     Registry(setup.state_dir / "bridges.json").remove("mac")
-    asked = len(setup.bridges.asked)
 
     with pytest.raises(UnknownBridge, match="isn't enrolled"):
-        await setup.service.report_address(BRIDGE_ID, TOKEN, URL)
-    with pytest.raises(UnknownBridge):
-        setup.service.rename("9" * 32, TOKEN, "studio")
-    assert len(setup.bridges.asked) == asked
+        setup.service.authorized(BRIDGE_ID, TOKEN)
 
 
 @pytest.mark.asyncio
@@ -340,9 +331,9 @@ async def test_a_bridge_renames_itself(
     await setup.enroll()
 
     with caplog.at_level(logging.WARNING):
-        record = setup.service.rename(BRIDGE_ID, TOKEN, "studio")
+        record = setup.service.rename(setup.me(), "studio")
         # Its own name again is no change.
-        setup.service.rename(BRIDGE_ID, TOKEN, "studio")
+        setup.service.rename(setup.me(), "studio")
 
     assert record.name == "studio"
     assert setup.hosts() == [("studio", URL, TOKEN)]
@@ -357,9 +348,9 @@ async def test_a_rename_is_refused_for_a_name_taken_or_that_wont_do(
     setup.registry.add("studio", "http://192.168.1.50:8765", "a" * 32, None)
 
     with pytest.raises(NameTaken, match=r"Choose another name\.$"):
-        setup.service.rename(BRIDGE_ID, TOKEN, "studio")
+        setup.service.rename(setup.me(), "studio")
     with pytest.raises(InvalidField, match=r"^The name "):
-        setup.service.rename(BRIDGE_ID, TOKEN, "Studio Mac")
+        setup.service.rename(setup.me(), "Studio Mac")
 
     assert [r.name for r in setup.registry.bridges] == ["mac", "studio"]
 
@@ -368,9 +359,10 @@ async def test_a_rename_is_refused_for_a_name_taken_or_that_wont_do(
 async def test_a_bridge_unenrolls(setup: Setup) -> None:
     await setup.enroll()
 
-    record = setup.service.unenroll(BRIDGE_ID, TOKEN)
+    me = setup.me()
+    record = setup.service.unenroll(me)
 
     assert record.name == "mac"
     assert setup.hosts() == []
     with pytest.raises(UnknownBridge):
-        setup.service.unenroll(BRIDGE_ID, TOKEN)
+        setup.service.unenroll(me)
