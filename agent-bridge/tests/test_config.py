@@ -310,6 +310,17 @@ def test_refuses_a_bad_host_name_port_or_token(
         Settings.from_env()
 
 
+def test_the_token_is_in_no_repr(env: pytest.MonkeyPatch) -> None:
+    token = "s3cret-token-0123456789abcdefghij"
+    env.setenv("AGENT_BRIDGE_TOKEN", token)
+    settings = Settings.from_env()
+
+    assert settings.token == token
+    assert token not in repr(settings)
+    assert token not in str(settings)
+    assert "allowed_roots" in repr(settings)
+
+
 @pytest.mark.skipif(os.name != "nt", reason="only Windows has \\\\ paths")
 @pytest.mark.parametrize("prefix", ["\\\\?\\", "\\\\localhost\\C$\\"])
 def test_refuses_roots_spelled_as_unc_or_long_paths(
