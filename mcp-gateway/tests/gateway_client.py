@@ -5,7 +5,6 @@ stack; an operation's own replies are tested on a Fleet (test_operations.py)."""
 from pathlib import Path
 from typing import Any
 
-import httpx
 from starlette.testclient import TestClient
 
 from fake_bridge import Hosts
@@ -52,7 +51,7 @@ def rpc(
     method: str,
     params: dict | None = None,
     headers: dict[str, str] = MCP_HEADERS,
-) -> httpx.Response:
+) -> Any:
     return client.post(
         "/mcp",
         headers=headers,

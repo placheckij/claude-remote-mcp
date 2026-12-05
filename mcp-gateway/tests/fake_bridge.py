@@ -4,7 +4,7 @@ AgentBridge over httpx's MockTransport), and the registry that lists those hosts
 `run`/`refused` to call operations on that fleet."""
 
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -165,12 +165,12 @@ def hosts_in(state_dir: Path) -> Hosts:
     return Hosts(Registry(state_dir / "bridges.json"))
 
 
-def run(call: Awaitable[T]) -> T:
+def run(call: Coroutine[Any, Any, T]) -> T:
     """An operation's (or any) call, run to its end."""
     return asyncio.run(call)
 
 
-def refused(call: Awaitable[Any]) -> str:
+def refused(call: Coroutine[Any, Any, Any]) -> str:
     """The text of the Refusal `call` raises; fails the test if it raises none."""
     with pytest.raises(Refusal) as raised:
         asyncio.run(call)

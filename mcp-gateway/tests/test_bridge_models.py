@@ -5,6 +5,8 @@ import asyncio
 import httpx
 import pytest
 
+import fake_bridge
+from fake_bridge import info, url
 from mcp_gateway.bridge import (
     Agent,
     AgentBridge,
@@ -18,30 +20,9 @@ from mcp_gateway.bridge import (
 )
 
 UNUSABLE = "The agent host's answer couldn't be used; update its agent-bridge."
-INFO = {
-    "api_version": 2,
-    "bridge_id": None,
-    "name": "mac",
-    "platform": "darwin",
-    "bridge_version": "0.1.0",
-    "herdr_version": None,
-    "roots": ["/Users/me/projects"],
-    "projects_root": "/Users/me/projects",
-    "accounts": ["work"],
-    "max_agents": 10,
-}
-AGENT = {
-    "id": "w1:p1",
-    "name": "webapp",
-    "title": None,
-    "status": "idle",
-    "cwd": "/Users/me/projects/webapp",
-    "workspace_id": "w1",
-    "question": None,
-    "project": "webapp",
-    "account": None,
-    "context": None,
-}
+# Some fields null, as a current agent-bridge may send them.
+INFO = info(herdr_version=None, accounts=["work"])
+AGENT = {**fake_bridge.AGENT, "title": None}
 OUTPUT = {"text": "done", "truncated": False}
 APPROVAL = {"question": "Proceed?", "options": [{"key": "1", "label": "Yes"}]}
 RESULT = {
@@ -61,9 +42,7 @@ def bridge(method: str, path: str, response: httpx.Response) -> AgentBridge:
         return response
 
     return AgentBridge(
-        httpx.AsyncClient(
-            base_url="http://mac.lan:8765", transport=httpx.MockTransport(answer)
-        )
+        httpx.AsyncClient(base_url=url("mac"), transport=httpx.MockTransport(answer))
     )
 
 

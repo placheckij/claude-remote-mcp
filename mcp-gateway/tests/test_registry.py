@@ -7,6 +7,7 @@ import pytest
 
 from mcp_gateway.state.registry import NameTaken, Registry, RegistryError, UnknownBridge
 
+# Not fake_bridge.INFO: the registry checks only a saved answer's api_version.
 INFO = {"api_version": 2, "name": "mac", "platform": "darwin"}
 
 # Windows ignores a folder's mode bits for writes, and root ignores them anywhere.

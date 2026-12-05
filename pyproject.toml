@@ -30,7 +30,8 @@ audit = ["pip-audit>=2.10.1"]
 testpaths = ["agent-bridge/tests", "mcp-gateway/tests", "tests"]
 addopts = ["--import-mode=importlib"]
 # Importlib mode puts no tests folder on sys.path, but tests import the agent-bridge's
-# fakes.py and the gateway's oauth_seed.py.
+# fakes.py and the gateway's oauth_seed.py, fake_bridge.py and gateway_client.py; their
+# names must not clash across the two folders.
 pythonpath = ["agent-bridge/tests", "mcp-gateway/tests"]
 
 # One config for the whole repo; CI runs `ruff check` from the root.
