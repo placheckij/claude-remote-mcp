@@ -10,8 +10,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from agent_bridge.agents.errors import AgentError, FolderNotTrusted
 from agent_bridge.agents.ledger import StopLedger
-from agent_bridge.errors import BridgeError
 from agent_bridge.herdr.models import FINISHED, HerdrPane
 from agent_bridge.restore.state import RunView
 from agent_bridge.saved.models import SavedAgent
@@ -362,8 +362,8 @@ def start_failed(entry: SavedAgent, error: Exception, note: str) -> Forget | Kee
     """The start failed with `error`. Any failure but an untrusted folder is likely passing
     (herdr busy, a slow start): tried again next time."""
     label = _label(entry)
-    if isinstance(error, BridgeError):
-        if error.code == "folder_not_trusted":
+    if isinstance(error, AgentError):
+        if isinstance(error, FolderNotTrusted):
             return Forget(
                 f"{label}: not restored, and forgotten: {error.message}{note}",
                 failed=True,

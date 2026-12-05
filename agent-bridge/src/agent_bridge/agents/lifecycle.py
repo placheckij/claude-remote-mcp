@@ -9,14 +9,15 @@ import logging
 import uuid
 from pathlib import Path, PurePath
 
+from agent_bridge.agents.errors import AgentNotDetected, FolderNotTrusted
 from agent_bridge.agents.ledger import StopLedger
+from agent_bridge.agents.models import AgentSummary, StartedAgent
 from agent_bridge.agents.policy.accounts import Accounts, claude_env
 from agent_bridge.agents.policy.limit import check_agent_limit
 from agent_bridge.agents.policy.projects import Projects
 from agent_bridge.agents.policy.trust import Trust
 from agent_bridge.agents.roster import Roster
 from agent_bridge.claude_args import has_remote_control, picks_session
-from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import (
     REMOTE_CONTROL_BLOCKED_TEXT,
     Herdr,
@@ -31,10 +32,6 @@ from agent_bridge.herdr.models import (
 from agent_bridge.names import herdr_name, is_project_name
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.saved.store import SavedAgentsStore
-from agent_bridge.schemas import (
-    AgentSummary,
-    StartedAgent,
-)
 from agent_bridge.settings import Settings
 from agent_bridge.state import StateError
 
@@ -147,17 +144,13 @@ class Lifecycle:
                 )
             except HerdrError as error:
                 if error.code == HerdrErrorCode.FOLDER_NOT_TRUSTED:
-                    raise BridgeError(
-                        409,
-                        error.code,
-                        self.trust.untrusted_message(folder, config_dir),
+                    raise FolderNotTrusted(
+                        self.trust.untrusted_message(folder, config_dir)
                     ) from error
                 if not error.message.startswith("expected claude, detected"):
                     raise
                 if attempt == 2:
-                    raise BridgeError(
-                        502,
-                        "agent_not_detected",
+                    raise AgentNotDetected(
                         "Claude Code didn't come up in the new workspace, twice, so the "
                         "workspaces were closed. Try starting the agent again in a moment.",
                     ) from error

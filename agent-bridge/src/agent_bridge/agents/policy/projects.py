@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
+from agent_bridge.agents.errors import BadProject, ProjectNotFound
 from agent_bridge.agents.policy.access import Access
-from agent_bridge.errors import BridgeError
 from agent_bridge.names import is_project_name
 
 
@@ -34,17 +34,13 @@ class Projects:
         if Path(project).is_absolute():
             return self.access.allowed_folder(project)
         if not is_project_name(project):
-            raise BridgeError(
-                422,
-                "bad_project",
+            raise BadProject(
                 'Give the project as one folder name, like "webapp", or as an absolute path.',
             )
         folder = self.find(project)
         if folder is None:
             roots = " or ".join(str(root) for root in self.access.roots)
-            raise BridgeError(
-                404,
-                "project_not_found",
+            raise ProjectNotFound(
                 f"There is no project named {project!r} in {roots}.",
             )
         return folder

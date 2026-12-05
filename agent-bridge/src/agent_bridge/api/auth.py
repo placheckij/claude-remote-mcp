@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from agent_bridge.errors import BridgeError
+from agent_bridge.api.errors import ApiError
 
 
 def require_token(token: str) -> Callable[..., None]:
@@ -19,6 +19,6 @@ def require_token(token: str) -> Callable[..., None]:
     ) -> None:
         presented = credentials.credentials if credentials else ""
         if not hmac.compare_digest(presented.encode(), token.encode()):
-            raise BridgeError(401, "unauthorized", "invalid token")
+            raise ApiError(401, "unauthorized", "invalid token")
 
     return authorize

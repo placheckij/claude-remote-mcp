@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_bridge.schemas import Approval
+from agent_bridge.api.schemas import Approval
 from agent_bridge.screen import (
     ApprovalPrompt,
     Option as ApprovalOption,

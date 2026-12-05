@@ -4,12 +4,12 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 
+from agent_bridge.agents.errors import ProjectNotFound
 from agent_bridge.agents.lifecycle import Lifecycle
 from agent_bridge.agents.policy.projects import Projects
 from agent_bridge.agents.prompter import Prompter
 from agent_bridge.agents.roster import Roster
-from agent_bridge.errors import BridgeError
-from agent_bridge.schemas import (
+from agent_bridge.api.schemas import (
     AgentSummary,
     HostInfo,
     KeysRequest,
@@ -61,9 +61,7 @@ async def info(roster: RosterDep) -> HostInfo:
 async def find_project(name: str, projects: ProjectsDep) -> ProjectFolder:
     folder = projects.find(name)
     if folder is None:
-        raise BridgeError(
-            404, "project_not_found", f"There is no project named {name!r}."
-        )
+        raise ProjectNotFound(f"There is no project named {name!r}.")
     return ProjectFolder(cwd=str(folder))
 
 
@@ -91,7 +89,7 @@ async def read_output(
 async def prompt(
     agent_id: AgentId, body: PromptRequest, prompter: PrompterDep
 ) -> PromptResult:
-    return await prompter.prompt(
+    prompted = await prompter.prompt(
         agent_id,
         body.text,
         body.timeout_s,
@@ -99,13 +97,17 @@ async def prompt(
         sender=body.sender,
         message_type=body.message_type,
     )
+    return PromptResult.from_prompted(prompted)
 
 
 @router.post("/agents/{agent_id}/wait")
 async def wait(
     agent_id: AgentId, body: WaitRequest, prompter: PrompterDep
 ) -> PromptResult:
-    return await prompter.wait(agent_id, body.timeout_s, body.lines, body.expect_change)
+    prompted = await prompter.wait(
+        agent_id, body.timeout_s, body.lines, body.expect_change
+    )
+    return PromptResult.from_prompted(prompted)
 
 
 @router.post("/agents/{agent_id}/keys", status_code=204)

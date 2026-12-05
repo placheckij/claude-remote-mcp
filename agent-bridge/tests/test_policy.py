@@ -4,10 +4,11 @@ from pathlib import Path
 
 import pytest
 
+from agent_bridge.agents.errors import AgentError
 from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.agents.policy.trust import Trust
+from agent_bridge.api.errors import status_of
 from agent_bridge.app import build_services
-from agent_bridge.errors import BridgeError
 from agent_bridge.herdr import Herdr
 from agent_bridge.settings import Settings
 from fakes import FakeRunner
@@ -56,15 +57,15 @@ def test_choose_refuses_an_unknown_account_naming_the_known_ones(
             accounts={"work": {"config_dir": tmp_path / "w"}, "home": {}},
         )
     )
-    with pytest.raises(BridgeError) as error:
+    with pytest.raises(AgentError) as error:
         with_accounts.choose(tmp_path, "Nope")
-    assert (error.value.status, error.value.code) == (422, "unknown_account")
+    assert (status_of(error.value), error.value.code) == (422, "unknown_account")
     assert error.value.message == (
         "There is no account named 'Nope'. The accounts are home, work."
     )
 
     without = Accounts.from_settings(settings_in(tmp_path))
-    with pytest.raises(BridgeError) as error:
+    with pytest.raises(AgentError) as error:
         without.choose(tmp_path, "nope")
     assert error.value.message == (
         "There is no account named 'nope'. No accounts are set up (AGENT_BRIDGE_ACCOUNTS)."

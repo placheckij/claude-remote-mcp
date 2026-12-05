@@ -4,6 +4,14 @@ ended its turn with and the account it runs on, and their terminal output.
 
 import asyncio
 
+from agent_bridge.agents.models import (
+    AgentSummary,
+    ContextUse,
+    HostInfo,
+    Output,
+    cap,
+    summarize,
+)
 from agent_bridge.agents.policy.access import Access
 from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.claude_process import claude_environ
@@ -12,14 +20,6 @@ from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import FINISHED, HerdrAgent
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION, host_name, platform_name
 from agent_bridge.names import project_of
-from agent_bridge.schemas import (
-    AgentSummary,
-    ContextUse,
-    HostInfo,
-    Output,
-    cap,
-    summarize,
-)
 from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question
 from agent_bridge.settings import Settings
 
