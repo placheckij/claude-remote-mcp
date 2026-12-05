@@ -17,8 +17,9 @@ invitation**: only the people listed below can open them.
 - Work on a branch and open a pull request against `main`. Keep each one to one change.
 - Every pull request needs the maintainer's approval, resolved review conversations and
   passing CI (tests on Linux and macOS, plus agent-bridge's on Windows, each on Python
-  3.11 and 3.13; `ruff check` and `ruff format --check`; `mypy` for Linux, and for Windows on agent-bridge; `shellcheck` on the gateway's setup script). New commits after an
-  approval need a new one.
+  3.11 and 3.13; `mypy` for Linux, and for Windows on agent-bridge; the commit hooks of
+  `.pre-commit-config.yaml`: ruff, formatting, shellcheck, file hygiene, gitleaks and
+  `uv lock --check`). New commits after an approval need a new one.
 - Pull requests that touch `agent-bridge/src/`, the gateway's modules that talk to it or
   the check itself (the paths in `.github/workflows/compat.yml`) also run the mixed-versions check in `.github/compat/` against the last releases
   (`.github/compat/check.py` says how to run it locally). GitHub doesn't require it, as
@@ -32,8 +33,8 @@ invitation**: only the people listed below can open them.
   `uv run --frozen --exact pytest`, which installs the root group alone; run that locally
   to check.
 - Set up and run the tests as in the README's [Development](README.md#development)
-  section. After changing `mcp-gateway/src/mcp_gateway/deploy/setup.sh`, also run
-  `shellcheck` on it.
+  section, and install the hooks (`uv run --frozen pre-commit install`): they run CI's
+  lint checks on each commit and mypy and the tests before each push.
 - Don't change the packages' versions: the maintainer releases each package by tagging
   `main` (see [Releasing](README.md#releasing)).
 - Tool output is read aloud to someone who may be driving: keep replies short and

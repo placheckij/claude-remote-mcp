@@ -1,0 +1,2 @@
+# LF everywhere, Windows checkouts too: the mixed-line-ending hook enforces it.
+* text=auto eol=lf
