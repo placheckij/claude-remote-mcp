@@ -2,6 +2,7 @@
 (infra.paths.env_file; the environment wins)."""
 
 import ipaddress
+import json
 import os
 import re
 import shlex
@@ -107,7 +108,8 @@ class Settings(BaseSettings):
     claude_config_dir: Path | None = None
     # Named Claude logins, as JSON in the environment, e.g.
     # {"work": {"config_dir": null, "folders": ["/Users/me/projects/work"]}}.
-    accounts: dict[str, Account] = {}
+    # Decoded by _decode_accounts, so JSON that won't parse is refused like any bad value.
+    accounts: Annotated[dict[str, Account], NoDecode] = {}
     # Shell-quoted in the environment; set it empty to pass no extra arguments.
     claude_args: Annotated[tuple[str, ...], NoDecode] = ("--permission-mode", "auto")
     herdr_bin: str = "herdr"
@@ -185,6 +187,16 @@ class Settings(BaseSettings):
         if path:
             narrow_folder(path)
         return path
+
+    @field_validator("accounts", mode="before")
+    @classmethod
+    def _decode_accounts(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"isn't valid JSON ({error})") from None
 
     @field_validator("accounts")
     @classmethod

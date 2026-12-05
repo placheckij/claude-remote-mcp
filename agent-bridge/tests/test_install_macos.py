@@ -1327,6 +1327,16 @@ def test_an_installed_port_that_wont_do_is_refused(mac: FakeMac, capsys) -> None
     assert mac.ran("launchctl") == []
 
 
+def test_installed_accounts_that_arent_json_are_refused(mac: FakeMac, capsys) -> None:
+    installed(mac, ACCOUNTS="not json")
+
+    run = setup(mac, capsys)
+
+    assert run.code == 1
+    assert "AGENT_BRIDGE_ACCOUNTS: isn't valid JSON" in run.out
+    assert mac.ran("launchctl") == []
+
+
 def test_a_state_file_that_cant_be_read_is_refused(mac: FakeMac, capsys) -> None:
     installed(mac)
     mac.state_file.write_text("not json")
@@ -1859,6 +1869,7 @@ def nothing_changed(mac: FakeMac) -> bool:
         ({"trust_root": "~/Projects"}, "TRUST_ROOT needs"),
         ({"enrollment": "hello"}, "isn't an enrollment string"),
         ({"claude_config_dir": "/tmp/${HOME}"}, "can't contain ${"),
+        ({"accounts": "not json"}, "AGENT_BRIDGE_ACCOUNTS: isn't valid JSON"),
     ],
 )
 def test_refuses_a_value_the_bridge_would_refuse(
