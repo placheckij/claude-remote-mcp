@@ -5,10 +5,10 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Generic, NoReturn, TypeAlias, TypeVar
+from typing import TYPE_CHECKING, Generic, NoReturn, TypeAlias, TypeVar
 
 from mcp_gateway.bridge import INFO_TIMEOUT_S, AgentBridge, BridgeError, Info
-from mcp_gateway.fleet import addressing
+from mcp_gateway.fleet import ids
 from mcp_gateway.fleet.errors import (
     AmbiguousAgentId,
     HostFailed,
@@ -18,7 +18,10 @@ from mcp_gateway.fleet.errors import (
 )
 from mcp_gateway.fleet.host import AgentHandle, Host
 from mcp_gateway.fleet.versions import version_problem
-from mcp_gateway.state.registry import Bridge, Registry
+
+if TYPE_CHECKING:
+    # Types only: the registry imports the fleet's id patterns.
+    from mcp_gateway.state.registry import Bridge, Registry
 
 log = logging.getLogger(__name__)
 
@@ -65,7 +68,7 @@ HostAnswer: TypeAlias = Answered[T] | Failed | Outdated
 class Fleet:
     def __init__(
         self,
-        registry: Registry,
+        registry: "Registry",
         connect: Callable[[str, str], AgentBridge] = AgentBridge.connect,
         on_change: Callable[[list[str]], None] | None = None,
     ):
@@ -73,8 +76,8 @@ class Fleet:
         self.connect = connect
         self.on_change = on_change
         self._hosts: dict[str, Host] = {}
-        # Clients of removed hosts, closed at shutdown: a request may still be using one.
-        self._removed: list[AgentBridge] = []
+        # Removed hosts, their clients closed at shutdown: a request may still be using one.
+        self._removed: list[Host] = []
         self._generation: int | None = None
         self._sync()
 
@@ -112,7 +115,7 @@ class Fleet:
 
     def locate(self, agent_id: str) -> AgentHandle:
         """route() without asking whether the host's bridge can be called."""
-        name, bare = addressing.parse(agent_id)
+        name, bare = ids.parse(agent_id)
         hosts = self.all()
         if name is not None:
             host = self.named(name)
@@ -126,9 +129,11 @@ class Fleet:
 
     async def info(self, host: Host) -> Info:
         """Asks the bridge about itself and records the answer."""
-        info = await host.bridge.info()
-        self.registry.update_info(host.record.bridge_id, info.answer)
-        host.record = self._record(host.record.bridge_id) or host.record
+        info = await host.info()
+        self.registry.update_info(host.bridge_id, info.answer)
+        # Gone from the registry meanwhile: the host keeps the record it had.
+        if record := self.registry.find_id(host.bridge_id):
+            host.follow(record)
         return info
 
     async def ask_all(self) -> list[tuple[Host, Info | BridgeError]]:
@@ -179,8 +184,8 @@ class Fleet:
             raise HostOutdated(problem)
 
     async def aclose(self) -> None:
-        for bridge in [host.bridge for host in self._hosts.values()] + self._removed:
-            await bridge.aclose()
+        for host in [*self._hosts.values(), *self._removed]:
+            await host.aclose()
         self._hosts, self._removed = {}, []
 
     # --- Clients -----------------------------------------------------------------------
@@ -188,20 +193,10 @@ class Fleet:
     def _several(self) -> bool:
         return len(self.registry.bridges) > 1
 
-    def _host(self, record: Bridge) -> Host:
+    def _host(self, record: "Bridge") -> Host:
         host = self._hosts[record.bridge_id]
-        host.record = record
+        host.follow(record)
         return host
-
-    def _record(self, bridge_id: str) -> Bridge | None:
-        return next(
-            (
-                record
-                for record in self.registry.bridges
-                if record.bridge_id == bridge_id
-            ),
-            None,
-        )
 
     def _sync(self) -> None:
         """A client for every record, once the registry took anything from the file; a new
@@ -213,7 +208,7 @@ class Fleet:
         for bridge_id, host in list(self._hosts.items()):
             record = wanted.get(bridge_id)
             if record is None or (record.url, record.token) != host.made_for:
-                self._removed.append(self._hosts.pop(bridge_id).bridge)
+                self._removed.append(self._hosts.pop(bridge_id))
         for bridge_id, record in wanted.items():
             if bridge_id not in self._hosts:
                 self._hosts[bridge_id] = Host(

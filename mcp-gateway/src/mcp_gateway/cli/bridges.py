@@ -11,7 +11,8 @@ from urllib.parse import urlsplit
 from mcp_gateway.bridge import AgentBridge, BridgeError, Info
 from mcp_gateway.cli.common import Refused
 from mcp_gateway.fleet import Fleet, Host, version_problem
-from mcp_gateway.state.registry import NAME_PATTERN, Registry
+from mcp_gateway.fleet.ids import HOST_NAME
+from mcp_gateway.state.registry import Registry
 
 EXAMPLE_URL = "http://192.168.1.20:8765"
 
@@ -61,7 +62,7 @@ def add(
     if name is None:
         name = info.name
         # The bridge names itself after its hostname, which may not fit a host name here.
-        if not re.fullmatch(NAME_PATTERN, name):
+        if not re.fullmatch(HOST_NAME, name):
             raise Refused(
                 f"The agent-bridge calls itself {name!r}, which can't name a host here. "
                 "Give it one with --name, like --name mac."
@@ -95,23 +96,20 @@ def list_hosts(registry: Registry, connect: Callable[[str, str], AgentBridge]) -
         print("No agent hosts. Add one with: mcp-gateway bridges add <url>")
         return
     # Asked first, so it shows each host as it is now, e.g. right after an upgrade.
-    answers = {
-        host.record.bridge_id: answer
-        for host, answer in asyncio.run(_ask_all(Fleet(registry, connect)))
-    }
-    names = max(len(bridge.name) for bridge in registry.bridges)
-    urls = max(len(bridge.url) for bridge in registry.bridges)
-    for bridge in registry.bridges:
+    answers = asyncio.run(_ask_all(Fleet(registry, connect)))
+    names = max(len(host.name) for host, _ in answers)
+    urls = max(len(host.url) for host, _ in answers)
+    for host, answer in answers:
         about = []
         # What it said last: just now, or before for one that doesn't answer.
-        if (info := bridge.info) is not None:
-            platform = f"{info['platform']}, " if "platform" in info else ""
-            about.append(f"{platform}API {info['api_version']}")
-            if "bridge_version" in info:
-                about[0] += f", agent-bridge {info['bridge_version']}"
-        if isinstance(answer := answers.get(bridge.bridge_id), BridgeError):
+        if host.api_version is not None:
+            platform = f"{host.platform}, " if host.platform else ""
+            about.append(f"{platform}API {host.api_version}")
+            if host.bridge_version:
+                about[0] += f", agent-bridge {host.bridge_version}"
+        if isinstance(answer, BridgeError):
             about.append(f"not answering: {answer}")
-        print(f"{bridge.name:<{names}}  {bridge.url:<{urls}}  {'; '.join(about)}")
+        print(f"{host.name:<{names}}  {host.url:<{urls}}  {'; '.join(about)}")
 
 
 async def _ask_all(fleet: Fleet) -> list[tuple[Host, Info | BridgeError]]:

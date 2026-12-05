@@ -102,9 +102,7 @@ class AgentBridge:
         # The gateway decides by api_version whether to call the host at all.
         if not isinstance(info, dict) or type(info.get("api_version")) is not int:
             raise BridgeError("The agent host answered /info without an API version.")
-        parsed = _parsed(Info, info)
-        parsed._answer = info
-        return parsed
+        return _parsed(Info, info)
 
     async def find_project(
         self, name: str, timeout: float = INFO_TIMEOUT_S

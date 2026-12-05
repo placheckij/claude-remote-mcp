@@ -3,7 +3,13 @@ agent-bridge always sends it), some may be null; other fields are ignored."""
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, PrivateAttr
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    model_validator,
+)
 
 
 class _Answer(BaseModel):
@@ -21,6 +27,14 @@ class Info(_Answer):
     accounts: list[str]
     # The whole answer, as bridges.json records it.
     _answer: dict[str, Any] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _keeps_answer(cls, data: Any, handler: ModelWrapValidatorHandler["Info"]):
+        info = handler(data)
+        if isinstance(data, dict):
+            info._answer = dict(data)
+        return info
 
     @property
     def answer(self) -> dict[str, Any]:

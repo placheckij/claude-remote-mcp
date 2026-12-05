@@ -4,13 +4,13 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, Field
 
-from mcp_gateway.state.registry import NAME_PATTERN
+from mcp_gateway.fleet.ids import AGENT_ID
 
 # Checked here so nothing else (paths, query strings, options) ends up in the bridge's URL.
 AgentId = Annotated[
     str,
     Field(
-        pattern=rf"^(?:{NAME_PATTERN}/)?w[0-9A-Za-z]+:p[0-9A-Za-z]+$",
+        pattern=rf"^{AGENT_ID}$",
         description='Agent id from list_agents, e.g. "w1:p1" or "mac/w1:p1".',
     ),
 ]
@@ -35,7 +35,7 @@ OWNER = "owner"
 Sender = Annotated[
     str,
     Field(
-        pattern=rf"^(?:{OWNER}|(?:{NAME_PATTERN}/)?w[0-9A-Za-z]+:p[0-9A-Za-z]+)$",
+        pattern=rf"^(?:{OWNER}|{AGENT_ID})$",
         description=(
             f'"{OWNER}" when a person asked for this in the Claude app. If you are a Claude '
             "Code agent, your own agent id instead: <host>/$HERDR_PANE_ID, the host as "
