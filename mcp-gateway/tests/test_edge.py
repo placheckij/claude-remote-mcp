@@ -1,9 +1,19 @@
 """Who is calling (edge/caller.py): the zone of the peer, whether the tunnel forwarded the
-request, and the source address the throttles count."""
+request, and the source address the throttles count. And what setup.sh puts in front of
+the gateway: the paths the tunnel publishes and how uvicorn reports the caller."""
+
+import re
+from pathlib import Path
+from typing import Any
 
 import pytest
 
+import mcp_gateway
+from mcp_gateway.app import create_app
+from mcp_gateway.edge import ZoneGate
 from mcp_gateway.edge.caller import Caller, Zone
+from mcp_gateway.identity import GatewayOAuth
+from mcp_gateway.infra.settings import Settings
 
 
 def caller(peer: str | None, **headers: str) -> Caller:
@@ -85,3 +95,62 @@ def test_a_header_value_that_isnt_an_address_counts_as_the_peer(
 
 def test_a_forwarded_ipv4_mapped_address_counts_as_its_ipv4_address() -> None:
     assert caller("::1", CF_Connecting_IP="::ffff:203.0.113.7").source == "203.0.113.7"
+
+
+# setup.sh is what puts the gateway behind the tunnel; these hold it to the routes.
+SETUP_SCRIPT = Path(mcp_gateway.__file__).parent / "deploy" / "setup.sh"
+# Served to loopback but not published: for checks on this host.
+LOCAL_ONLY = {"/healthz"}
+
+
+def routes(tmp_path: Path) -> tuple[list[str], list[str]]:
+    """The paths the gateway serves to loopback (the tunnel) and to the LAN, with a
+    parameter filled in."""
+    settings = Settings(
+        oauth_passphrase="correct horse battery staple",
+        state_dir=tmp_path,
+        public_host="mcp.example.com",
+    )
+    oauth = GatewayOAuth(settings)
+    try:
+        gate = create_app(settings, oauth=oauth, check_hosts=False)
+    finally:
+        oauth.close()
+    assert isinstance(gate, ZoneGate)
+    behind: Any = gate.app
+    # BearerAuth and McpGuard each keep the app behind them as `app`.
+    while not hasattr(behind, "routes"):
+        behind = behind.app
+
+    def paths(table: list) -> list[str]:
+        return [re.sub(r"\{\w+\}", "x", route.path) for route in table]
+
+    lan: Any = gate.lan
+    return paths(behind.routes), paths(lan.routes)
+
+
+def ingress_path() -> re.Pattern[str]:
+    match = re.search(r"^INGRESS_PATH='(.+)'$", SETUP_SCRIPT.read_text(), re.MULTILINE)
+    assert match, "setup.sh no longer sets INGRESS_PATH"
+    return re.compile(match.group(1))
+
+
+def test_the_tunnel_publishes_exactly_the_routes_for_it(tmp_path: Path) -> None:
+    # A route left out breaks the connector; a LAN route let in reaches the internet,
+    # where only the zone gate's 404 would stop it.
+    tunnel, lan = routes(tmp_path)
+    published = ingress_path()
+    assert "/mcp" in tunnel and "/enroll" in lan
+    assert [p for p in tunnel if p not in LOCAL_ONLY and not published.match(p)] == []
+    assert [p for p in [*lan, *LOCAL_ONLY] if published.match(p)] == []
+
+
+def test_the_service_keeps_the_tunnels_caller_as_loopback() -> None:
+    # With proxy headers uvicorn takes the caller from X-Forwarded-For, and the zone gate
+    # then refuses all the tunnel forwards.
+    (start,) = [
+        line
+        for line in SETUP_SCRIPT.read_text().splitlines()
+        if line.startswith("ExecStart=") and "uvicorn" in line
+    ]
+    assert "--no-proxy-headers" in start.split()
