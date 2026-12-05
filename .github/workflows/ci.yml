@@ -63,7 +63,7 @@ jobs:
               echo "bridge=$bridge"
               echo "gateway=$gateway"
               echo "root=true"
-              echo "root_paths=tests agent-bridge/tests mcp-gateway/tests"
+              echo "root_paths=agent-bridge/tests mcp-gateway/tests tests"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi

@@ -30,9 +30,11 @@ def scope(paths: Iterable[str]) -> dict[str, str]:
         # The root tests: the end-to-end test and the READMEs' tables of contents.
         elif top == "tests" or path.name == "README.md":
             root = True
-    folders = ["tests"]
-    folders += ["agent-bridge/tests"] if bridge else []
+    # In the root pyproject's testpaths order, so a run of all three is the local
+    # `uv run --exact pytest`.
+    folders = ["agent-bridge/tests"] if bridge else []
     folders += ["mcp-gateway/tests"] if gateway else []
+    folders += ["tests"]
     return {
         "bridge": str(bridge).lower(),
         "gateway": str(gateway).lower(),

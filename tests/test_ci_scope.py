@@ -55,10 +55,11 @@ def test_scope_follows_the_path_table(
 
 
 def test_root_paths_name_the_changed_packages() -> None:
+    # In testpaths' order, so CI runs them as `uv run --exact pytest` does locally.
     scope = _load().scope
 
     assert scope(["agent-bridge/x", "mcp-gateway/y"])["root_paths"] == (
-        "tests agent-bridge/tests mcp-gateway/tests"
+        "agent-bridge/tests mcp-gateway/tests tests"
     )
     assert scope(["README.md"])["root_paths"] == "tests"
 
@@ -79,13 +80,13 @@ def test_cli_prints_github_output_lines() -> None:
         "bridge=false",
         "gateway=true",
         "root=true",
-        "root_paths=tests mcp-gateway/tests",
+        "root_paths=mcp-gateway/tests tests",
     ]
     assert run(stdin="docs/a\nb.md\0agent-bridge/tests/zażółć.txt\0") == [
         "bridge=true",
         "gateway=false",
         "root=true",
-        "root_paths=tests agent-bridge/tests",
+        "root_paths=agent-bridge/tests tests",
     ]
     # The second line of "docs/a\nmcp-gateway" is no path of its own.
     assert run(stdin="docs/a\nmcp-gateway\0")[1] == "gateway=false"
@@ -93,5 +94,5 @@ def test_cli_prints_github_output_lines() -> None:
         "bridge=true",
         "gateway=true",
         "root=true",
-        "root_paths=tests agent-bridge/tests mcp-gateway/tests",
+        "root_paths=agent-bridge/tests mcp-gateway/tests tests",
     ]
