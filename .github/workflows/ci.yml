@@ -17,10 +17,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # Pull requests only: a push's run tests only what that push brought, so a cancelled one
-  # would leave the push before it untested.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A pull request's newer run replaces its older one. Anything else gets a group of its own
+  # commit: a push's run tests only what that push brought, and GitHub cancels a run waiting
+  # in a group when another joins it, cancel-in-progress or not. The ref stays in, so a
+  # release's tag run and main's run of the same commit don't share one.
+  group: ci-${{ github.ref }}${{ github.event_name != 'pull_request' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: true
 
 jobs:
   # Which tests the change needs (.github/scripts/ci_scope.py): a package's own tests when
