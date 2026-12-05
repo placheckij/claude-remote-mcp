@@ -4,14 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from agent_bridge.state import (
-    Gateway,
-    HostStateStore,
-    State,
-    StateError,
-    env_file,
-    state_file,
-)
+from agent_bridge.infra.paths import env_file, state_file
+from agent_bridge.state import Gateway, HostStateStore, State, StateError
 
 
 @pytest.fixture

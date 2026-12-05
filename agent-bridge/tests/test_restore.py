@@ -15,9 +15,10 @@ from agent_bridge.agents.ledger import StopLedger
 from agent_bridge.app import build_services, create_app
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrPane
+from agent_bridge.infra.paths import agents_file
 from agent_bridge.restore import Restorer, Watcher, agents_json, probe, watcher
 from agent_bridge.saved.models import SavedAgent, SavedAgents
-from agent_bridge.saved.store import SavedAgentsStore, agents_file
+from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.settings import Settings
 from agent_bridge.state import StateError
 from fakes import FakeRunner, err, ok

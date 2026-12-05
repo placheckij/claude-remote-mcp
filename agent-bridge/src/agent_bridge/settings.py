@@ -1,5 +1,5 @@
-"""Settings read from AGENT_BRIDGE_* environment variables, or the env file (state.env_file;
-the environment wins)."""
+"""Settings read from AGENT_BRIDGE_* environment variables, or the env file
+(infra.paths.env_file; the environment wins)."""
 
 import ipaddress
 import os
@@ -19,7 +19,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from agent_bridge.claude_config import is_default_config
-from agent_bridge.state import env_file as default_env_file
+from agent_bridge.infra.paths import env_file as default_env_file
 
 # What the service needs on top of what has a default; the env file always sets them.
 SERVICE_SETTINGS = ("host", "name", "herdr_bin")

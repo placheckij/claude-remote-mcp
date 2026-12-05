@@ -5,7 +5,6 @@ server at login unless one runs, so agents can start before anyone opens herdr (
 """
 
 import contextlib
-import json
 import os
 import plistlib
 import re
@@ -15,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from agent_bridge.herdr.server import server_running
 from agent_bridge.infra.paths import Paths
 from agent_bridge.infra.platform import Os
 from agent_bridge.infra.process import exit_code
@@ -412,10 +412,10 @@ class MacSystem(PosixSystem):
     def herdr_running(self, herdr: str) -> bool:
         """Whether `herdr status server` says its server runs."""
         try:
-            status = json.loads(_output(herdr, "status", "server", "--json"))
+            return server_running(_output(herdr, "status", "server", "--json"))
         except ValueError:
+            # From running it: e.g. a null character in the path, or output that isn't text.
             return False
-        return isinstance(status, dict) and bool(status.get("running"))
 
 
 class MacPlatform:

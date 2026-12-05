@@ -1,14 +1,15 @@
 """The settings setup writes to the env file, typed: the one place their keys are spelled."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from agent_bridge.install.common import PREFIX, env_text
 
 
 @dataclass(frozen=True)
 class InstallConfig:
-    token: str
+    # A secret: left out of repr.
+    token: str = field(repr=False)
     roots: tuple[str, ...]
     host: str
     port: int

@@ -30,8 +30,9 @@ from agent_bridge.api.errors import install_error_handlers
 from agent_bridge.api.routes import router
 from agent_bridge.gateway import AddressKeeper
 from agent_bridge.herdr import Herdr
+from agent_bridge.infra.paths import agents_file
 from agent_bridge.restore import Restorer, Watcher
-from agent_bridge.saved.store import SavedAgentsStore, agents_file
+from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.settings import Settings
 from agent_bridge.state import HostStateStore, State
 

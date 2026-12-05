@@ -4,7 +4,7 @@ check found, and what setup did since deciding."""
 
 import argparse
 from collections.abc import Iterable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Protocol
 
@@ -144,7 +144,8 @@ class Plan:
 
     config: InstallConfig
     login_hint: str
-    installed_token: str
+    # A secret: left out of repr.
+    installed_token: str = field(repr=False)
     new_token: bool
     rotate: bool
     # The name the gateway has this host as, when it confirmed it (or couldn't be asked).

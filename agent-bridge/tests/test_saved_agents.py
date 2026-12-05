@@ -8,11 +8,11 @@ import psutil
 import pytest
 
 from agent_bridge.herdr import Herdr, HerdrError
-from agent_bridge.infra.paths import Paths
+from agent_bridge.infra.paths import Paths, state_file
 from agent_bridge.saved import snapshot as snapshots
 from agent_bridge.saved.models import SavedAgent, SavedAgents, merge
 from agent_bridge.saved.store import SavedAgentsStore
-from agent_bridge.state import StateError, state_file
+from agent_bridge.state import StateError
 from fakes import FakeRunner, err, ok
 
 UUID = "11111111-2222-3333-4444-555555555555"

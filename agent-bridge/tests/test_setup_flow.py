@@ -151,3 +151,13 @@ def test_renaming_follows_the_name_written_now() -> None:
     progress.renamed = "studio-2"
     assert not progress.renaming(decided)
     assert not Progress(decided.config, renamed="").renaming(plan(enrolled_as=""))
+
+
+def test_the_token_is_in_no_repr() -> None:
+    token, installed = "s3cret-new-token", "s3cret-installed-token"
+    decided = plan(config=config(token=token), installed_token=installed)
+
+    for shown in (repr(decided.config), repr(decided), repr(Progress(decided.config))):
+        assert token not in shown
+        assert installed not in shown
+    assert "studio" in repr(decided)

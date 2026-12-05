@@ -1,7 +1,5 @@
-"""Where agent-bridge keeps its settings and state, and the state file itself.
-
-Settings are an env file the platform's setup writes; state is what enrollment adds:
-this bridge's id and the gateway it enrolled with. Both are readable only by the user.
+"""The state file: what enrollment adds, this bridge's id and the gateway it enrolled with.
+Only the user can read it; infra/paths.py says where it is.
 """
 
 import uuid
@@ -9,7 +7,6 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from agent_bridge.infra import paths
 from agent_bridge.infra.json_file import InvalidFile, JsonFile
 
 
@@ -30,14 +27,6 @@ class State(BaseModel):
     # is the one at the address given.
     bridge_id: str
     gateway: Gateway | None = None
-
-
-def env_file() -> Path:
-    return paths.env_file()
-
-
-def state_file() -> Path:
-    return paths.state_file()
 
 
 class HostStateStore:

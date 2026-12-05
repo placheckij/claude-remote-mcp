@@ -20,8 +20,8 @@ from agent_bridge import cli, gateway
 from agent_bridge.cli import check, logs, platforms, services
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrPane, ServerStatus
+from agent_bridge.infra.paths import agents_file
 from agent_bridge.saved.models import SavedAgent, SavedAgents
-from agent_bridge.saved.store import agents_file
 from agent_bridge.settings import Settings
 from agent_bridge.state import Gateway, HostStateStore, State, StateError
 from fakes import FakeRunner, ok

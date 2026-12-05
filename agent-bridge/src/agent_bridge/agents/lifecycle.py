@@ -11,7 +11,7 @@ from pathlib import Path, PurePath
 
 from agent_bridge.agents.errors import AgentNotDetected, FolderNotTrusted
 from agent_bridge.agents.ledger import StopLedger
-from agent_bridge.agents.models import AgentSummary, StartedAgent
+from agent_bridge.agents.models import AgentSummary, RemoteControl, StartedAgent
 from agent_bridge.agents.policy.accounts import Accounts, claude_env
 from agent_bridge.agents.policy.limit import check_agent_limit
 from agent_bridge.agents.policy.projects import Projects
@@ -96,7 +96,9 @@ class Lifecycle:
             agent, blocked = await self._start_with_one_retry(
                 name, folder, config_dir, args, notice
             )
-        state = "blocked" if blocked else "on" if on else "off"
+        state = RemoteControl.ON if on else RemoteControl.OFF
+        if blocked:
+            state = RemoteControl.BLOCKED
         summary = self.roster.summary(agent).model_dump()
         return StartedAgent(**{**summary, "account": account, "remote_control": state})
 

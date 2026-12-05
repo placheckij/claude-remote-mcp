@@ -4,18 +4,12 @@ import logging
 from collections.abc import Callable, Collection
 from pathlib import Path
 
-from agent_bridge.infra import paths
 from agent_bridge.infra.file_lock import FileLock
 from agent_bridge.infra.json_file import InvalidFile, JsonFile
 from agent_bridge.saved.models import SavedAgent, SavedAgents, merge
 from agent_bridge.state import StateError
 
 log = logging.getLogger(__name__)
-
-
-def agents_file() -> Path:
-    """Beside the state file; the home folder is looked up only when no override answers."""
-    return paths.state_file().with_name("agents.json")
 
 
 def _keep_all(saved: list[SavedAgent], seen: list[SavedAgent]) -> list[SavedAgent]:
