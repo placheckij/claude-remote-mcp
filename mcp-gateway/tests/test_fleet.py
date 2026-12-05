@@ -444,3 +444,63 @@ def test_an_outdated_host_is_refused_and_a_down_one_fails(tmp_path: Path) -> Non
         "The agent host is not reachable (ConnectError). It may be asleep or offline."
     )
     assert isinstance(failed.value.__cause__, BridgeError)
+
+
+# --- Choosing and gating hosts ------------------------------------------------------
+
+
+def test_asked_is_the_named_host_or_all_and_refuses_the_rest(tmp_path: Path) -> None:
+    fleet = fleet_of(tmp_path / "several", {"mac": {}, "linux": {}})
+    assert [host.name for host in fleet.asked(None)] == ["mac", "linux"]
+    assert fleet.asked("linux") == [fleet.named("linux")]
+    with pytest.raises(UnknownHost) as unknown:
+        fleet.asked("pi")
+    assert str(unknown.value) == "No host named pi; hosts: mac, linux."
+    empty = fleet_of(tmp_path / "none", {})
+    for name in (None, "mac"):
+        with pytest.raises(NoHosts):
+            empty.asked(name)
+
+
+def test_usable_now_asks_even_when_the_recorded_version_is_called(
+    tmp_path: Path,
+) -> None:
+    # The registry says version 2; since then one bridge went back to 1, one went down.
+    fleet = fleet_of(
+        tmp_path,
+        {
+            "old": {"/info": httpx.Response(200, json=info("old", 1))},
+            "gone": {"/info": httpx.ConnectError("refused")},
+            "mac": {"/info": httpx.Response(200, json=info("mac", 2))},
+        },
+    )
+
+    async def go() -> None:
+        try:
+            with pytest.raises(HostOutdated) as outdated:
+                await fleet.usable_now(fleet.named("old"))
+            assert str(outdated.value) == (
+                "old needs an update: its agent-bridge is too old for this gateway."
+            )
+            assert fleet.named("old").api_version == 1
+            with pytest.raises(HostFailed) as failed:
+                await fleet.usable_now(fleet.named("gone"))
+            assert isinstance(failed.value.__cause__, BridgeError)
+            await fleet.usable_now(fleet.named("mac"))
+        finally:
+            await fleet.aclose()
+
+    asyncio.run(go())
+
+
+def test_a_host_answers_result_is_its_answer_or_the_refusal(tmp_path: Path) -> None:
+    fleet = fleet_of(tmp_path, {"mac": {}})
+    (mac,) = fleet.all()
+    assert Answered(mac, 3).result() == 3
+    with pytest.raises(HostOutdated) as outdated:
+        Outdated(mac, "mac needs an update.").result()
+    assert str(outdated.value) == "mac needs an update."
+    error = BridgeError("It didn't answer within 8 s.")
+    with pytest.raises(HostFailed) as failed:
+        Failed(mac, error).result()
+    assert str(failed.value) == str(error) and failed.value.__cause__ is error

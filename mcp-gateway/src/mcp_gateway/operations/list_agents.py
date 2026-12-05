@@ -5,15 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from mcp_gateway.bridge import Info
-from mcp_gateway.fleet import (
-    Answered,
-    Failed,
-    Host,
-    HostOutdated,
-    NoHosts,
-    Outdated,
-    Refusal,
-)
+from mcp_gateway.fleet import Answered, Host
 from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import AnySender
 from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
@@ -83,10 +75,10 @@ class ListAgents(Operation):
         account. Give host, platform, project or account only when the user asks for those
         agents. A host that doesn't answer is named, and the others are still listed."""
         fleet = self.fleet
-        everywhere = fleet.all()
-        if not everywhere:
-            raise NoHosts()
-        asked = everywhere if host is None else [fleet.named(host)]
+        asked = fleet.asked(host)
+        # One host waits as long as before there were several: there is nothing else to list.
+        # Named, or the only host set up; one a platform filter left among several is not.
+        only_one = len(asked) == 1
         if platform is not None:
             runs_none = (
                 f"No agent host runs {PLATFORM_NAMES[platform]}."
@@ -100,9 +92,6 @@ class ListAgents(Operation):
             if not asked:
                 return Reply(runs_none)
         wanted = _Wanted(project, account)
-        # One host waits as long as before there were several: there is nothing else to list.
-        # Named, or the only host set up; one a platform filter left among several is not.
-        only_one = host is not None or len(everywhere) == 1
         answers = await fleet.ask_each(
             asked, self._agents_on(wanted), None if only_one else LIST_TIMEOUT_S
         )
@@ -119,11 +108,7 @@ class ListAgents(Operation):
         # A host down fails the call only when it was the one asked; among several it is named.
         if len(answers) == 1 and (only_one or isinstance(answers[0], Answered)):
             (one,) = answers
-            if isinstance(one, Outdated):
-                raise HostOutdated(one.problem)
-            if isinstance(one, Failed):
-                raise Refusal(str(one.error)) from one.error
-            listed = one.answer
+            listed = one.result()
             # Picked by host or platform: say which, as other hosts may have agents.
             where = (
                 f"{wanted} on {one.host.name}"

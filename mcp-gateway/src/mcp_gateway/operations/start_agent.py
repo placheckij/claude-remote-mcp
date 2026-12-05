@@ -15,14 +15,7 @@ from mcp_gateway.bridge import (
     BridgeTimeout,
     Info,
 )
-from mcp_gateway.fleet import (
-    Answered,
-    Host,
-    HostOutdated,
-    NoHosts,
-    Refusal,
-    version_problem,
-)
+from mcp_gateway.fleet import Answered, Host, Refusal
 from mcp_gateway.operations.operation import (
     Effect,
     Operation,
@@ -89,26 +82,20 @@ class StartAgent(Operation):
         fleet = self.fleet
         # The start's time also covers these questions (bridge.START_TIMEOUT_S).
         asked = monotonic()
-        everywhere = fleet.all()
+        hosts = fleet.asked(host)
         unasked: list[str] = []
-        if host is not None:
-            target = fleet.named(host)
-        elif len(everywhere) == 1:
-            target = everywhere[0]
-        elif not everywhere:
-            raise NoHosts()
+        if len(hosts) == 1:
+            (target,) = hosts
         elif _is_absolute(project):
             raise Refusal(
-                f"Say which host has {project}: hosts {and_list(fleet.registry.names())}."
+                f"Say which host has {project}: hosts {and_list([one.name for one in hosts])}."
             )
         else:
-            found = await self._host_with(everywhere, project)
+            found = await self._host_with(hosts, project)
             if isinstance(found, str):
                 return Reply(found)
             target, unasked = found
-        api_version = (await self._call(fleet.info(target))).api_version
-        if problem := version_problem(target.name, api_version):
-            raise HostOutdated(problem)
+        await fleet.usable_now(target)
         # Names come from speech ("my agent"), so they go as a slug; agent-bridge names an
         # unnamed agent after its folder.
         agent_name = _safe_name(name) if name else None
