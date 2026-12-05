@@ -149,12 +149,13 @@ class RealSystem:
 
         from agent_bridge.install.herdr_config import hook_config_dirs
 
-        env_file = self._hooks().installed_env_file()
+        files = self._hooks().system().files
+        env_file = files.env_file
         try:
             values = dotenv_values(env_file) if env_file.exists() else {}
         except OSError:
             values = {}
-        found = [Path.home() / ".claude"]
+        found = [files.claude_config]
         if configured := os.environ.get("CLAUDE_CONFIG_DIR"):
             found.append(Path(configured).expanduser())
         found += hook_config_dirs(

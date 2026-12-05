@@ -4,6 +4,7 @@ same way (questions, re-runs, renames, rotation) is flow's, tested in test_insta
 Never touches systemd, real ports or a gateway, so it runs on any POSIX platform."""
 
 import json
+import os
 import shutil
 import stat
 import sys
@@ -17,7 +18,10 @@ from dotenv import dotenv_values
 
 from agent_bridge import cli
 from agent_bridge.cli import commands
-from agent_bridge.install import common, herdr_config, linux
+from agent_bridge.infra import paths
+from agent_bridge.infra.paths import Paths
+from agent_bridge.infra.platform import Os
+from agent_bridge.install import common, linux
 from agent_bridge.install.flow import InstallConfig, Plan, ServiceFacts
 
 pytestmark = pytest.mark.skipif(
@@ -191,6 +195,11 @@ class FakeLinux:
                 }
             )
         )
+
+    @property
+    def files(self) -> Paths:
+        # Built each time, as a test may change the environment between runs.
+        return Paths.defaults(Os.LINUX, self.home, os.environ)
 
     @property
     def env_file(self) -> Path:
@@ -532,7 +541,7 @@ def test_herdr_service_brings_the_herdr_unit_back(host: FakeLinux, capsys) -> No
 
 
 def herdr_resume() -> bool | None:
-    path = herdr_config.herdr_config_paths()[0]
+    path = paths.herdr_configs()[0]
     if not path.exists():
         return None
     return (

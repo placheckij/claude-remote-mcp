@@ -256,6 +256,7 @@ class LinuxService:
 
 
 class LinuxSystem(PosixSystem):
+    kind = Os.LINUX
     herdr_places = ("/usr/local/bin/herdr", "/usr/bin/herdr")
 
     def lan_address(self) -> str | None:
@@ -364,7 +365,7 @@ class LinuxPlatform:
         )
 
     def service(self, system: System, read: Read) -> LinuxService:
-        return LinuxService(system, Paths.defaults(Os.LINUX, system.home, os.environ))
+        return LinuxService(system, system.files)
 
     def setup(self, options: flow.Options, system: System, read: Read) -> int:
         return flow.run_setup(self, options, system, read)
@@ -380,9 +381,6 @@ class LinuxPlatform:
 
     def left_stopped(self) -> bool:
         return False
-
-    def installed_env_file(self) -> Path:
-        return Paths.defaults(Os.LINUX, Path.home(), os.environ).env_file
 
     def stop_for_upgrade(
         self, environment: Path | None, programs: Iterable[str]

@@ -51,11 +51,6 @@ class WindowsPlatform:
 
         return windows.system().paths.disabled_marker.exists()
 
-    def installed_env_file(self) -> Path:
-        from agent_bridge.install import windows
-
-        return windows.system().paths.env_file
-
     def stop_for_upgrade(
         self, environment: Path | None, programs: Iterable[str]
     ) -> None:

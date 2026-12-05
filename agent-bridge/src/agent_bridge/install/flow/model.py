@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Protocol
 
+from agent_bridge.infra.paths import Paths
 from agent_bridge.install.common import (
     PREFIX,
 )
@@ -65,6 +66,9 @@ class System(Protocol):
     """What setup asks of the host, whatever runs the service; tests replace it."""
 
     home: Path
+    # Where setup puts agent-bridge's files, and where herdr's and Claude's default configs
+    # are: the defaults of the OS the host runs.
+    files: Paths
 
     def is_root(self) -> bool: ...
     def in_checkout(self) -> bool: ...

@@ -8,14 +8,13 @@ from pathlib import Path
 
 from agent_bridge.context.relay import RELAY
 from agent_bridge.infra.exit_codes import ExitCode
+from agent_bridge.infra.paths import Paths
 from agent_bridge.infra.platform import Os, current
 from agent_bridge.install import statusline
 from agent_bridge.install.flow.config import InstallConfig
 from agent_bridge.install.flow.model import System
 from agent_bridge.install.herdr_config import (
-    default_claude_config,
     has_claude_hook,
-    herdr_config_paths,
     hook_config_dirs,
     turn_off_resume,
     undo_resume,
@@ -32,9 +31,9 @@ def _herdr_resume(config: InstallConfig, system: System) -> None:
     goes into the agents' configs, so each comes back in its own conversation. Without, herdr's
     resume comes back on. Only warns: agents still start without either."""
     if not config.restore_agents:
-        _give_herdr_its_resume_back()
+        _give_herdr_its_resume_back(system.files)
         return
-    for path in herdr_config_paths():
+    for path in system.files.herdr_configs:
         try:
             if turn_off_resume(path) == "yours":
                 print(
@@ -75,7 +74,7 @@ def _herdr_resume(config: InstallConfig, system: System) -> None:
                 f"{_hook_command(config_dir)}",
                 file=sys.stderr,
             )
-    if not has_claude_hook(default_claude_config()):
+    if not has_claude_hook(system.files.claude_config):
         print(HOOK_MISSING, file=sys.stderr)
 
 
@@ -135,8 +134,8 @@ def _remove_context_relay(configs: Iterable[Path]) -> None:
             )
 
 
-def _give_herdr_its_resume_back() -> None:
-    for path in herdr_config_paths():
+def _give_herdr_its_resume_back(files: Paths) -> None:
+    for path in files.herdr_configs:
         try:
             if undo_resume(path):
                 print(
