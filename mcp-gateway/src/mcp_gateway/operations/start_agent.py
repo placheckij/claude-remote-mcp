@@ -11,8 +11,6 @@ from pydantic import Field
 from mcp_gateway.bridge import (
     INFO_TIMEOUT_S,
     START_TIMEOUT_S,
-    BridgeError,
-    BridgeTimeout,
     Info,
 )
 from mcp_gateway.fleet import Answered, Host, Refusal
@@ -100,23 +98,20 @@ class StartAgent(Operation):
         # unnamed agent after its folder.
         agent_name = _safe_name(name) if name else None
         timeout = max(START_TIMEOUT_S - (monotonic() - asked), 1)
-        try:
-            agent = await target.start_agent(
+        agent = await self._act(
+            target.start_agent(
                 project=project,
                 name=agent_name,
                 account=account,
                 remote_control=remote_control,
                 timeout=timeout,
-            )
-        except BridgeTimeout as error:
-            # Not a refusal: the agent may still come up, and starting it again would
-            # make a second one.
-            return Unconfirmed(
-                f"{str(error).rstrip('.')}; the agent may still be starting. Check with "
-                "list_agents before starting it again."
-            )
-        except BridgeError as error:
-            raise Refusal(str(error)) from error
+            ),
+            happened="the agent may still be starting",
+            check_with="list_agents",
+            retry="starting it",
+        )
+        if isinstance(agent, Unconfirmed):
+            return agent
         started = (
             f"Started on the {agent.account} account:" if agent.account else "Started"
         )

@@ -104,6 +104,43 @@ def test_list_agents_without_hosts_is_refused() -> None:
         asyncio.run(ListAgents(_Fleet()).run())
 
 
+async def _raise(error: Exception) -> None:
+    raise error
+
+
+async def _value() -> str:
+    return "done"
+
+
+def _act(call, **kwargs):
+    phrases = {"happened": "it may have", "check_with": "list_agents", "retry": "it"}
+    return asyncio.run(StopAgent(_Fleet())._act(call, **phrases, **kwargs))
+
+
+def test_an_acting_call_that_timed_out_says_it_may_have_gone_through() -> None:
+    outcome = _act(_raise(BridgeTimeout("No answer in time.")))
+    assert isinstance(outcome, Unconfirmed)
+    assert (
+        outcome
+        == "No answer in time; it may have. Check with list_agents before it again."
+    )
+
+
+def test_an_acting_call_answered_passes_its_answer_through() -> None:
+    assert _act(_value()) == "done"
+
+
+def test_an_acting_call_refused_is_a_refusal_with_its_text() -> None:
+    with pytest.raises(Refusal) as raised:
+        _act(_raise(BridgeError("No such agent.", status=404)))
+    assert str(raised.value) == "No such agent."
+    with pytest.raises(Refusal) as raised:
+        _act(
+            _raise(BridgeError("No.", status=409)), refusal=lambda _: "Said otherwise."
+        )
+    assert str(raised.value) == "Said otherwise."
+
+
 def test_a_prompt_that_timed_out_is_unconfirmed_not_refused() -> None:
     timeout = BridgeTimeout("The agent host didn't answer in time.")
     send_prompt = SendPrompt(_Fleet(_Host(_Bridge(timeout))))
