@@ -11,13 +11,12 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 
+from fake_bridge import AGENT, hosts_in
+from gateway_client import CLOUDFLARED, HOST, MCP_TOKEN, SETTINGS, call_tool
 from mcp_gateway.app import create_app
-from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.events import Deliverer, Registration, WebhookState
-from mcp_gateway.infra.settings import Settings
 from mcp_gateway.lan.router import Refused
 from mcp_gateway.lan.webhook import KeyCheck
-from mcp_gateway.state.registry import Registry
 from oauth_seed import seed_access_token
 
 SECRET = "s" * 32
@@ -128,11 +127,7 @@ class Hook:
             return httpx.Response(self.status)
 
         deliverer = Deliverer(self.state, transport=httpx.MockTransport(answer))
-        settings = Settings(
-            oauth_passphrase="p" * 24,
-            state_dir=state_dir,
-            public_host="mcp.example.com",
-        )
+        settings = SETTINGS.model_copy(update={"state_dir": state_dir})
         self.app = create_app(settings, deliverer=deliverer)
 
     def client(self, peer: tuple[str, int] = LAN) -> TestClient:
@@ -280,37 +275,6 @@ def test_callers_off_the_lan_get_404(hook: Hook) -> None:
 
 # --- events around tool calls, through /mcp -------------------------------------------
 
-# Test modules can't import each other under the root run's importlib mode, so these
-# repeat test_hosts.py's.
-MCP_TOKEN = "g" * 32
-MCP_HOST = "mcp.example.com"
-CLOUDFLARED = ("127.0.0.1", 50000)
-BRIDGE_TOKEN = "b" * 32
-BRIDGE_URL = "http://mac.lan:8765"
-INFO = {
-    "api_version": 2,
-    "bridge_id": None,
-    "name": "mac",
-    "platform": "darwin",
-    "bridge_version": "0.1.0",
-    "herdr_version": "0.9.5",
-    "roots": ["/Users/me/projects"],
-    "projects_root": "/Users/me/projects",
-    "accounts": [],
-    "max_agents": 10,
-}
-AGENT = {
-    "id": "w1:p1",
-    "name": "webapp",
-    "title": "repo-1",
-    "status": "idle",
-    "cwd": "/home/me/projects/webapp",
-    "workspace_id": "w1",
-    "question": None,
-    "project": "webapp",
-    "account": None,
-    "context": None,
-}
 OTHER_URL = "http://192.168.1.21:9000/events"
 OTHER_SECRET = "o" * 32
 
@@ -322,13 +286,12 @@ class Gateway:
     def __init__(self, state_dir: Path, bridge: dict | None = None):
         state_dir.mkdir()
         self.state_dir = state_dir
+        self.hosts = hosts_in(state_dir)
+        self.hosts.add("mac")
+        if bridge is not None:
+            self.hosts.fake("mac").routes = bridge
         # The fake agent-bridge's answers by (method, path).
-        self.bridge = (
-            bridge
-            if bridge is not None
-            else {("GET", "/info"): httpx.Response(200, json=INFO)}
-        )
-        Registry(state_dir / "bridges.json").add("mac", BRIDGE_URL, BRIDGE_TOKEN, INFO)
+        self.bridge = self.hosts.fake("mac").routes
         seed_access_token(state_dir, MCP_TOKEN)
         self.posts: list[httpx.Request] = []
         self.hanging = False
@@ -344,31 +307,13 @@ class Gateway:
             WebhookState(state_dir / "webhook.json"),
             transport=httpx.MockTransport(consume),
         )
-        settings = Settings(
-            oauth_passphrase="p" * 24,
-            state_dir=state_dir,
-            public_host=MCP_HOST,
-        )
+        settings = SETTINGS.model_copy(update={"state_dir": state_dir})
         app = create_app(
-            settings, self.connect, check_hosts=False, deliverer=self.deliverer
+            settings, self.hosts.connect, check_hosts=False, deliverer=self.deliverer
         )
-        self.client = TestClient(
-            app, base_url=f"https://{MCP_HOST}", client=CLOUDFLARED
-        )
+        self.client = TestClient(app, base_url=f"https://{HOST}", client=CLOUDFLARED)
         # Entered: the POSTs run on the app's event loop, which lasts as long as its lifespan.
         self.client.__enter__()
-
-    def connect(self, bridge_url: str, token: str) -> AgentBridge:
-        def answer(request: httpx.Request) -> httpx.Response:
-            return self.bridge[(request.method, request.url.path)]
-
-        return AgentBridge(
-            httpx.AsyncClient(
-                base_url=bridge_url,
-                transport=httpx.MockTransport(answer),
-                headers={"Authorization": f"Bearer {token}"},
-            )
-        )
 
     def close(self) -> None:
         if self.plain is not None:
@@ -382,22 +327,7 @@ class Gateway:
         self.hanging = True
 
     def call(self, tool: str, **arguments) -> tuple[bool, str]:
-        headers = {
-            "Authorization": f"Bearer {MCP_TOKEN}",
-            "Accept": "application/json, text/event-stream",
-            "Content-Type": "application/json",
-            "Host": MCP_HOST,
-        }
-        body = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": tool, "arguments": arguments},
-        }
-        response = self.client.post("/mcp", headers=headers, json=body)
-        assert response.status_code == 200, response.text
-        result = response.json()["result"]
-        return result.get("isError", False), result["content"][0]["text"]
+        return call_tool(self.client, tool, **arguments)
 
     def call_without_webhook(self, tool: str, **arguments) -> tuple[bool, str]:
         """The same call to a gateway with the same agent-bridge and no registration."""

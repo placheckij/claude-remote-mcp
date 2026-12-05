@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from fake_bridge import AGENT, TOKEN, hosts_in, info, result, url
 from mcp_gateway.bridge import AgentBridge, BridgeError, Info
 from mcp_gateway.fleet import (
     AmbiguousAgentId,
@@ -25,31 +26,6 @@ from mcp_gateway.fleet import (
 )
 from mcp_gateway.state.registry import Registry
 
-# Test modules can't import each other under the root run's importlib mode, so these
-# repeat test_hosts.py's.
-INFO = {
-    "api_version": 2,
-    "bridge_id": None,
-    "name": "mac",
-    "platform": "darwin",
-    "bridge_version": "0.1.0",
-    "herdr_version": "0.9.5",
-    "roots": ["/Users/me/projects"],
-    "projects_root": "/Users/me/projects",
-    "accounts": [],
-    "max_agents": 10,
-}
-TOKEN = "b" * 32
-
-
-def info(name: str, api_version: int = 2) -> dict:
-    return {**INFO, "name": name, "api_version": api_version}
-
-
-def url(name: str) -> str:
-    return f"http://{name}.lan:8765"
-
-
 # --- Clients --------------------------------------------------------------------------
 
 
@@ -58,7 +34,7 @@ Made = list[tuple[str, str, AgentBridge]]
 
 def hosts_on(tmp_path: Path) -> tuple[Fleet, Registry, Made]:
     """A fleet over a registry with mac, and the clients it made, in order, with the URL
-    and token each was made for."""
+    and token each was made for (which fake_bridge.Hosts doesn't keep)."""
     made: Made = []
 
     def connect(bridge_url: str, token: str) -> AgentBridge:
@@ -137,32 +113,16 @@ def test_a_removed_hosts_client_is_closed_only_at_shutdown(tmp_path: Path) -> No
 
 
 def fleet_of(tmp_path: Path, answers: dict[str, dict[str, object]]) -> Fleet:
-    """A fleet whose hosts answer by path: {host: {path: response or exception}}; /info
-    says the host is current unless given."""
-
-    def connect(bridge_url: str, token: str) -> AgentBridge:
-        name = bridge_url.removeprefix("http://").split(".")[0]
-        routes = {"/info": httpx.Response(200, json=info(name)), **answers[name]}
-
-        async def handle(request: httpx.Request) -> httpx.Response:
-            answer = routes[request.url.path]
-            if isinstance(answer, Exception):
-                raise answer
-            if callable(answer):
-                return await answer(request)
-            assert isinstance(answer, httpx.Response)
-            return answer
-
-        return AgentBridge(
-            httpx.AsyncClient(
-                base_url=bridge_url, transport=httpx.MockTransport(handle)
-            )
-        )
-
-    registry = Registry(tmp_path / "bridges.json")
-    for name in answers:
-        registry.add(name, url(name), TOKEN, info(name))
-    return Fleet(registry, connect)
+    """A fleet over fake_bridge.Hosts whose hosts answer by route: {host: {route:
+    response, exception or async function of the request}}, a route being a GET's path
+    or "<METHOD> <path>"; /info says the host is current unless given."""
+    hosts = hosts_in(tmp_path)
+    for name, routes in answers.items():
+        hosts.add(name)
+        for route, answer in routes.items():
+            method, _, path = route.rpartition(" ")
+            hosts.route(name, method or "GET", path, answer)
+    return hosts.fleet()
 
 
 async def agent_count(host: Host, info: Info) -> int:
@@ -366,26 +326,6 @@ def test_addressing_with_one_and_several_hosts(tmp_path: Path) -> None:
     assert agent.id == "linux/w1:p1"
 
 
-AGENT = {
-    "id": "w1:p1",
-    "name": "webapp",
-    "title": None,
-    "status": "idle",
-    "cwd": "/home/me/projects/webapp",
-    "question": None,
-    "project": "webapp",
-    "account": None,
-}
-WAITED = {
-    "agent": AGENT,
-    "output": {"text": "", "truncated": False},
-    "timed_out": False,
-    "unconfirmed": False,
-    "delivery": "waited",
-    "approval": None,
-}
-
-
 def test_an_agents_answers_carry_its_id_as_the_user_gives_it(tmp_path: Path) -> None:
     # The bridge knows only bare ids; with several hosts the user gives and hears them
     # with the host in front, and a sender is passed on as the user gives it.
@@ -393,7 +333,7 @@ def test_an_agents_answers_carry_its_id_as_the_user_gives_it(tmp_path: Path) -> 
 
     async def prompted(request: httpx.Request) -> httpx.Response:
         bodies.append(json.loads(request.content))
-        return httpx.Response(200, json=WAITED)
+        return result("idle")
 
     fleet = fleet_of(
         tmp_path,
@@ -402,8 +342,8 @@ def test_an_agents_answers_carry_its_id_as_the_user_gives_it(tmp_path: Path) -> 
             "linux": {
                 "/agents": httpx.Response(200, json=[AGENT]),
                 "/agents/w1:p1": httpx.Response(200, json={**AGENT, "context": None}),
-                "/agents/w1:p1/wait": httpx.Response(200, json=WAITED),
-                "/agents/w1:p1/prompt": prompted,
+                "POST /agents/w1:p1/wait": result("idle"),
+                "POST /agents/w1:p1/prompt": prompted,
             },
         },
     )

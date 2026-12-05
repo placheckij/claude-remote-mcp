@@ -10,35 +10,27 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 
+from fake_bridge import TOKEN, info
+from gateway_client import SETTINGS
 from mcp_gateway import cli
 from mcp_gateway.app import create_app
 from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.cli.enroll import reachable
 from mcp_gateway.infra.network import is_lan
-from mcp_gateway.infra.settings import Settings
 from mcp_gateway.lan.enrollment import MAX_FAILURES, WINDOW_S, Enrollment
 from mcp_gateway.state.registry import Registry
 
-TOKEN = "b" * 32
 BRIDGE_ID = "1" * 32
 URL = "http://192.168.1.20:8765"
 LAN = ("192.168.1.20", 50000)
-INFO = {
-    "api_version": 2,
-    "bridge_id": BRIDGE_ID,
-    "name": "mac",
-    "platform": "darwin",
-    "bridge_version": "0.1.0",
-    "herdr_version": "0.9.5",
-    "roots": ["/Users/me/projects"],
-    "projects_root": "/Users/me/projects",
-    "accounts": [],
-    "max_agents": 10,
-}
+# The bridge enrolling: it says its own bridge id.
+INFO = info(bridge_id=BRIDGE_ID)
 
 
 class Gateway:
-    """The gateway app with a clock, and fake bridges answering /info by URL."""
+    """The gateway app with a clock, and fake bridges answering /info by URL. Not
+    fake_bridge.Hosts: a bridge enrolls at any URL and with its own token, before any
+    registry lists it."""
 
     def __init__(self, state_dir: Path):
         self.state_dir = state_dir
@@ -49,11 +41,7 @@ class Gateway:
         # URL → what its /info answers; a URL not here refuses connections.
         self.bridges: dict[str, httpx.Response] = {URL: httpx.Response(200, json=INFO)}
         self.asked: list[httpx.Request] = []
-        settings = Settings(
-            oauth_passphrase="p" * 24,
-            state_dir=state_dir,
-            public_host="mcp.example.com",
-        )
+        settings = SETTINGS.model_copy(update={"state_dir": state_dir})
         self.app = create_app(settings, self.connect, enrollment=self.enrollment)
 
     def connect(self, url: str, token: str) -> AgentBridge:

@@ -5,29 +5,18 @@ from pathlib import Path
 import httpx
 import pytest
 
+from fake_bridge import INFO, TOKEN
 from mcp_gateway import cli
 from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.events import WebhookState
 from mcp_gateway.lan.webhook import KeyCheck
 from mcp_gateway.state.registry import Registry
 
-TOKEN = "b" * 32
-INFO = {
-    "api_version": 2,
-    "bridge_id": None,
-    "name": "mac",
-    "platform": "darwin",
-    "bridge_version": "0.1.0",
-    "herdr_version": "0.9.5",
-    "roots": ["/Users/me/projects"],
-    "projects_root": "/Users/me/projects",
-    "accounts": [],
-    "max_agents": 10,
-}
-
 
 class Bridges:
-    """Runs `mcp-gateway bridges …` against a fake agent-bridge answering /info."""
+    """Runs `mcp-gateway bridges …` against a fake agent-bridge answering /info. Not
+    fake_bridge.Hosts: the CLI is given any URL, and the token typed, before a registry
+    lists the host."""
 
     def __init__(self, tmp_path: Path, capsys: pytest.CaptureFixture):
         self.state_dir = tmp_path
