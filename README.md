@@ -160,3 +160,5 @@ gateway and an agent-bridge work together, bump both majors and release both.
 ## License
 
 [MIT](LICENSE)
+
+<!-- Throwaway: checks #304 CI path filters. -->
