@@ -6,10 +6,7 @@ import errno
 import hashlib
 import json
 import os
-import select
 import stat
-import subprocess
-import sys
 from contextlib import AbstractContextManager
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -30,6 +27,7 @@ from mcp_gateway.identity.rules import (
     MAX_TRIES_PER_SIGN_IN,
 )
 from mcp_gateway.infra.settings import Settings, StartupError
+from state_holder import assert_state_is_free, end, hold_state, started
 
 HOST = "mcp.example.com"
 RESOURCE = f"https://{HOST}/mcp"
@@ -1014,43 +1012,6 @@ def test_a_sign_in_that_cant_be_saved_changes_nothing(
     assert (store.tokens, store.clients) == (tokens, clients)
 
 
-HOLD_STATE = """
-import sys
-from pathlib import Path
-from mcp_gateway.app import create_app
-from mcp_gateway.infra.settings import Settings
-create_app(Settings(oauth_passphrase="p" * 16, state_dir=Path(sys.argv[1]),
-                    public_host="host"), check_hosts=False)
-print("started", flush=True)
-sys.stdin.read()
-"""
-
-
-def hold_state(state_dir: Path) -> subprocess.Popen:
-    """Another process with a gateway on `state_dir`; it ends when its stdin closes."""
-    return subprocess.Popen(
-        [sys.executable, "-c", HOLD_STATE, str(state_dir)],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-
-
-def started(holder: subprocess.Popen) -> bool:
-    """Whether the other process got the state, waiting at most 30 s rather than forever."""
-    ready, _, _ = select.select([holder.stdout], [], [], 30)
-    return bool(ready) and holder.stdout.readline() == "started\n"
-
-
-def end(holder: subprocess.Popen) -> None:
-    try:
-        holder.communicate("", timeout=30)
-    except subprocess.TimeoutExpired:
-        holder.kill()
-        holder.communicate()
-
-
 @pytest.mark.skipif(os.name != "posix", reason="no lock without fcntl")
 def test_a_second_process_cannot_use_the_same_state(tmp_path: Path) -> None:
     # oauth.json is read once and sign-ins and wrong-passphrase counts live in one process's
@@ -1067,14 +1028,6 @@ def test_a_second_process_cannot_use_the_same_state(tmp_path: Path) -> None:
     assert "oauth.json" not in str(error.value)
     # Once it has exited, the state is free again.
     assert_state_is_free(tmp_path)
-
-
-def assert_state_is_free(state_dir: Path) -> None:
-    holder = hold_state(state_dir)
-    try:
-        assert started(holder)
-    finally:
-        end(holder)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="no lock without fcntl")
