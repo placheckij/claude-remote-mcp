@@ -10,7 +10,7 @@ from agent_bridge.claude_args import session_id_in
 from agent_bridge.claude_process import claude_process
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrErrorCode, HerdrPane, ProcessInfo
-from agent_bridge.restore.plan import _NO_AGENT
+from agent_bridge.restore.state import NO_AGENT
 from agent_bridge.saved.models import SavedAgent
 
 
@@ -106,16 +106,16 @@ def _names_conversation(info: ProcessInfo, entry: SavedAgent) -> bool:
 
 
 async def _status_now(herdr: Herdr, pane: HerdrPane) -> str | None:
-    """The status herdr gives `pane`'s agent now, or _NO_AGENT; None when herdr can't say, or
+    """The status herdr gives `pane`'s agent now, or NO_AGENT; None when herdr can't say, or
     the pane id is another terminal's."""
     try:
         agent = await herdr.get_agent(pane.pane_id)
     except HerdrError as error:
-        return _NO_AGENT if error.code == HerdrErrorCode.AGENT_NOT_FOUND else None
+        return NO_AGENT if error.code == HerdrErrorCode.AGENT_NOT_FOUND else None
     if agent.terminal_id != pane.terminal_id:
         return None
     if not agent.agent:
-        return _NO_AGENT
+        return NO_AGENT
     return agent.agent_status
 
 

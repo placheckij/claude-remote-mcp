@@ -1,6 +1,7 @@
 """One restore: each saved agent that isn't running is started, kept for the next restart,
 forgotten, or taken as running in a pane herdr brought back. What's done with each is the
-plan's (`restore.plan`); here herdr is asked, panes closed and agents.json written."""
+plan's (`restore.plan`, `restore.resumed_plan`); here herdr is asked, panes closed and
+agents.json written."""
 
 import asyncio
 import logging
@@ -9,7 +10,7 @@ from agent_bridge.agents.lifecycle import Lifecycle
 from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrPane
-from agent_bridge.restore import agents_json, plan, probe
+from agent_bridge.restore import agents_json, plan, probe, resumed_plan
 from agent_bridge.restore.agents_json import _adopt, _forget, _keep_failed, _saved
 from agent_bridge.restore.found import _resumed_since, _terminal, _unclassified
 from agent_bridge.restore.plan import (
@@ -26,6 +27,7 @@ from agent_bridge.restore.probe import (
     _status_now,
     _still_there,
 )
+from agent_bridge.restore.resumed_plan import Ask
 from agent_bridge.restore.state import RunState
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.saved.snapshot import snapshot
@@ -190,44 +192,48 @@ class Restorer:
         settled, else the note for the start's line. `shell` is what herdr left where the
         agent was, closed when the start is held off. `earlier` is the start's note so far,
         for a pane found late."""
-        stopped = plan.resumed_stopped(entry, resumed, self.ledger)
+        stopped = resumed_plan.resumed_stopped(entry, resumed, self.ledger)
         if stopped is not None:
             return await self._settle(entry, stopped, state, earlier)
-        facts = plan.resumed_facts(entry, resumed, state, self.accounts.config_dir_of)
+        facts = resumed_plan.resumed_facts(
+            entry, resumed, state, self.accounts.config_dir_of
+        )
         exited = (
             await _claude_exited(self.herdr, resumed)
-            if facts.ask_exited
+            if facts.exited is Ask.EXITED
             else facts.exited
         )
-        unread = plan.unreadable_resume(entry, resumed, exited, state, shell)
+        unread = resumed_plan.unreadable_resume(entry, resumed, exited, state, shell)
         if unread is not None:
             return await self._carry(entry, unread, state, earlier)
-        kept = plan.keep_resumed(entry, resumed, facts, exited)
+        kept = resumed_plan.keep_resumed(entry, resumed, facts, exited)
         if kept is not None:
             return await self._settle(entry, kept, state, earlier)
-        status = plan.after_status(
-            entry, resumed, exited, await _status_now(self.herdr, resumed), state, shell
+        read = await _status_now(self.herdr, resumed)
+        shown = resumed_plan.shown_after_exit(
+            entry, resumed, exited, read, state, shell
         )
-        if isinstance(status, GoOn | KeepFailed):
-            return await self._carry(entry, status, state, earlier)
-        if plan.exited_now(status):
+        if shown is not None:
+            return await self._carry(entry, shown, state, earlier)
+        status = resumed_plan.status_after(exited, read)
+        if resumed_plan.exited_now(status):
             if await _idle_shell(self.herdr, resumed):
                 # A leftover shell: the agent starts even if it couldn't be closed.
                 closed, note = await _close(self.herdr, resumed, state)
             elif await _still_there(self.herdr, resumed):
                 return await self._carry(
                     entry,
-                    plan.not_idle_kept(entry, resumed, state, shell),
+                    resumed_plan.not_idle_kept(entry, resumed, state, shell),
                     state,
                     earlier,
                 )
             else:
                 closed, note = False, ""
         else:
-            busy = plan.busy_now(entry, resumed, status)
+            busy = resumed_plan.busy_now(entry, resumed, status)
             if busy is not None:
                 return await self._settle(entry, busy, state, earlier)
-            unread_note = plan.status_unread_note(resumed, status)
+            unread_note = resumed_plan.status_unread_note(resumed, status)
             if unread_note is not None:
                 closed, note = False, unread_note
             else:
@@ -239,13 +245,13 @@ class Restorer:
             if not closed and await _still_there(self.herdr, resumed):
                 return await self._settle(
                     entry,
-                    plan.still_running(entry, resumed, status, note),
+                    resumed_plan.still_running(entry, resumed, status, note),
                     state,
                     earlier,
                 )
         return await self._carry(
             entry,
-            plan.stopped_after_close(entry, resumed, closed, note, self.ledger),
+            resumed_plan.stopped_after_close(entry, resumed, closed, note, self.ledger),
             state,
             earlier,
         )
