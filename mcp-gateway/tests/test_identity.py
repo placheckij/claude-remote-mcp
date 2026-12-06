@@ -1017,10 +1017,10 @@ def test_a_sign_in_that_cant_be_saved_changes_nothing(
 HOLD_STATE = """
 import sys
 from pathlib import Path
+from mcp_gateway.app import create_app
 from mcp_gateway.infra.settings import Settings
-from mcp_gateway.identity import GatewayOAuth
-GatewayOAuth(Settings(oauth_passphrase="p" * 16, state_dir=Path(sys.argv[1]),
-                      public_host="host"))
+create_app(Settings(oauth_passphrase="p" * 16, state_dir=Path(sys.argv[1]),
+                    public_host="host"), check_hosts=False)
 print("started", flush=True)
 sys.stdin.read()
 """
@@ -1059,10 +1059,12 @@ def test_a_second_process_cannot_use_the_same_state(tmp_path: Path) -> None:
     holder = hold_state(tmp_path)
     try:
         assert started(holder)
-        with pytest.raises(RuntimeError, match="Another mcp-gateway process"):
-            GatewayOAuth(settings(tmp_path))
+        with pytest.raises(StartupError, match="Another mcp-gateway process") as error:
+            create_app(settings(tmp_path))
     finally:
         end(holder)
+    # The lock is the state folder's, not oauth.json's.
+    assert "oauth.json" not in str(error.value)
     # Once it has exited, the state is free again.
     assert_state_is_free(tmp_path)
 
@@ -1076,12 +1078,15 @@ def assert_state_is_free(state_dir: Path) -> None:
 
 
 @pytest.mark.skipif(os.name != "posix", reason="no lock without fcntl")
-def test_the_state_is_unlocked_at_shutdown(tmp_path: Path, clock: Clock) -> None:
-    with TestClient(
-        create_app(
-            settings(tmp_path), oauth=GatewayOAuth(settings(tmp_path), clock=clock)
-        )
-    ):
+def test_the_sign_in_alone_leaves_the_state_unlocked(tmp_path: Path) -> None:
+    # The gateway locks the state folder, not the part that keeps oauth.json.
+    GatewayOAuth(settings(tmp_path))
+    assert_state_is_free(tmp_path)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="no lock without fcntl")
+def test_the_state_is_unlocked_at_shutdown(tmp_path: Path) -> None:
+    with TestClient(create_app(settings(tmp_path))):
         pass
     assert_state_is_free(tmp_path)
 
@@ -1090,7 +1095,7 @@ def test_the_state_is_unlocked_at_shutdown(tmp_path: Path, clock: Clock) -> None
 def test_the_state_is_unlocked_when_it_cant_be_read(tmp_path: Path) -> None:
     (tmp_path / "oauth.json").write_text("{not json")
     with pytest.raises(RuntimeError):
-        GatewayOAuth(settings(tmp_path))
+        create_app(settings(tmp_path))
     (tmp_path / "oauth.json").unlink()
     assert_state_is_free(tmp_path)
 
@@ -1118,7 +1123,7 @@ def test_a_lock_that_fails_otherwise_is_not_blamed_on_another_process(
     with pytest.raises(
         StartupError, match=r"Can't lock .*oauth\.lock .*No locks available"
     ):
-        GatewayOAuth(settings(tmp_path))
+        create_app(settings(tmp_path))
 
 
 @pytest.mark.skipif(
@@ -1133,7 +1138,7 @@ def test_a_lock_file_the_gateway_cant_open_says_whose_it_must_be(
     with pytest.raises(
         StartupError, match="must belong to the user mcp-gateway runs as"
     ):
-        GatewayOAuth(settings(tmp_path))
+        create_app(settings(tmp_path))
 
 
 @pytest.mark.skipif(
@@ -1158,4 +1163,4 @@ def test_a_state_dir_that_cant_be_made_says_so(tmp_path: Path) -> None:
     with pytest.raises(
         StartupError, match="MCP_GATEWAY_STATE_DIR must be a writable folder"
     ):
-        GatewayOAuth(settings(tmp_path / "file" / "state"))
+        create_app(settings(tmp_path / "file" / "state"))

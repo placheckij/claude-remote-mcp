@@ -47,7 +47,7 @@ class Deliverer:
         max_in_flight: int = MAX_IN_FLIGHT,
         first_seq: int = 0,
     ):
-        self.state = state
+        self._state = state
         self.gateway_run = str(uuid.uuid4())
         self._clock = clock
         self._timeout_s = timeout_s
@@ -66,7 +66,7 @@ class Deliverer:
 
     def request(self, tool: str, arguments: dict) -> str | None:
         """Call start: the call's id if the service wants this tool at all, else None."""
-        registration = self.state.registration()
+        registration = self._state.registration()
         if registration is None:
             return None
         wants_request = registration.wants(tool, "request")
@@ -83,7 +83,7 @@ class Deliverer:
 
     def response(self, call_id: str, tool: str, ok: bool, text: str) -> None:
         """Call end, with the reply the caller got or its error."""
-        registration = self.state.registration()
+        registration = self._state.registration()
         if registration is None or not registration.wants(tool, "response"):
             return
         fields = {

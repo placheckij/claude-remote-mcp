@@ -93,10 +93,11 @@ def make_deliverer(
     first_seq: int = 0,
     handler: Callable[[httpx.Request], Awaitable[httpx.Response]] | None = None,
     clock: Callable[[], float] | None = None,
+    url: str = URL,
     **options,
 ) -> tuple[Deliverer, list[httpx.Request]]:
     state = WebhookState(tmp_path / "webhook.json")
-    state.register(Registration(url=URL, secret=SECRET, tools=tools))
+    state.register(Registration(url=url, secret=SECRET, tools=tools))
     posts: list[httpx.Request] = []
 
     async def record(request: httpx.Request) -> httpx.Response:
@@ -251,9 +252,8 @@ async def test_a_dead_consumer_is_logged_at_most_once_a_minute(
 
 @pytest.mark.asyncio
 async def test_a_bad_url_is_counted_not_raised(tmp_path: Path, caplog) -> None:
-    deliverer, _ = make_deliverer(tmp_path, tools={"list_agents": "request"})
-    deliverer.state.register(
-        Registration(url="not a url", secret=SECRET, tools={"list_agents": "request"})
+    deliverer, _ = make_deliverer(
+        tmp_path, tools={"list_agents": "request"}, url="not a url"
     )
     with caplog.at_level(logging.WARNING, logger="mcp_gateway.events"):
         deliverer.request("list_agents", {})

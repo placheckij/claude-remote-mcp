@@ -25,9 +25,9 @@ from gateway_client import (
     tools,
 )
 from mcp_gateway.bridge import AgentBridge
-from mcp_gateway.identity import GatewayOAuth
 from mcp_gateway.infra.logging import LevelFormatter
 from mcp_gateway.infra.settings import Settings
+from mcp_gateway.infra.state_lock import StateDirLock
 from mcp_gateway.server import main
 
 
@@ -74,7 +74,7 @@ def test_a_failed_shutdown_still_closes_the_hosts_and_unlocks_the_state(
         pass
     assert made and all(bridge.client.is_closed for bridge in made)
     # The state folder is free: another gateway can start on it.
-    GatewayOAuth(SETTINGS.model_copy(update={"state_dir": tmp_path})).close()
+    StateDirLock(tmp_path).release()
 
 
 def test_closes_the_agent_bridge_client_on_shutdown(

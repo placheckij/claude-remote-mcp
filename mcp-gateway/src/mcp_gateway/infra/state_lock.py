@@ -1,5 +1,6 @@
 """The state folder's lock, which keeps a second mcp-gateway process off the same state
-(see the identity package's docstring), and the advice for a folder it can't use."""
+(see the identity package's docstring), and the advice for a folder it can't use. The
+composition root (app.py) takes it before reading any state file."""
 
 import errno
 import os
@@ -51,8 +52,8 @@ def _lock(state_dir: Path) -> int | None:
             raise StartupError(f"Can't lock {path} ({error.strerror}).") from None
         raise StartupError(
             f"Another mcp-gateway process is using {state_dir}. Run one process only (no "
-            "uvicorn --workers): each reads oauth.json only at startup and keeps sign-ins and "
-            "wrong-passphrase counts in its memory."
+            "uvicorn --workers): each keeps sign-ins, tokens and wrong-passphrase counts in "
+            "its memory."
         ) from None
     return lock
 

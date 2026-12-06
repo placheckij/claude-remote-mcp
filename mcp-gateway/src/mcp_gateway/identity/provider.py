@@ -25,7 +25,6 @@ from mcp_gateway.identity.sign_in import SignIn, _remember
 from mcp_gateway.identity.tokens import TokenStore
 from mcp_gateway.infra.json_state import Disk
 from mcp_gateway.infra.settings import Settings
-from mcp_gateway.infra.state_lock import StateDirLock
 
 
 class GatewayOAuth:
@@ -43,17 +42,12 @@ class GatewayOAuth:
         self.resource_metadata_url = (
             f"{self.issuer}/.well-known/oauth-protected-resource/mcp"
         )
-        self._lock = StateDirLock(settings.state_dir)
-        try:
-            self.store = TokenStore(
-                settings.state_dir / "oauth.json",
-                clock,
-                settings.refresh_token_days * 24 * 3600,
-                disk,
-            )
-        except BaseException:
-            self.close()
-            raise
+        self.store = TokenStore(
+            settings.state_dir / "oauth.json",
+            clock,
+            settings.refresh_token_days * 24 * 3600,
+            disk,
+        )
         self._new_clients: OrderedDict[str, OAuthClientInformationFull] = OrderedDict()
         self._codes: OrderedDict[str, AuthorizationCode] = OrderedDict()
         self.sign_in = SignIn(
@@ -75,10 +69,6 @@ class GatewayOAuth:
             ),
             revocation_options=RevocationOptions(enabled=True),
         )
-
-    def close(self) -> None:
-        """Unlocks the state folder, at shutdown or when starting fails."""
-        self._lock.release()
 
     # --- Clients ----------------------------------------------------------------------
 

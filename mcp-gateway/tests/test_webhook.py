@@ -126,9 +126,13 @@ class Hook:
             self.posts.append(request)
             return httpx.Response(self.status)
 
-        deliverer = Deliverer(self.state, transport=httpx.MockTransport(answer))
         settings = SETTINGS.model_copy(update={"state_dir": state_dir})
-        self.app = create_app(settings, deliverer=deliverer)
+        self.app = create_app(
+            settings,
+            make_deliverer=lambda state: Deliverer(
+                state, transport=httpx.MockTransport(answer)
+            ),
+        )
 
     def client(self, peer: tuple[str, int] = LAN) -> TestClient:
         # Not entered: the routes need no lifespan, which the MCP app allows only once.
@@ -303,13 +307,16 @@ class Gateway:
                 await asyncio.Event().wait()
             return httpx.Response(204)
 
-        self.deliverer = Deliverer(
-            WebhookState(state_dir / "webhook.json"),
-            transport=httpx.MockTransport(consume),
-        )
+        def make_deliverer(state: WebhookState) -> Deliverer:
+            self.webhook = state
+            return Deliverer(state, transport=httpx.MockTransport(consume))
+
         settings = SETTINGS.model_copy(update={"state_dir": state_dir})
         app = create_app(
-            settings, self.hosts.connect, check_hosts=False, deliverer=self.deliverer
+            settings,
+            self.hosts.connect,
+            check_hosts=False,
+            make_deliverer=make_deliverer,
         )
         self.client = TestClient(app, base_url=f"https://{HOST}", client=CLOUDFLARED)
         # Entered: the POSTs run on the app's event loop, which lasts as long as its lifespan.
@@ -321,7 +328,7 @@ class Gateway:
         self.client.__exit__(None, None, None)
 
     def subscribe(self, tools: dict, url: str = URL, secret: str = SECRET) -> None:
-        self.deliverer.state.register(Registration(url=url, secret=secret, tools=tools))
+        self.webhook.register(Registration(url=url, secret=secret, tools=tools))
 
     def consumer_hangs(self) -> None:
         self.hanging = True

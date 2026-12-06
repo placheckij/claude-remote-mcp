@@ -12,7 +12,6 @@ import mcp_gateway
 from mcp_gateway.app import create_app
 from mcp_gateway.edge import ZoneGate
 from mcp_gateway.edge.caller import Caller, Zone
-from mcp_gateway.identity import GatewayOAuth
 from mcp_gateway.infra.settings import Settings
 
 
@@ -111,11 +110,7 @@ def routes(tmp_path: Path) -> tuple[list[str], list[str]]:
         state_dir=tmp_path,
         public_host="mcp.example.com",
     )
-    oauth = GatewayOAuth(settings)
-    try:
-        gate = create_app(settings, oauth=oauth, check_hosts=False)
-    finally:
-        oauth.close()
+    gate = create_app(settings, check_hosts=False)
     assert isinstance(gate, ZoneGate)
     behind: Any = gate.app
     # BearerAuth and McpGuard each keep the app behind them as `app`.
