@@ -4,7 +4,7 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, Field
 
-from mcp_gateway.fleet.ids import AGENT_ID
+from mcp_gateway.fleet.ids import AGENT_ID, HOST_NAME
 from mcp_gateway.infra.time_budget import MAX_WAIT_SECONDS
 
 # Checked here so nothing else (paths, query strings, options) ends up in the bridge's URL.
@@ -21,6 +21,24 @@ WaitSeconds = Annotated[
         ge=5,
         le=MAX_WAIT_SECONDS,
         description=f"How long to wait for the agent to finish, at most {MAX_WAIT_SECONDS} s.",
+    ),
+]
+# list_agents' and emergency_broadcast's filters (operations.agent_filter).
+HostFilter = Annotated[
+    str | None,
+    Field(
+        pattern=f"^{HOST_NAME}$",
+        description="Only this agent host's agents, as list_agents names it.",
+    ),
+]
+ProjectFilter = Annotated[
+    str | None,
+    # Not blank: a filter that strips to nothing would quietly pick every agent.
+    Field(
+        min_length=1,
+        max_length=200,
+        pattern=r"\S",
+        description='Only agents in this project folder, e.g. "webapp".',
     ),
 ]
 OWNER = "owner"

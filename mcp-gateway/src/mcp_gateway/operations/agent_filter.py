@@ -1,22 +1,20 @@
-"""What several tools use: the project and account filter."""
+"""Which agents list_agents and emergency_broadcast are about: their project and account
+filters. How a filter is said is speech.filter_words'."""
 
 from mcp_gateway.bridge import Agent
 from mcp_gateway.operations.speech import folder
 
 
-class _Wanted:
-    """list_agents' project and account filters; reads as their words, e.g. " in webapp"."""
+class AgentFilter:
+    """Agents in `project` (as listed, or by full path) on `account`; None for any."""
 
-    def __init__(self, project: str | None, account: str | None):
+    def __init__(self, project: str | None, account: str | None = None):
         project, account = (project or "").strip(), (account or "").strip()
         # "webapp/" is webapp; "/" stays, as an absolute path outside every project starts with
         # it. Windows paths are compared with "/" too.
         slashed = project.replace("\\", "/")
         self.project = (slashed.rstrip("/") or slashed).lower() or None
         self.account = account.lower() or None
-        words = [f"in {project}"] if project else []
-        words += [f"on the {account} account"] if account else []
-        self.words = " ".join(words)
 
     def matches(self, agent: Agent) -> bool:
         if not self.in_project(agent):
@@ -31,9 +29,3 @@ class _Wanted:
         places = [folder(agent), agent.cwd or ""]
         places = [place.replace("\\", "/").lower() for place in places]
         return any(place == self.project or place.startswith(below) for place in places)
-
-    def __bool__(self) -> bool:
-        return bool(self.words)
-
-    def __str__(self) -> str:
-        return f" {self.words}" if self.words else ""
