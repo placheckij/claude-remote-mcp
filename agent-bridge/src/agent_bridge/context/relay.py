@@ -23,6 +23,7 @@ from pathlib import Path
 
 from agent_bridge.context.files import context_file
 from agent_bridge.infra import atomic
+from agent_bridge.infra.paths import Paths
 from agent_bridge.infra.platform import Os, current
 
 RELAY = "agent-bridge-statusline"
@@ -44,7 +45,9 @@ def decode(value: str) -> str | None:
 def config_dir() -> Path:
     """The Claude config the status line runs for: Claude Code passes its environment on."""
     configured = os.environ.get("CLAUDE_CONFIG_DIR")
-    return Path(configured).expanduser() if configured else Path.home() / ".claude"
+    if configured:
+        return Path(configured).expanduser()
+    return Paths.from_environment().claude_config
 
 
 def save(data: bytes, config: Path) -> None:

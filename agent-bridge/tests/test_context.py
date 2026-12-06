@@ -175,6 +175,14 @@ needs_bash = pytest.mark.skipif(
 )
 
 
+def test_the_relay_without_claude_config_dir_runs_for_the_default_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, set_home: Callable[[Path], None]
+) -> None:
+    set_home(tmp_path)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    assert context.config_dir() == tmp_path / ".claude"
+
+
 @needs_bash
 def test_the_relay_saves_then_runs_the_status_line_with_the_same_input(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str]

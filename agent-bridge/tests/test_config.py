@@ -223,6 +223,14 @@ def test_reads_accounts_as_json(env: pytest.MonkeyPatch, tmp_path: Path) -> None
     assert Accounts.from_settings(settings).for_folder(Path("/elsewhere")) is None
 
 
+def test_accounts_configs_end_with_the_default_config(
+    tmp_path: Path, set_home: Callable[[Path], None]
+) -> None:
+    set_home(tmp_path)
+    agents = tmp_path / ".claude-agents"
+    assert Accounts({}, agents).configs() == [agents, tmp_path / ".claude"]
+
+
 @pytest.mark.parametrize(
     ("accounts", "problem"),
     [

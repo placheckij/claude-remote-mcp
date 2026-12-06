@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from agent_bridge.agents.errors import UnknownAccount
+from agent_bridge.infra.paths import Paths
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.settings import Account, Settings
 
@@ -91,7 +92,7 @@ class Accounts:
 
     def configs(self) -> list[Path]:
         """Every Claude config an agent here may run on: the agents', each account's, the default."""
-        default = Path.home() / ".claude"
+        default = Paths.from_environment().claude_config
         configs = [
             self.default_config_dir,
             *(a.config_dir for a in self.accounts.values()),
