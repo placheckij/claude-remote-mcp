@@ -194,7 +194,7 @@ def test_a_state_folder_it_cant_use_is_one_line(bridges: Bridges) -> None:
     assert (
         code == 1
         and err.startswith("Can't use ")
-        and err.endswith("bridges.lock (Permission denied).\n")
+        and err.endswith("bridges.json.lock (Permission denied).\n")
     )
     assert err.count("\n") == 1
 

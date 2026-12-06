@@ -2,9 +2,9 @@
 agent-bridge, each with its own token.
 
 `mcp-gateway bridges` (cli/) changes the file while the gateway runs. So every change
-takes bridges.lock and starts from the file as it is on disk, and the gateway reloads the
-file when it sees it changed (reload()). Enrolled bridges (enrollment/self_service.py) change
-their own records by their bridge_id.
+takes bridges.json.lock and starts from the file as it is on disk, and the gateway reloads
+the file when it sees it changed (reload()). Enrolled bridges (enrollment/self_service.py)
+change their own records by their bridge_id.
 """
 
 import logging
@@ -104,7 +104,7 @@ class Registry:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time):
         self.path = path
         self.clock = clock
-        self._file = JsonState(path, _File, lock="bridges.lock")
+        self._file = JsonState(path, _File, locked=True)
         self.bridges, self._stamp = self._read()
         # The bridges as the file had them when last read, under any /info kept in memory.
         self._on_disk = self.bridges

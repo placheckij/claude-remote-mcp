@@ -51,7 +51,7 @@ class TokenStore:
         self.revocation_at_risk = False
         # Written on one line, as oauth.json always was. No lock file: this process holds
         # the state folder's lock (StateDirLock), and no other process changes the file.
-        self._file = JsonState(path, _State, indent=None, lock=None, disk=disk)
+        self._file = JsonState(path, _State, indent=None, locked=False, disk=disk)
         # The last process's final save may not be on disk yet, and nothing here says
         # whether it was a revocation: if the folder won't sync now, assume it was.
         if path.parent.exists():

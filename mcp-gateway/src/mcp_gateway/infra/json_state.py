@@ -1,8 +1,8 @@
 """One JSON state file, which the gateway and `mcp-gateway …` (cli/) may both change: read
 and checked against its pydantic model, written whole beside the old one and renamed over
-it, changed under the lock file its owner names, and stamped so a change by another process
-shows. A write or delete is synced, file and folder, so a power cut can't undo it. What a
-missing or invalid file means is up to its owner."""
+it, changed under its lock file (`<name>.lock` beside it), and stamped so a change by
+another process shows. A write or delete is synced, file and folder, so a power cut can't
+undo it. What a missing or invalid file means is up to its owner."""
 
 import contextlib
 import json
@@ -86,25 +86,31 @@ class JsonState(Generic[Model]):
         model: type[Model],
         indent: int | None = 2,
         *,
-        lock: str | None,
+        locked: bool,
         disk: Disk | None = None,
     ):
-        """`lock` names the lock file beside `path`, or is None for a file that only one
-        process ever changes."""
-        if lock == STATE_DIR_LOCK:
-            raise ValueError(f"{lock} is the state folder's lock (StateDirLock)")
+        """`locked`: changed under `<name>.lock` beside `path`; False for a file that only
+        one process ever changes."""
         self.path = path
         self.model = model
         # None: all on one line.
         self.indent = indent
-        self.lock_path = None if lock is None else path.with_name(lock)
+        # Until #313: also the previous version's lock (bridges.lock for bridges.json), so
+        # a process still running it is kept out. Taken in this order, after the new one.
+        lock_paths = (path.with_name(f"{path.name}.lock"), path.with_suffix(".lock"))
+        if locked and lock_paths[1].name == STATE_DIR_LOCK:
+            raise ValueError(
+                f"{lock_paths[1]} is the state folder's lock (StateDirLock)"
+            )
+        # Without a suffix both are one file, which must be taken only once.
+        self.lock_paths = tuple(dict.fromkeys(lock_paths)) if locked else ()
         self.disk = disk or Disk()
 
     def locked(self) -> AbstractContextManager[None]:
-        """Holds the lock file, for a change that reads the file and writes it back."""
-        if self.lock_path is None:
+        """Holds the lock files, for a change that reads the file and writes it back."""
+        if not self.lock_paths:
             raise RuntimeError(f"{self.path} has no lock file")
-        return _locked(self.lock_path)
+        return _locked(self.lock_paths)
 
     def read(self) -> Model | None:
         """The file's state, or None if there is no file. Raises InvalidState, or OSError
@@ -182,7 +188,15 @@ class JsonState(Generic[Model]):
 
 
 @contextlib.contextmanager
-def _locked(lock_path: Path) -> Iterator[None]:
+def _locked(lock_paths: tuple[Path, ...]) -> Iterator[None]:
+    with contextlib.ExitStack() as held:
+        for lock_path in lock_paths:
+            held.enter_context(_lock(lock_path))
+        yield
+
+
+@contextlib.contextmanager
+def _lock(lock_path: Path) -> Iterator[None]:
     lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock = os.open(lock_path, os.O_RDWR | os.O_CREAT | NOFOLLOW, 0o600)
     try:

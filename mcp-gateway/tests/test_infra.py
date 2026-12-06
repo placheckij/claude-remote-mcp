@@ -18,7 +18,7 @@ class Record(BaseModel):
 
 
 def state(tmp_path: Path, disk: FlakyDisk | None = None) -> JsonState[Record]:
-    return JsonState(tmp_path / "record.json", Record, lock="record.lock", disk=disk)
+    return JsonState(tmp_path / "record.json", Record, locked=True, disk=disk)
 
 
 posix_only = pytest.mark.skipif(
@@ -75,23 +75,34 @@ def test_a_write_leaves_no_temporary_file_and_is_private(tmp_path: Path) -> None
         assert (tmp_path / "record.json").stat().st_mode & 0o777 == 0o600
 
 
-@pytest.mark.skipif(os.name != "posix", reason="no lock without fcntl")
-def test_the_lock_file_is_held_while_locked(tmp_path: Path) -> None:
+def held(lock: Path) -> bool:
+    """Whether another holder has `lock`."""
     import fcntl
 
-    file = state(tmp_path)
-    with file.locked():
-        other = os.open(tmp_path / "record.lock", os.O_RDWR)
-        try:
-            with pytest.raises(BlockingIOError):
-                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        finally:
-            os.close(other)
-    other = os.open(tmp_path / "record.lock", os.O_RDWR)
+    other = os.open(lock, os.O_RDWR)
     try:
         fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
     finally:
         os.close(other)
+    return False
+
+
+@pytest.mark.skipif(os.name != "posix", reason="no lock without fcntl")
+def test_the_lock_files_are_held_while_locked(tmp_path: Path) -> None:
+    # record.json.lock, and record.lock, the name a process of the previous version takes.
+    locks = [tmp_path / "record.json.lock", tmp_path / "record.lock"]
+    with state(tmp_path).locked():
+        assert [held(lock) for lock in locks] == [True, True]
+    assert [held(lock) for lock in locks] == [False, False]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="no lock without fcntl")
+def test_a_file_without_a_suffix_takes_its_lock_once(tmp_path: Path) -> None:
+    # Both names are record.lock: taking it twice would wait on itself.
+    with JsonState(tmp_path / "record", Record, locked=True).locked():
+        assert held(tmp_path / "record.lock")
 
 
 @posix_only
@@ -168,7 +179,7 @@ def test_a_delete_that_fails_raises_and_keeps_the_file(tmp_path: Path) -> None:
 
 
 def test_a_file_without_a_lock_cant_be_locked(tmp_path: Path) -> None:
-    file = JsonState(tmp_path / "record.json", Record, lock=None)
+    file = JsonState(tmp_path / "record.json", Record, locked=False)
     with pytest.raises(RuntimeError, match="no lock file"):
         file.locked()
 
@@ -176,7 +187,7 @@ def test_a_file_without_a_lock_cant_be_locked(tmp_path: Path) -> None:
 def test_the_state_folders_lock_cant_be_a_files_lock(tmp_path: Path) -> None:
     # oauth.json's lock by the old naming would be the lock StateDirLock holds.
     with pytest.raises(ValueError, match=r"oauth\.lock"):
-        JsonState(tmp_path / "oauth.json", Record, lock="oauth.lock")
+        JsonState(tmp_path / "oauth.json", Record, locked=True)
 
 
 def test_a_secret_is_kept_as_its_sha256() -> None:
