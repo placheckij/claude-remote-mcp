@@ -79,6 +79,26 @@ def test_a_failed_shutdown_still_closes_the_hosts_and_unlocks_the_state(
         assert_state_is_free(tmp_path)
 
 
+def test_a_failed_startup_still_closes_the_hosts_and_unlocks_the_state(
+    hosts: Hosts,
+    fake: FakeAgentBridge,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @contextlib.asynccontextmanager
+    async def fail(self):
+        raise RuntimeError("the session manager failed to start")
+        yield
+
+    monkeypatch.setattr(StreamableHTTPSessionManager, "run", fail)
+    made = bridges_made(hosts, monkeypatch)
+    with pytest.raises(RuntimeError, match="failed to start"), gateway(hosts):
+        pytest.fail("the gateway started")
+    assert made and all(bridge.client.is_closed for bridge in made)
+    if os.name == "posix":  # Elsewhere there is no lock.
+        assert_state_is_free(tmp_path)
+
+
 def test_closes_the_agent_bridge_client_on_shutdown(
     hosts: Hosts, fake: FakeAgentBridge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
