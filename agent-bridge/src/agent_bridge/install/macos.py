@@ -12,7 +12,7 @@ import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from agent_bridge.herdr.server import server_running
 from agent_bridge.infra.paths import Paths
@@ -30,7 +30,7 @@ from agent_bridge.install.flow import (
     stable_command,
 )
 from agent_bridge.install.herdr_start import start_and_wait
-from agent_bridge.install.platform import Command
+from agent_bridge.install.platform import Command, Platform
 
 __all__ = [
     "HERDR_LABEL",
@@ -477,3 +477,8 @@ class MacPlatform:
 
 def system() -> MacSystem:
     return MacSystem()
+
+
+if TYPE_CHECKING:
+    # current_platform() answers a bare Platform: this has mypy check that MacPlatform fits.
+    _: Platform[System] = MacPlatform()

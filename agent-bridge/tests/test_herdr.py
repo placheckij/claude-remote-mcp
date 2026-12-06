@@ -255,10 +255,10 @@ def test_bad_output_names_no_values() -> None:
         asyncio.run(client.get_agent("w1:p1"))
 
     assert raised.value.code == "bad_output"
-    assert "agent.pane_id" in raised.value.message
-    assert "agent get" in raised.value.message
-    assert "secret" not in raised.value.message
-    assert "7" not in raised.value.message
+    # Names the field and the command only: none of the values herdr answered with.
+    assert raised.value.message == (
+        "herdr's answer to agent get lacks what the bridge reads: agent.pane_id"
+    )
 
 
 def test_a_server_status_without_what_the_bridge_reads_is_bad_output() -> None:

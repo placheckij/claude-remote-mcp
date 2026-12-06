@@ -5,7 +5,9 @@ from agent_bridge.agents.ledger import StopLedger, StopMark
 from agent_bridge.agents.models import RemoteControl, StartedAgent
 from agent_bridge.app import build_services
 from agent_bridge.herdr import Herdr
+from agent_bridge.restore.run import Restorer
 from agent_bridge.saved.models import SavedAgent
+from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.settings import Settings
 from fakes import FakeRunner
 
@@ -136,12 +138,30 @@ def test_services_share_one_roster_policy_and_ledger(tmp_path: Path) -> None:
     assert services.projects.access is services.access
     assert lifecycle.trust is services.trust
     assert isinstance(lifecycle.ledger, StopLedger)
-    # The views are the ledger's own sets, which the restore reads live.
-    assert lifecycle.ledger.stopped is lifecycle.ledger.stopped
-    assert lifecycle.ledger.stopped_sessions is lifecycle.ledger.stopped_sessions
-    assert (
-        lifecycle.ledger.unforgotten_sessions is lifecycle.ledger.unforgotten_sessions
+
+
+def test_the_restore_reads_the_lifecycles_ledger_live(tmp_path: Path) -> None:
+    settings = Settings(token=TOKEN, allowed_roots=(tmp_path.resolve(),))
+    herdr = Herdr(runner=FakeRunner({}))
+    services = build_services(settings, herdr, "b1")
+    lifecycle = services.lifecycle
+    restorer = Restorer(
+        herdr, lifecycle, services.accounts, SavedAgentsStore(tmp_path / "agents.json")
     )
+    # Taken before any change: the views are the ledger's own sets, not copies.
+    stopped = restorer.ledger.stopped
+    stopped_sessions = restorer.ledger.stopped_sessions
+    unforgotten = restorer.ledger.unforgotten_sessions
+
+    # A stop through the lifecycle, which couldn't forget its entry...
+    lifecycle.ledger.begin_stop("t1", "s1")
+    lifecycle.ledger.forget_failed("s1")
+    # ...and a restore that couldn't rewrite one.
+    restorer.ledger.mark_stopped("t2")
+
+    assert stopped == lifecycle.ledger.stopped == {"t1", "t2"}
+    assert stopped_sessions == {"s1"}
+    assert unforgotten == {"s1"}
 
 
 def test_remote_control_values_are_the_wires() -> None:

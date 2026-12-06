@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from agent_bridge import settings as settings_module
 from agent_bridge.agents.errors import AgentError
 from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.agents.policy.trust import Trust
@@ -38,6 +39,7 @@ def test_policy_is_built_from_settings(tmp_path: Path) -> None:
 
 
 def test_settings_holds_only_settings() -> None:
+    # Module functions once, now the policy's: neither the module nor the class has them.
     for name in (
         "account_for",
         "account_using",
@@ -45,6 +47,7 @@ def test_settings_holds_only_settings() -> None:
         "claude_env",
         "_same_config",
     ):
+        assert not hasattr(settings_module, name), name
         assert not hasattr(Settings, name), name
 
 

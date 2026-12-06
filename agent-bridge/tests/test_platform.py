@@ -322,23 +322,88 @@ def test_an_unknown_os_has_no_platform(monkeypatch: pytest.MonkeyPatch) -> None:
     assert upgrade.RealSystem().os is None
 
 
-ALLOWED = ("infra/platform.py", "install/macos.py", "install/linux.py")
+# The places that may read sys.platform: a file and the function (or class.method) in it,
+# "<module>" for its top level. mypy narrows on sys.platform only where it is read itself.
+ALLOWED = {
+    ("infra/platform.py", "current"),
+    ("infra/platform.py", "is_superuser"),
+    ("infra/platform.py", "platform_name"),
+    ("infra/platform.py", "<module>"),
+    ("infra/platform.py", "short_path"),
+    ("install/linux.py", "LinuxSystem.user"),
+    ("install/macos.py", "MacSystem.domain"),
+    ("install/windows/machine/registry.py", "_Registry.lasting_settings"),
+    ("install/windows/machine/sessions.py", "_session"),
+    ("install/windows/machine/sessions.py", "_session_info"),
+    ("install/windows/machine/shell.py", "_oem"),
+}
+
+
+def sys_platform_reads(source: str) -> list[tuple[str, int]]:
+    """Where `source` reads sys.platform, as (scope, line): through `sys` under any name, or
+    imported by name with `from sys import platform`."""
+    found: list[tuple[str, int]] = []
+
+    def visit(node: ast.AST, scope: str, sys_names: frozenset[str]) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = scope
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                inner = child.name if scope == "<module>" else f"{scope}.{child.name}"
+            if isinstance(child, ast.ImportFrom) and child.module == "sys":
+                if any(alias.name == "platform" for alias in child.names):
+                    found.append((scope, child.lineno))
+            elif (
+                isinstance(child, ast.Attribute)
+                and child.attr == "platform"
+                and isinstance(child.value, ast.Name)
+                and child.value.id in sys_names
+            ):
+                found.append((scope, child.lineno))
+            visit(child, inner, sys_names)
+
+    tree = ast.parse(source)
+    sys_names = frozenset(
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "sys"
+    )
+    visit(tree, "<module>", sys_names)
+    return found
+
+
+def test_sys_platform_reads_finds_each_way_to_read_it() -> None:
+    source = (
+        "import sys\n"
+        "import sys as system\n"
+        "from sys import platform\n"
+        "WINDOWS = sys.platform == 'win32'\n"
+        "class Host:\n"
+        "    def name(self):\n"
+        "        return system.platform\n"
+        "def other(sys):\n"
+        "    return platform\n"
+    )
+
+    assert sys_platform_reads(source) == [
+        ("<module>", 3),
+        ("<module>", 4),
+        ("Host.name", 7),
+    ]
 
 
 def test_no_sys_platform_outside_the_platform_code() -> None:
     found = []
+    used = set()
     for path in sorted(SRC.rglob("*.py")):
         relative = path.relative_to(SRC).as_posix()
-        if relative in ALLOWED or relative.startswith("install/windows/"):
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        found += [
-            f"{relative}:{node.lineno}"
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Attribute)
-            and node.attr == "platform"
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "sys"
-        ]
+        for scope, line in sys_platform_reads(path.read_text(encoding="utf-8")):
+            if (relative, scope) in ALLOWED:
+                used.add((relative, scope))
+            else:
+                found.append(f"{relative}:{line} ({scope})")
 
     assert found == []
+    # No place stays allowed after it stops reading sys.platform.
+    assert ALLOWED - used == set()

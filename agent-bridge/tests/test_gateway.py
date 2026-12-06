@@ -1,6 +1,7 @@
 """The gateway client, its reply check and the address keeper."""
 
 import asyncio
+import logging
 from pathlib import Path
 
 import httpx
@@ -163,3 +164,116 @@ def test_the_keeper_writes_the_name_through_its_store(
     state = store.load()
     assert state is not None and state.gateway is not None
     assert state.gateway.name == "studio"
+
+
+KEEPER_LOG = "agent_bridge.gateway.address"
+
+
+def run_keeper(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answers: list
+) -> tuple[list[float], int, State | None]:
+    """Runs a keeper against `answers`, one per try (an exception is raised by the
+    transport). Returns the delays it slept, the tries it made and the state after."""
+    slept: list[float] = []
+
+    async def sleep(delay: float) -> None:
+        slept.append(delay)
+
+    monkeypatch.setattr(gateway.address.asyncio, "sleep", sleep)
+    tries = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        tries.append(request)
+        reply = answers.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    serve(monkeypatch, answer)
+    store = HostStateStore(tmp_path / "state.json")
+    enrolled = Gateway(url=URL, gateway_id="g", name="mac")
+    store.save(State(bridge_id="b" * 32, gateway=enrolled))
+    keeper = AddressKeeper(
+        GatewayClient(URL, "t"), enrolled, "b" * 32, "http://h:1", store
+    )
+
+    asyncio.run(keeper.run())
+
+    return slept, len(tries), store.load()
+
+
+def keeper_logs(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
+    return [
+        (record.levelname, record.getMessage())
+        for record in caplog.records
+        if record.name == KEEPER_LOG
+    ]
+
+
+def failure(status: int, code: str = "bridge_unreachable") -> httpx.Response:
+    return httpx.Response(status, json={"error": {"code": code, "message": "x"}})
+
+
+def test_the_keeper_tries_again_after_a_passing_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    answers = [
+        failure(502),
+        httpx.ConnectError("refused"),
+        httpx.Response(200, json={**GOOD, "name": "studio"}),
+    ]
+
+    caplog.set_level(logging.INFO, logger=KEEPER_LOG)
+
+    slept, tries, state = run_keeper(monkeypatch, tmp_path, answers)
+
+    # Each try after its delay, the first too: this bridge may not listen yet.
+    assert slept == [1, 2, 4]
+    assert tries == 3
+    assert state is not None and state.gateway is not None
+    assert state.gateway.name == "studio"
+    assert keeper_logs(caplog) == [
+        ("INFO", f"The gateway at {URL} has this host as studio, at http://h:1.")
+    ]
+
+
+def test_the_keeper_gives_up_after_its_last_try(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger=KEEPER_LOG)
+
+    slept, tries, state = run_keeper(monkeypatch, tmp_path, [failure(502)] * 5)
+
+    assert slept == list(gateway.address.REPORT_DELAYS) == [1, 2, 4, 8, 16]
+    assert tries == 5
+    assert state is not None and state.gateway is not None
+    assert state.gateway.name == "mac"
+    assert keeper_logs(caplog) == [
+        (
+            "WARNING",
+            f"Couldn't tell the gateway at {URL} this host's address (x). agent-bridge "
+            f"works on, but the gateway may not reach it. {gateway.enrollment.ENROLL_AGAIN}",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status", "code"), [(401, "unauthorized"), (404, "not_enrolled")]
+)
+def test_the_keeper_gives_up_at_once_when_trying_again_cant_help(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+    code: str,
+) -> None:
+    caplog.set_level(logging.INFO, logger=KEEPER_LOG)
+
+    slept, tries, state = run_keeper(monkeypatch, tmp_path, [failure(status, code)])
+
+    assert (slept, tries) == ([1], 1)
+    assert state is not None and state.gateway is not None
+    assert state.gateway.name == "mac"
+    [(level, message)] = keeper_logs(caplog)
+    assert level == "WARNING"
+    assert message.endswith(gateway.enrollment.ENROLL_AGAIN)
