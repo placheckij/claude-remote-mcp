@@ -4,6 +4,7 @@ each operation replies is tested on a Fleet, in test_operations.py."""
 
 import contextlib
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -27,8 +28,8 @@ from gateway_client import (
 from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.infra.logging import LevelFormatter
 from mcp_gateway.infra.settings import Settings
-from mcp_gateway.infra.state_lock import StateDirLock
 from mcp_gateway.server import main
+from state_holder import assert_state_is_free
 
 
 @pytest.fixture
@@ -73,8 +74,29 @@ def test_a_failed_shutdown_still_closes_the_hosts_and_unlocks_the_state(
     with pytest.raises(RuntimeError, match="failed to stop"), gateway(hosts):
         pass
     assert made and all(bridge.client.is_closed for bridge in made)
-    # The state folder is free: another gateway can start on it.
-    StateDirLock(tmp_path).release()
+    if os.name == "posix":  # Elsewhere there is no lock.
+        # The state folder is free: another gateway can start on it.
+        assert_state_is_free(tmp_path)
+
+
+def test_a_failed_startup_still_closes_the_hosts_and_unlocks_the_state(
+    hosts: Hosts,
+    fake: FakeAgentBridge,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @contextlib.asynccontextmanager
+    async def fail(self):
+        raise RuntimeError("the session manager failed to start")
+        yield
+
+    monkeypatch.setattr(StreamableHTTPSessionManager, "run", fail)
+    made = bridges_made(hosts, monkeypatch)
+    with pytest.raises(RuntimeError, match="failed to start"), gateway(hosts):
+        pytest.fail("the gateway started")
+    assert made and all(bridge.client.is_closed for bridge in made)
+    if os.name == "posix":  # Elsewhere there is no lock.
+        assert_state_is_free(tmp_path)
 
 
 def test_closes_the_agent_bridge_client_on_shutdown(
