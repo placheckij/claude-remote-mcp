@@ -225,7 +225,8 @@ def _page(body: str, status: int, form_action: str = "'self'") -> Response:
 
 
 def _template(name: str) -> Template:
-    return Template((files("mcp_gateway") / "identity" / "pages" / name).read_text())
+    page = files("mcp_gateway") / "identity" / "pages" / name
+    return Template(page.read_text(encoding="utf-8"))
 
 
 # Every page, with its body in place of $body; the form is the body asking for the passphrase.
