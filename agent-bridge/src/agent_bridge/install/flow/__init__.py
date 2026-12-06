@@ -8,7 +8,6 @@ is (a launch agent, a systemd unit) is its `Service`; what else differs by OS is
 `Platform` (install/platform.py).
 """
 
-from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.install.common import PREFIX
 from agent_bridge.install.flow.config import InstallConfig
 from agent_bridge.install.flow.model import (
@@ -30,12 +29,8 @@ from agent_bridge.install.flow.run import (
     uninstall,
 )
 
-# Kept for the test that checks this code by its old name.
-FAILED = ExitCode.FAILED
-
 __all__ = [
     "DEFAULT_PORT",
-    "FAILED",
     "PREFIX",
     "InstallConfig",
     "Installed",

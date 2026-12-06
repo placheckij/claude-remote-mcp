@@ -20,6 +20,7 @@ from agent_bridge import cli, gateway
 from agent_bridge.cli import check, logs, platforms, services
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrPane, ServerStatus
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.infra.paths import agents_file
 from agent_bridge.saved.models import SavedAgent, SavedAgents
 from agent_bridge.settings import Settings
@@ -564,7 +565,7 @@ def test_enroll_exits_5_with_how_to_retry_when_the_state_cant_be_saved(
 
     code, _, err = run(capsys, "enroll", STRING)
 
-    assert code == cli.SAVE_FAILED == 5
+    assert code == ExitCode.SAVE_FAILED == 5
     assert "enrolled this host as mac, but Can't write" in err
     assert f"agent-bridge enroll '{STRING}'" in err
 
@@ -716,7 +717,7 @@ def test_rename_404_without_a_code_is_a_refusal_with_the_gateway_command(
 
     code, _, err = run(capsys, "rename", "studio")
 
-    assert code == cli.FAILED
+    assert code == ExitCode.FAILED
     assert "The gateway refused:" in err
     assert "sudo mcp-gateway bridges rename mac studio" in err
     assert len(fake.requests) == 1
@@ -758,7 +759,7 @@ def test_rename_exits_5_when_the_gateway_renamed_it_but_the_state_cant_be_saved(
 
     code, _, err = run(capsys, "rename", "studio")
 
-    assert code == cli.SAVE_FAILED == 5
+    assert code == ExitCode.SAVE_FAILED == 5
     assert "has this host as studio now, but Can't write" in err
     assert "agent-bridge check" in err
     # The gateway has no host named mac any more.
