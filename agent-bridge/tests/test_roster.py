@@ -84,9 +84,11 @@ def test_roster_asks_no_process_info_without_accounts(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("config", "account"),
     [
-        (".claude-work", "work"),
-        (".claude-other", None),  # no account has it
-        ("relative/.claude-work", None),  # relative to a folder unknown here
+        ("{tmp}/.claude-work", "work"),
+        ("{tmp}/.claude-other", None),  # no account has it
+        # Relative to wherever that claude started, unknown here: not the work account's
+        # folder, though it would be from the test's working folder.
+        (".claude-work", None),
         (None, None),  # the environment couldn't be read
     ],
 )
@@ -107,9 +109,9 @@ def test_roster_reads_the_account_from_the_agents_claude_config(
         read.append(process_info)
         if config is None:
             return None
-        folder = config if config.startswith("relative") else str(tmp_path / config)
-        return {"CLAUDE_CONFIG_DIR": folder}
+        return {"CLAUDE_CONFIG_DIR": config.format(tmp=tmp_path)}
 
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("agent_bridge.agents.roster.claude_environ", environ)
     found = roster.summary(HerdrAgent.model_validate(agent(str(tmp_path))))
 
