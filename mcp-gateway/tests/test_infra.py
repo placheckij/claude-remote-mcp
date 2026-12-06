@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
+from flaky_disk import FULL, IO_ERROR, FlakyDisk
 from mcp_gateway.infra.json_state import InvalidState, JsonState
 from mcp_gateway.infra.secrets import hash_secret
 
@@ -16,8 +17,13 @@ class Record(BaseModel):
     count: int = 0
 
 
-def state(tmp_path: Path) -> JsonState[Record]:
-    return JsonState(tmp_path / "record.json", Record)
+def state(tmp_path: Path, disk: FlakyDisk | None = None) -> JsonState[Record]:
+    return JsonState(tmp_path / "record.json", Record, lock="record.lock", disk=disk)
+
+
+posix_only = pytest.mark.skipif(
+    os.name != "posix", reason="folders are synced on POSIX only"
+)
 
 
 def test_a_missing_file_reads_as_none_and_has_no_stamp(tmp_path: Path) -> None:
@@ -86,6 +92,91 @@ def test_the_lock_file_is_held_while_locked(tmp_path: Path) -> None:
         fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
     finally:
         os.close(other)
+
+
+@posix_only
+def test_a_write_syncs_the_file_before_the_rename_and_the_folder_after(
+    tmp_path: Path,
+) -> None:
+    disk = FlakyDisk()
+    assert state(tmp_path, disk).write(Record(name="mac", token=TOKEN)) is None
+    assert disk.steps == ["sync_file", "rename", "sync_folder"]
+
+
+def test_a_write_makes_the_folder(tmp_path: Path) -> None:
+    file = state(tmp_path / "new" / "state")
+    file.write(Record(name="mac", token=TOKEN))
+    assert file.read() == Record(name="mac", token=TOKEN)
+    if os.name == "posix":
+        assert (tmp_path / "new" / "state").stat().st_mode & 0o777 == 0o700
+
+
+@posix_only
+def test_a_write_whose_folder_wont_sync_is_in_place_and_says_so(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    disk = FlakyDisk()
+    with disk.failing(sync_folder=IO_ERROR):
+        unsynced = state(tmp_path, disk).write(Record(name="mac", token=TOKEN))
+    assert isinstance(unsynced, OSError) and "Input/output" in str(unsynced)
+    assert state(tmp_path).read() == Record(name="mac", token=TOKEN)
+    assert "couldn't sync its folder" in caplog.text
+
+
+@pytest.mark.parametrize("step", ["sync_file", "rename"])
+def test_a_write_that_fails_leaves_the_old_file_and_no_temporary_one(
+    tmp_path: Path, step: str
+) -> None:
+    disk = FlakyDisk()
+    state(tmp_path).write(Record(name="old", token=TOKEN))
+    with disk.failing(**{step: FULL}), pytest.raises(OSError, match="No space"):
+        state(tmp_path, disk).write(Record(name="new", token=TOKEN))
+    assert state(tmp_path).read() == Record(name="old", token=TOKEN)
+    assert [p.name for p in tmp_path.iterdir()] == ["record.json"]
+
+
+def test_a_delete_removes_the_file_and_syncs_the_folder(tmp_path: Path) -> None:
+    disk = FlakyDisk()
+    file = state(tmp_path, disk)
+    file.write(Record(name="mac", token=TOKEN))
+    disk.steps.clear()
+    assert file.delete() is None
+    assert file.read() is None
+    folder = ["sync_folder"] if os.name == "posix" else []
+    assert disk.steps == ["delete", *folder]
+    # Nothing to delete is no error.
+    assert file.delete() is None
+
+
+@posix_only
+def test_a_delete_whose_folder_wont_sync_says_so(tmp_path: Path) -> None:
+    disk = FlakyDisk()
+    file = state(tmp_path, disk)
+    file.write(Record(name="mac", token=TOKEN))
+    with disk.failing(sync_folder=IO_ERROR):
+        assert isinstance(file.delete(), OSError)
+    assert file.read() is None
+
+
+def test_a_delete_that_fails_raises_and_keeps_the_file(tmp_path: Path) -> None:
+    disk = FlakyDisk()
+    file = state(tmp_path, disk)
+    file.write(Record(name="mac", token=TOKEN))
+    with disk.failing(delete=FULL), pytest.raises(OSError, match="No space"):
+        file.delete()
+    assert file.read() == Record(name="mac", token=TOKEN)
+
+
+def test_a_file_without_a_lock_cant_be_locked(tmp_path: Path) -> None:
+    file = JsonState(tmp_path / "record.json", Record, lock=None)
+    with pytest.raises(RuntimeError, match="no lock file"):
+        file.locked()
+
+
+def test_the_state_folders_lock_cant_be_a_files_lock(tmp_path: Path) -> None:
+    # oauth.json's lock by the old naming would be the lock StateDirLock holds.
+    with pytest.raises(ValueError, match=r"oauth\.lock"):
+        JsonState(tmp_path / "oauth.json", Record, lock="oauth.lock")
 
 
 def test_a_secret_is_kept_as_its_sha256() -> None:

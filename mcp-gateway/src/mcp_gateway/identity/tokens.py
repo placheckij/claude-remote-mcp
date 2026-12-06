@@ -1,7 +1,6 @@
 """oauth.json: the signed-in clients and the hashes of their tokens."""
 
 import logging
-import os
 import secrets
 from collections.abc import Callable
 from pathlib import Path
@@ -17,7 +16,7 @@ from mcp_gateway.identity.rules import (
     REFRESH_TOKEN_TTL_S,
     SCOPE,
 )
-from mcp_gateway.infra.json_state import InvalidState, JsonState
+from mcp_gateway.infra.json_state import Disk, InvalidState, JsonState
 from mcp_gateway.infra.secrets import hash_secret
 from mcp_gateway.infra.settings import StartupError
 from mcp_gateway.infra.state_lock import advice
@@ -38,6 +37,7 @@ class TokenStore:
         path: Path,
         clock: Callable[[], float],
         refresh_ttl_s: int = REFRESH_TOKEN_TTL_S,
+        disk: Disk | None = None,
     ):
         self.path = path
         self.clock = clock
@@ -49,12 +49,14 @@ class TokenStore:
         # A revocation that a restart or power cut could still undo: until a save is fully
         # on disk, any save that isn't is an error, not just a warning.
         self.revocation_at_risk = False
+        # Written on one line, as oauth.json always was. No lock file: this process holds
+        # the state folder's lock (StateDirLock), and no other process changes the file.
+        self._file = JsonState(path, _State, indent=None, lock=None, disk=disk)
         # The last process's final save may not be on disk yet, and nothing here says
         # whether it was a revocation: if the folder won't sync now, assume it was.
         if path.parent.exists():
-            try:
-                self._sync_folder()
-            except OSError as error:
+            error = self._file.sync_folder()
+            if error is not None:
                 self.revocation_at_risk = True
                 log.warning(
                     "Couldn't sync %s at startup (%s): until a save is fully on disk, any that "
@@ -62,10 +64,6 @@ class TokenStore:
                     path.parent,
                     error,
                 )
-        # Written on one line, as oauth.json always was. Its lock file is never taken:
-        # oauth.lock is the state folder's lock (StateDirLock), which this process already
-        # holds, and no other process changes the file.
-        self._file = JsonState(path, _State, indent=None)
         # Checked whole here, so a bad record stops startup rather than a request later.
         try:
             state = self._file.read()
@@ -123,18 +121,15 @@ class TokenStore:
                 "expires_at": now + ttl,
             }
         # Failing to sync the folder isn't worth failing the request: the new tokens are in
-        # place, and the client would never get them.
+        # place, and the client would never get them. Unless a revocation is at stake, the
+        # warning JsonState logged is enough.
         unsynced = self._save(tokens, {**self.clients, client.client_id: client})
         if unsynced and self.revocation_at_risk:
             self._power_cut_could_undo(
                 f"Saved {self.path}, the only record of a revocation, but couldn't sync its folder",
                 unsynced,
             )
-        elif unsynced:
-            log.warning(
-                "Saved %s but couldn't sync its folder: %s", self.path, unsynced
-            )
-        else:
+        elif not unsynced:
             self.revocation_at_risk = False
         return OAuthToken(
             access_token=access,
@@ -196,15 +191,9 @@ class TokenStore:
             for client_id, client in clients.items()
             if client_id in signed_in
         }
-        state = _State(clients=clients, tokens=tokens)
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self._file.write(state)
+        unsynced = self._file.write(_State(clients=clients, tokens=tokens))
         self.tokens, self.clients = tokens, clients
-        try:
-            self._sync_folder()
-        except OSError as error:
-            return error
-        return None
+        return unsynced
 
     def _forget_file(self) -> None:
         """Deletes oauth.json after a revocation that couldn't be written into it, so a
@@ -212,7 +201,7 @@ class TokenStore:
         Deleting needs no space, so it works on a full disk; the next save that succeeds
         writes the file again."""
         try:
-            self.path.unlink(missing_ok=True)
+            unsynced = self._file.delete()
         except OSError as error:
             # Most likely the disk went read-only; nothing here can make the revocation stick.
             # Stopping now would only lose the copy in memory, so the advice is to wait.
@@ -228,12 +217,10 @@ class TokenStore:
                 error,
             )
             return
-        try:
-            self._sync_folder()
-        except OSError as error:
+        if unsynced:
             self._power_cut_could_undo(
                 f"Couldn't save a revocation in {self.path}, so deleted it, but couldn't sync its folder",
-                error,
+                unsynced,
             )
             return
         # Nothing to undo any more: without the file, a restart has no tokens at all.
@@ -256,16 +243,6 @@ class TokenStore:
             error,
             self.path,
         )
-
-    def _sync_folder(self) -> None:
-        """Makes a rename or deletion in the state folder survive a power cut."""
-        if os.name != "posix":
-            return
-        folder = os.open(self.path.parent, os.O_RDONLY)
-        try:
-            os.fsync(folder)
-        finally:
-            os.close(folder)
 
 
 class _TokenRecord(BaseModel):

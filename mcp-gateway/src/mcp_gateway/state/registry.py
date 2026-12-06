@@ -104,8 +104,7 @@ class Registry:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time):
         self.path = path
         self.clock = clock
-        # Changed under bridges.lock, beside bridges.json.
-        self._file = JsonState(path, _File)
+        self._file = JsonState(path, _File, lock="bridges.lock")
         self.bridges, self._stamp = self._read()
         # The bridges as the file had them when last read, under any /info kept in memory.
         self._on_disk = self.bridges
