@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.infra.paths import herdr_configs
 from agent_bridge.install.herdr_config import (
     MARKER,
@@ -355,13 +356,13 @@ def test_posix_herdr_integration_passes_the_config_dir(tmp_path: Path) -> None:
     sys.platform == "win32", reason="the POSIX system runs a shell script as herdr"
 )
 def test_posix_herdr_integration_reports_a_missing_herdr(tmp_path: Path) -> None:
-    from agent_bridge.install.flow import FAILED, PosixSystem
+    from agent_bridge.install.flow import PosixSystem
 
     code, output = PosixSystem().herdr_integration(
         str(tmp_path / "no-herdr"), tmp_path / "cfg"
     )
 
-    assert code == FAILED
+    assert code == ExitCode.FAILED
     assert output
 
 
