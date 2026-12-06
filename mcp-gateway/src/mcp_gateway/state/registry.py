@@ -15,7 +15,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
-import httpx
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -25,6 +24,7 @@ from pydantic import (
 )
 
 from mcp_gateway.fleet.ids import HOST_NAME
+from mcp_gateway.infra import network
 from mcp_gateway.infra.json_state import InvalidState, JsonState, Stamp
 from mcp_gateway.infra.secrets import check_token
 
@@ -44,16 +44,13 @@ class UnknownBridge(RegistryError):
 
 
 def check_url(value: str) -> str:
-    """An agent-bridge's address a client can be made for."""
+    """An agent-bridge's address a client can be made for (network.bridge_url)."""
     try:
-        url = httpx.URL(value)
-    except httpx.InvalidURL:
-        url = None
-    if url is None or url.scheme not in ("http", "https") or not url.host:
+        return network.bridge_url(value)
+    except network.BadUrl:
         raise ValueError(
-            "must be the agent-bridge's address, like http://192.168.1.20:8765"
-        )
-    return value
+            f"must be the agent-bridge's address, like {network.EXAMPLE_BRIDGE_URL}"
+        ) from None
 
 
 def check_info(value: dict | None) -> dict | None:
@@ -63,9 +60,16 @@ def check_info(value: dict | None) -> dict | None:
     return value
 
 
+# What a host name is made of, as the tools take it in agent ids.
+NAME_RULE = (
+    'a lowercase letter, then up to 31 lowercase letters, digits or "-", like "mac" or '
+    '"linux-box"'
+)
+
+
 def check_name_format(value: str) -> str:
     if not re.fullmatch(HOST_NAME, value):
-        raise ValueError("must be a host name, like mac or linux-box")
+        raise ValueError(f"must be a host name: {NAME_RULE}")
     return value
 
 
@@ -391,11 +395,10 @@ class Registry:
 
 
 def _check_name(name: str) -> None:
-    if not re.fullmatch(HOST_NAME, name):
-        raise RegistryError(
-            f"{name!r} can't name a host: use a lowercase letter, then up to 31 lowercase "
-            'letters, digits or "-", like "mac" or "linux-box".'
-        )
+    try:
+        check_name_format(name)
+    except ValueError:
+        raise RegistryError(f"{name!r} can't name a host: use {NAME_RULE}.") from None
 
 
 def _check_free(bridges: list[Bridge], name: str) -> None:

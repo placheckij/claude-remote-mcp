@@ -240,7 +240,13 @@ def test_a_record_whose_info_has_no_api_version_is_refused(
 
 
 @pytest.mark.parametrize(
-    ("field", "value"), [("url", "http://192.168.1.20:87a5"), ("token", "abcą")]
+    ("field", "value"),
+    [
+        ("url", "http://192.168.1.20:87a5"),
+        # The CLI and enrollment take none: the same rule (network.bridge_url) for all three.
+        ("url", "http://192.168.1.20:8765/api"),
+        ("token", "abcą"),
+    ],
 )
 def test_a_record_no_client_can_be_made_for_is_refused(
     tmp_path: Path, clock: Clock, field: str, value: str

@@ -3,19 +3,17 @@
 
 import asyncio
 import os
-import re
 import sys
 from collections.abc import Callable
-from urllib.parse import urlsplit
 
 from mcp_gateway.bridge import AgentBridge, BridgeError, Info, ask_info
 from mcp_gateway.cli.common import Refused
 from mcp_gateway.fleet import Fleet, Host, version_problem
-from mcp_gateway.fleet.ids import HOST_NAME
+from mcp_gateway.infra import network
 from mcp_gateway.infra.secrets import check_token
-from mcp_gateway.state.registry import Registry
+from mcp_gateway.state.registry import Registry, check_name_format
 
-EXAMPLE_URL = "http://192.168.1.20:8765"
+EXAMPLE_URL = network.EXAMPLE_BRIDGE_URL
 
 
 def add(
@@ -25,20 +23,10 @@ def add(
     ask_token: Callable[[str], str],
     connect: Callable[[str, str], AgentBridge],
 ) -> None:
-    url = url.rstrip("/")
     try:
-        parts = urlsplit(url)
-        _ = parts.port  # parsed only when read; raises on e.g. ":87a5"
-    except ValueError:
-        parts = None
-    if (
-        not parts
-        or parts.scheme not in ("http", "https")
-        or not parts.hostname
-        or parts.path
-        or parts.query
-    ):
-        raise Refused(f"Give the agent-bridge's address, like {EXAMPLE_URL}.")
+        url = network.bridge_url(url)
+    except network.BadUrl as error:
+        raise Refused(str(error)) from None
     # From the environment for a run without a terminal, e.g. setup.sh with
     # sudo --preserve-env=AGENT_BRIDGE_TOKEN; never from the command line, where others see it.
     token = os.environ.get("AGENT_BRIDGE_TOKEN", "").strip()
@@ -63,11 +51,13 @@ def add(
     if name is None:
         name = info.name
         # The bridge names itself after its hostname, which may not fit a host name here.
-        if not re.fullmatch(HOST_NAME, name):
+        try:
+            check_name_format(name)
+        except ValueError:
             raise Refused(
                 f"The agent-bridge calls itself {name!r}, which can't name a host here. "
                 "Give it one with --name, like --name mac."
-            )
+            ) from None
     registry.add(name, url, token, info.answer)
     print(
         f"Added {name} ({info.platform}, agent-bridge {info.bridge_version}) at {url}."

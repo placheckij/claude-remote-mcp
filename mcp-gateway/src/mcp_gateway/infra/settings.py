@@ -7,6 +7,10 @@ from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = ".env"
+# How the gateway's settings are read; an empty variable counts as unset.
+_FROM_ENV = SettingsConfigDict(
+    env_prefix="MCP_GATEWAY_", extra="ignore", env_ignore_empty=True
+)
 
 
 class StartupError(RuntimeError):
@@ -15,10 +19,8 @@ class StartupError(RuntimeError):
 
 class Settings(BaseSettings):
     # No env_file here: only from_env() reads `.env`, so constructing Settings directly
-    # (as tests do) never picks up a stray file. An empty variable counts as unset.
-    model_config = SettingsConfigDict(
-        env_prefix="MCP_GATEWAY_", frozen=True, extra="ignore", env_ignore_empty=True
-    )
+    # (as tests do) never picks up a stray file.
+    model_config = SettingsConfigDict(**_FROM_ENV, frozen=True)
 
     # Typed on the OAuth sign-in page when the connector is added in claude.ai.
     oauth_passphrase: str = Field(min_length=16)
@@ -37,6 +39,21 @@ class Settings(BaseSettings):
             raise StartupError(
                 describe(error, cls.model_config["env_prefix"])
             ) from None
+
+
+class _StateDir(BaseSettings):
+    model_config = _FROM_ENV
+
+    state_dir: Path
+
+
+def state_dir_from_env() -> Path | None:
+    """Only the state folder, read as Settings.from_env reads it (for the CLI, which needs
+    no other setting); None if it isn't set."""
+    try:
+        return _StateDir(_env_file=ENV_FILE).state_dir
+    except ValidationError:
+        return None
 
 
 def describe(error: ValidationError, prefix: str) -> str:
