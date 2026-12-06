@@ -318,7 +318,8 @@ async def test_changes_need_the_bridges_own_token(setup: Setup) -> None:
 async def test_a_host_removed_by_hand_is_refused_at_once(setup: Setup) -> None:
     await setup.enroll()
     # In another process, as `sudo mcp-gateway bridges remove mac` runs.
-    Registry(setup.state_dir / "bridges.json").remove("mac")
+    cli = Registry(setup.state_dir / "bridges.json")
+    cli.remove(cli.id_of("mac"))
 
     with pytest.raises(UnknownBridge, match="isn't enrolled"):
         setup.service.authorized(BRIDGE_ID, TOKEN)

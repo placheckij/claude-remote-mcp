@@ -121,7 +121,7 @@ class SelfService:
         # As at enrollment, only to a name no other host has; logged, as hosts are named by it.
         _check(check_name_format, name, "name")
         try:
-            record = self.registry.rename_id(before.bridge_id, name)
+            record = self.registry.rename(before.bridge_id, name)
         except NameTaken as error:
             raise NameTaken(f"{error} Choose another name.") from None
         if before.name != record.name:
@@ -129,7 +129,7 @@ class SelfService:
         return record
 
     def unenroll(self, record: Bridge) -> Bridge:
-        record = self.registry.forget(record.bridge_id)
+        record = self.registry.remove(record.bridge_id)
         log.warning("%s at %s removed itself.", record.name, record.url)
         return record
 

@@ -111,10 +111,10 @@ async def _ask_all(fleet: Fleet) -> list[tuple[Host, Info | BridgeError]]:
 
 
 def rename(registry: Registry, name: str, new_name: str) -> None:
-    registry.rename(name, new_name)
+    registry.rename(registry.id_of(name), new_name)
     print(f"Renamed {name} to {new_name}.")
 
 
 def remove(registry: Registry, name: str) -> None:
-    registry.remove(name)
+    registry.remove(registry.id_of(name))
     print(f"Removed {name}.")

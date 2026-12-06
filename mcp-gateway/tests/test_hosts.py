@@ -831,14 +831,14 @@ def test_takes_in_hosts_added_renamed_and_removed_while_running(hosts: Hosts) ->
             False,
             "Stopped linux/w1:p1.",
         )
-        cli.rename("linux", "box")
+        cli.rename(cli.id_of("linux"), "box")
         assert call_tool(client, "stop_agent", agent_id="box/w1:p1") == (
             False,
             "Stopped box/w1:p1.",
         )
         # A rename keeps its client; only a new URL or token makes a new one.
         assert hosts.connected == [url("mac"), url("linux")]
-        cli.remove("box")
+        cli.remove(cli.id_of("box"))
         assert call_tool(client, "stop_agent", agent_id="w1:p1") == (
             False,
             "Stopped w1:p1.",
@@ -862,7 +862,7 @@ def test_the_instructions_name_the_hosts(hosts: Hosts) -> None:
             ]
 
         assert instructions().endswith("Agent hosts: mac.\n")
-        cli.remove("mac")
+        cli.remove(cli.id_of("mac"))
         assert instructions().endswith("No agent hosts are set up yet.\n")
         cli.add("mac", url("mac"), TOKEN, info("mac"))
         cli.add("linux", url("linux"), TOKEN, info("linux"))
