@@ -1941,6 +1941,30 @@ def test_refuses_a_value_the_bridge_would_refuse(
     assert nothing_changed(mac)
 
 
+def test_a_bad_setting_is_refused_before_a_bad_enrollment_string(
+    mac: FakeMac, capsys
+) -> None:
+    run = setup(mac, capsys, *every_flag(mac, roots="/", enrollment="hello"))
+
+    assert run.code == 1
+    assert "too broad" in run.out
+    assert "isn't an enrollment string" not in run.out
+    assert nothing_changed(mac)
+
+
+def test_an_installed_token_that_wont_do_is_refused_before_the_rest(
+    mac: FakeMac, capsys
+) -> None:
+    installed(mac, TOKEN="short")
+
+    run = setup(mac, capsys, "--roots", "/", "--enrollment", "hello")
+
+    assert run.code == 1
+    assert "run again with --rotate-token" in run.out
+    assert "too broad" not in run.out
+    assert "isn't an enrollment string" not in run.out
+
+
 def test_writes_quotes_and_backslashes_as_the_bridge_reads_them(
     mac: FakeMac, capsys
 ) -> None:
@@ -2390,10 +2414,7 @@ def test_setup_and_uninstall_are_not_for_other_platforms(
     )
 
 
-def test_check_returns_facts_and_sets_no_field(mac: FakeMac) -> None:
-    service = macos.MacPlatform().service(mac, lambda: None)
-    service.no_herdr_agent.parent.mkdir(parents=True)
-    service.no_herdr_agent.write_text("setup --no-herdr-service\n")
+def mac_plan(mac: FakeMac) -> Plan:
     config = InstallConfig(
         token="t" * 64,
         roots=(str(mac.home / "Projects"),),
@@ -2405,7 +2426,25 @@ def test_check_returns_facts_and_sets_no_field(mac: FakeMac) -> None:
         trust_root="",
         restore_agents=True,
     )
-    plan = Plan(config, "Log in to Claude", "", True, False, "", False, False)
+    return Plan(config, "Log in to Claude", "", True, False, "", False, False)
+
+
+def test_herdr_service_is_on_by_default_on_macos(mac: FakeMac) -> None:
+    service = macos.MacPlatform().service(mac, lambda: None)
+    plan = mac_plan(mac)
+
+    # Never set up with --no-herdr-service, and not passed: on.
+    assert service.check(plan, macos.Options()).herdr_service is True
+    assert (
+        service.check(plan, macos.Options(herdr_service=False)).herdr_service is False
+    )
+
+
+def test_check_returns_facts_and_sets_no_field(mac: FakeMac) -> None:
+    service = macos.MacPlatform().service(mac, lambda: None)
+    service.no_herdr_agent.parent.mkdir(parents=True)
+    service.no_herdr_agent.write_text("setup --no-herdr-service\n")
+    plan = mac_plan(mac)
     before = dict(vars(service))
 
     facts = service.check(plan, macos.Options())

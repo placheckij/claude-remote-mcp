@@ -4,12 +4,13 @@ asked, as tests replace it there."""
 
 from collections.abc import Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agent_bridge.infra.platform import Os
 from agent_bridge.install import flow
 from agent_bridge.install.common import Read
 from agent_bridge.install.flow import Options
-from agent_bridge.install.platform import Command
+from agent_bridge.install.platform import Command, Platform
 from agent_bridge.install.windows import run
 from agent_bridge.install.windows.machine import WindowsSystem
 from agent_bridge.install.windows.model import System
@@ -70,3 +71,8 @@ def setup(options: Options, system: System, read: Read) -> int:
 
 def uninstall(system: System) -> int:
     return WindowsPlatform().uninstall(system)
+
+
+if TYPE_CHECKING:
+    # current_platform() answers a bare Platform: this has mypy check that WindowsPlatform fits.
+    _: Platform[System] = WindowsPlatform()

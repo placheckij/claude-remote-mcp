@@ -81,6 +81,64 @@ def test_roster_asks_no_process_info_without_accounts(tmp_path: Path) -> None:
     assert runner.called("pane", "process-info") == []
 
 
+@pytest.mark.parametrize(
+    ("config", "account"),
+    [
+        ("{tmp}/.claude-work", "work"),
+        ("{tmp}/.claude-other", None),  # no account has it
+        # Relative to wherever that claude started, unknown here: not the work account's
+        # folder, though it would be from the test's working folder.
+        (".claude-work", None),
+        (None, None),  # the environment couldn't be read
+    ],
+)
+def test_roster_reads_the_account_from_the_agents_claude_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: str | None,
+    account: str | None,
+) -> None:
+    info = {"process_info": {"foreground_processes": [{"name": "claude", "pid": 1}]}}
+    runner = FakeRunner({("pane", "process-info"): ok(info)})
+    roster = roster_for(
+        tmp_path, runner, accounts={"work": {"config_dir": tmp_path / ".claude-work"}}
+    )
+    read = []
+
+    def environ(process_info: object) -> dict[str, str] | None:
+        read.append(process_info)
+        if config is None:
+            return None
+        return {"CLAUDE_CONFIG_DIR": config.format(tmp=tmp_path)}
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("agent_bridge.agents.roster.claude_environ", environ)
+    found = roster.summary(HerdrAgent.model_validate(agent(str(tmp_path))))
+
+    assert asyncio.run(roster.account_of(found)) == account
+    assert [call[2:] for call in runner.called("pane", "process-info")] == [
+        ["--pane", "w1:p1"]
+    ]
+    assert len(read) == 1
+
+
+def test_roster_has_no_account_for_a_pane_herdr_cant_describe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = FakeRunner({("pane", "process-info"): err("pane_not_found")})
+    roster = roster_for(
+        tmp_path, runner, accounts={"work": {"config_dir": tmp_path / ".claude-work"}}
+    )
+
+    def environ(process_info: object) -> dict[str, str] | None:
+        raise AssertionError("no process to read")
+
+    monkeypatch.setattr("agent_bridge.agents.roster.claude_environ", environ)
+    found = roster.summary(HerdrAgent.model_validate(agent(str(tmp_path))))
+
+    assert asyncio.run(roster.account_of(found)) is None
+
+
 def test_controllable_reads_the_agent_once_and_refuses_outside_the_roots(
     tmp_path: Path,
 ) -> None:

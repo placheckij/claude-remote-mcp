@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from importlib import resources
 from itertools import pairwise
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from agent_bridge.infra.paths import Paths
 from agent_bridge.infra.platform import Os
@@ -33,7 +33,7 @@ from agent_bridge.install.flow import (
     output,
     stable_command,
 )
-from agent_bridge.install.platform import Command
+from agent_bridge.install.platform import Command, Platform
 
 __all__ = [
     "HERDR_UNIT",
@@ -393,3 +393,8 @@ class LinuxPlatform:
 
 def system() -> LinuxSystem:
     return LinuxSystem()
+
+
+if TYPE_CHECKING:
+    # current_platform() answers a bare Platform: this has mypy check that LinuxPlatform fits.
+    _: Platform[System] = LinuxPlatform()

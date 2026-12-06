@@ -144,13 +144,22 @@ async def test_snapshot_unreadable_environ_marks_config_unknown(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failed",
+    [
+        err("pane_not_found"),
+        # Malformed answers: not JSON, or a list where herdr gives an object.
+        (0, "not json", ""),
+        ok({"process_info": [{"name": "claude", "pid": 7}]}),
+    ],
+)
 async def test_snapshot_skips_a_pane_whose_process_info_fails(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, failed: tuple[int, str, str]
 ) -> None:
     monkeypatch.setattr(psutil.Process, "environ", lambda self: {})
     second = {**claude_agent(), "pane_id": "w2:p1", "terminal_id": "t2"}
     infos = [
-        err("pane_not_found"),
+        failed,
         ok(
             {
                 "process_info": {
@@ -437,7 +446,9 @@ def test_merge_and_write_gives_keep_the_saved_and_the_seen(tmp_path: Path) -> No
     assert [agent.terminal_id for agent in written] == ["t3", "t2"]
 
 
-def test_each_read_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_each_read_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     path = tmp_path / "agents.json"
     store = SavedAgentsStore(path)
     store.save(SavedAgents(agents=[entry("t1")]))
@@ -448,9 +459,12 @@ def test_each_read_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
             raise PermissionError(13, "Permission denied")
         return real_read(self)
 
-    # Unreadable: only load reads it as empty.
+    # Unreadable: only load reads it as empty, and says so.
     monkeypatch.setattr(Path, "read_bytes", denied)
     assert store.load() == SavedAgents()
+    assert [record.getMessage() for record in caplog.records] == [
+        f"Can't read {path} (Permission denied); no agents will be restored from it."
+    ]
     with pytest.raises(StateError, match=r"Can't read .*, so it isn't written either"):
         store.load_for_writing()
     with pytest.raises(StateError, match=r"Can't read .*\(Permission denied\)\.$"):

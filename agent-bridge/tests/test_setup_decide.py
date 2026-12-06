@@ -194,10 +194,103 @@ ALLOWED_IMPORTS = {
 }
 
 
+# Builtins that touch nothing outside the process.
+PURE_BUILTINS = {
+    "all",
+    "any",
+    "bool",
+    "dict",
+    "enumerate",
+    "frozenset",
+    "int",
+    "isinstance",
+    "len",
+    "list",
+    "max",
+    "min",
+    "range",
+    "set",
+    "sorted",
+    "str",
+    "tuple",
+    "zip",
+}
+# Methods that read or change files, processes or the console, whatever their object.
+IO_METHODS = {
+    "call",
+    "check_output",
+    "exists",
+    "glob",
+    "is_dir",
+    "is_file",
+    "iterdir",
+    "mkdir",
+    "open",
+    "Popen",
+    "read",
+    "read_bytes",
+    "read_text",
+    "remove",
+    "rename",
+    "rmdir",
+    "run",
+    "stat",
+    "system",
+    "touch",
+    "unlink",
+    "write",
+    "write_bytes",
+    "write_text",
+}
+# Modules whose calls do I/O, whatever the function.
+IO_MODULES = {"os", "pathlib", "shutil", "socket", "subprocess", "sys", "tempfile"}
+# Modules imported whole whose calls touch nothing outside the process.
+PURE_MODULES = {"dataclasses", "typing"}
+
+
+def io_calls(source: str) -> list[str]:
+    """The calls in `source` that may do I/O, in source order: a bare name that is neither a
+    pure builtin nor defined or imported by name in the module, a method in IO_METHODS on any
+    object, or anything on a module in IO_MODULES or one imported whole but not in
+    PURE_MODULES."""
+    tree = ast.parse(source)
+    known = set(PURE_BUILTINS)
+    modules = set(IO_MODULES)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            known.update(alias.asname or alias.name for alias in node.names)
+        elif isinstance(node, ast.Import):
+            modules.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name not in PURE_MODULES
+            )
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            known.add(node.name)
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name):
+            suspect = func.id not in known
+        elif isinstance(func, ast.Attribute):
+            root = func.value
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            suspect = func.attr in IO_METHODS or (
+                isinstance(root, ast.Name) and root.id in modules
+            )
+        else:
+            suspect = False
+        if suspect:
+            found.append((node.lineno, node.col_offset, ast.unparse(func)))
+    return [text for _, _, text in sorted(found)]
+
+
 def test_decide_does_no_io() -> None:
     tree = ast.parse(DECIDE.read_text(encoding="utf-8"))
     imported: set[str] = set()
-    called: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             imported.update(alias.name for alias in node.names)
@@ -206,8 +299,30 @@ def test_decide_does_no_io() -> None:
             imported.add(node.module or "")
             if node.module == "agent_bridge.settings":
                 assert [alias.name for alias in node.names] == ["check_token_format"]
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            called.add(node.func.id)
 
     assert imported <= ALLOWED_IMPORTS, imported - ALLOWED_IMPORTS
-    assert not called & {"print", "open", "input"}
+    assert io_calls(DECIDE.read_text(encoding="utf-8")) == []
+
+
+def test_io_calls_finds_bare_and_method_calls() -> None:
+    source = (
+        "import dataclasses, json\n"
+        "from agent_bridge.settings import check_token_format\n"
+        "def f(path, given):\n"
+        "    check_token_format('x'); str(1); f(path, given); given.get('x')\n"
+        "    dataclasses.replace(given)\n"
+        "    print('x'); open('f'); input()\n"
+        "    os.getcwd(); json.dump({}, given); os.path.join('a')\n"
+        "    path.write_text(''); path.parent.mkdir()\n"
+    )
+
+    assert io_calls(source) == [
+        "print",
+        "open",
+        "input",
+        "os.getcwd",
+        "json.dump",
+        "os.path.join",
+        "path.write_text",
+        "path.parent.mkdir",
+    ]

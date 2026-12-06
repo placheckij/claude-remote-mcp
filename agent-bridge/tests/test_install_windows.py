@@ -2110,6 +2110,17 @@ def windows_plan(host: FakeWindows, config_dir: str, login_hint: str) -> Plan:
     return Plan(config, login_hint, "", True, False, "", False, False)
 
 
+def test_herdr_service_is_on_by_default_on_windows(host: FakeWindows) -> None:
+    service = windows.WindowsService(host, lambda: None)
+    plan = windows_plan(host, "", "")
+
+    # Never set up with --no-herdr-service, and not passed: on.
+    assert service.check(plan, windows.Options()).herdr_service is True
+    assert (
+        service.check(plan, windows.Options(herdr_service=False)).herdr_service is False
+    )
+
+
 def test_check_returns_facts_and_sets_no_field(host: FakeWindows) -> None:
     service = windows.WindowsService(host, lambda: None)
     host.paths.no_herdr_task.parent.mkdir(parents=True)
@@ -2140,3 +2151,31 @@ def test_windows_facts_say_how_to_log_in_from_powershell(host: FakeWindows) -> N
         f"PowerShell:\n  $env:CLAUDE_CONFIG_DIR = '{config_dir}'; claude"
     )
     assert logged_in.login_hint == ""
+
+
+@pytest.mark.parametrize(
+    ("environ", "appdata", "local"),
+    [
+        ({}, "home/AppData/Roaming", "home/AppData/Local"),
+        (
+            {"APPDATA": "", "LOCALAPPDATA": ""},
+            "home/AppData/Roaming",
+            "home/AppData/Local",
+        ),
+        ({"APPDATA": "Roaming", "LOCALAPPDATA": "Local"}, "Roaming", "Local"),
+    ],
+)
+def test_windows_paths_follow_appdata_and_localappdata_else_the_homes(
+    tmp_path: Path, environ: dict[str, str], appdata: str, local: str
+) -> None:
+    given = {
+        name: str(tmp_path / value) if value else "" for name, value in environ.items()
+    }
+
+    found = windows.Paths.from_defaults(
+        Paths.defaults(Os.WINDOWS, tmp_path / "home", given)
+    )
+
+    assert found == windows.Paths(tmp_path / appdata, tmp_path / local)
+    assert found.env_file == tmp_path / appdata / "agent-bridge" / "env"
+    assert found.state_file == tmp_path / local / "agent-bridge" / "state.json"
