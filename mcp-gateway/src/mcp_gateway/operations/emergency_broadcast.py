@@ -2,17 +2,18 @@
 
 import asyncio
 import logging
-from time import monotonic
 from typing import Annotated
 
 from pydantic import Field
 
-from mcp_gateway.bridge import WAIT_MARGIN_S, BridgeError, BridgeTimeout, Info
+from mcp_gateway.bridge import BridgeError, BridgeTimeout, Info
 from mcp_gateway.fleet import AgentHandle, Answered, Host
 from mcp_gateway.fleet.ids import HOST_NAME
+from mcp_gateway.infra import time_budget
+from mcp_gateway.infra.time_budget import MAX_WAIT_SECONDS, WAIT_MARGIN_S, Budget
 from mcp_gateway.operations.operation import Effect, Operation, Reply
-from mcp_gateway.operations.params import MAX_WAIT_SECONDS, OWNER, PromptText, Sender
-from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
+from mcp_gateway.operations.params import OWNER, PromptText, Sender
+from mcp_gateway.operations.shared import _Wanted
 from mcp_gateway.operations.speech import broadcast_reply
 
 log = logging.getLogger(__name__)
@@ -54,7 +55,9 @@ class EmergencyBroadcast(Operation):
         that didn't get it, and those not confirmed in time, which may still get it: don't
         send it to them again."""
         fleet = self.fleet
-        began = monotonic()
+        # The whole call within MAX_WAIT_SECONDS: listing takes some of it, and each prompt
+        # may take WAIT_MARGIN_S beyond the bridge's own timeout.
+        budget = Budget(MAX_WAIT_SECONDS - WAIT_MARGIN_S)
         from_agent = None if sender == OWNER else fleet.locate(sender)
         asked = fleet.asked(host)
         wanted = _Wanted(project, None)
@@ -64,7 +67,7 @@ class EmergencyBroadcast(Operation):
                 handle for handle, agent in await one.agents() if wanted.matches(agent)
             ]
 
-        answers = await fleet.ask_each(asked, recipients_on, LIST_TIMEOUT_S)
+        answers = await fleet.ask_each(asked, recipients_on, time_budget.LIST_TIMEOUT_S)
         unreached = [
             answer.host.name for answer in answers if not isinstance(answer, Answered)
         ]
@@ -86,11 +89,7 @@ class EmergencyBroadcast(Operation):
             return Reply(
                 f"No {agents}{where}." if where else f"No {agents} are running."
             )
-        # The whole call within MAX_WAIT_SECONDS: listing took some of it, and each request
-        # may take WAIT_MARGIN_S beyond the bridge's own timeout.
-        timeout_s = max(
-            int(MAX_WAIT_SECONDS - WAIT_MARGIN_S - (monotonic() - began)), 1
-        )
+        timeout_s = int(budget.remaining())
         results = await asyncio.gather(
             *(
                 agent.prompt(

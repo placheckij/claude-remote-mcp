@@ -5,6 +5,7 @@ from typing import Annotated, Any
 from pydantic import AfterValidator, Field
 
 from mcp_gateway.fleet.ids import AGENT_ID
+from mcp_gateway.infra.time_budget import MAX_WAIT_SECONDS
 
 # Checked here so nothing else (paths, query strings, options) ends up in the bridge's URL.
 AgentId = Annotated[
@@ -14,13 +15,6 @@ AgentId = Annotated[
         description='Agent id from list_agents, e.g. "w1:p1" or "mac/w1:p1".',
     ),
 ]
-# Nothing is sent until a tool returns, and claude.ai gives up on a tool call long before
-# its docs' 240 s: after about 60 s in Claude Code (55 s waits come back, 60 s ones fail
-# with "The operation timed out"), and after about 30 s in voice mode (a prompt that took
-# 30 s came back as "MCP tool call failed", though it had been typed). The cap leaves room
-# for the calls around the wait (bridge.WAIT_MARGIN_S); a longer wait would fail after
-# the prompt was already typed.
-MAX_WAIT_SECONDS = 20
 WaitSeconds = Annotated[
     int,
     Field(

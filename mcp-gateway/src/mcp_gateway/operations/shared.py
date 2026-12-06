@@ -1,11 +1,7 @@
-"""What several tools use: the project and account filter, and how long listing takes."""
+"""What several tools use: the project and account filter."""
 
 from mcp_gateway.bridge import Agent
 from mcp_gateway.operations.speech import folder
-
-# Asking every host for its agents (and about itself first) takes at most this long in all;
-# a slower host is named as not answering.
-LIST_TIMEOUT_S = 8
 
 
 class _Wanted:

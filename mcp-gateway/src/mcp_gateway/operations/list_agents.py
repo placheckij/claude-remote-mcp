@@ -7,9 +7,10 @@ from pydantic import Field
 from mcp_gateway.bridge import Info
 from mcp_gateway.fleet import Answered, Host
 from mcp_gateway.fleet.ids import HOST_NAME
+from mcp_gateway.infra import time_budget
 from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import AnySender
-from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
+from mcp_gateway.operations.shared import _Wanted
 from mcp_gateway.operations.speech import Listed, by_host, count, describe, notes
 
 
@@ -93,7 +94,9 @@ class ListAgents(Operation):
                 return Reply(runs_none)
         wanted = _Wanted(project, account)
         answers = await fleet.ask_each(
-            asked, self._agents_on(wanted), None if only_one else LIST_TIMEOUT_S
+            asked,
+            self._agents_on(wanted),
+            None if only_one else time_budget.LIST_TIMEOUT_S,
         )
         if platform is not None:
             # A host that answered has said its platform; one that never has is named as down.
