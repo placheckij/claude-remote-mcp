@@ -286,10 +286,10 @@ What stands between the internet and an agent:
    headers, secrets redacted.
 4. **Host and Origin check.** Only `MCP_GATEWAY_PUBLIC_HOST` (and `localhost` or
    `127.0.0.1` with a port) is accepted as `Host` on `/mcp`, and only `https://claude.ai` or `https://claude.com` as `Origin`
-   (a request without one is fine). This is DNS-rebinding protection from the SDK. A
+   (a request without one is fine). This is DNS-rebinding protection. A
    refused Origin with a valid token is logged as an error: if it is the Claude app,
    every call fails until that Origin is added to `ALLOWED_ORIGINS` in
-   `src/mcp_gateway/edge/mcp_guard.py`.
+   `src/mcp_gateway/edge/mcp_front.py`.
 
    `GET /mcp` answers `405`: the server is stateless and never pushes anything on a GET
    stream, so clients use POST only, as the MCP spec allows.
