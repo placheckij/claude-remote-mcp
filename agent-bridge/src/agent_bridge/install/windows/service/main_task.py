@@ -12,9 +12,9 @@ from dotenv import dotenv_values
 from agent_bridge.install import flow
 from agent_bridge.install.common import PREFIX, Read, Refused
 from agent_bridge.install.flow import InstallConfig, Options, Plan, ServiceFacts
+from agent_bridge.install.windows.bridge_process import is_bridge
 from agent_bridge.install.windows.machine import quoted
-from agent_bridge.install.windows.model import Paths, System
-from agent_bridge.install.windows.processes import is_bridge
+from agent_bridge.install.windows.model import System, WindowsPaths
 from agent_bridge.install.windows.service import firewall, herdr_task, stopping
 from agent_bridge.install.windows.tasks import HERDR_TASK, TASK, enabled, task_xml
 
@@ -38,7 +38,7 @@ class WindowsService:
     notes: list[str] = field(default_factory=list)
 
     @property
-    def paths(self) -> Paths:
+    def paths(self) -> WindowsPaths:
         return self.system.paths
 
     @property

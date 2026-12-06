@@ -5,12 +5,12 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from agent_bridge.install.common import Refused
-from agent_bridge.install.windows.model import Paths, System
-from agent_bridge.install.windows.processes import is_bridge
+from agent_bridge.install.windows.bridge_process import is_bridge
+from agent_bridge.install.windows.model import System, WindowsPaths
 from agent_bridge.install.windows.tasks import TASK, Task
 
 
-def stop(system: System, paths: Paths, ports: Iterable[int]) -> None:
+def stop(system: System, paths: WindowsPaths, ports: Iterable[int]) -> None:
     """Stops the task and the bridge it runs, and any agent-bridge still holding one of
     `ports`. The task is left disabled, or its every-minute repeat could start the old
     bridge again meanwhile; registering it enables it again."""

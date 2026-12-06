@@ -8,7 +8,7 @@ from agent_bridge.install.windows.machine import shell
 from agent_bridge.install.windows.tasks import TASK
 
 
-class _Tasks:
+class _Scheduler:
     def schtasks(self, *args: str) -> int:
         try:
             return exit_code(

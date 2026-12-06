@@ -43,7 +43,7 @@ class FakeWindows:
     out). Registering the herdr task starts herdr's server, unless `herdr_starts` is off."""
 
     home: Path
-    paths: windows.Paths
+    paths: windows.WindowsPaths
     herdr: Path | None
     bin: Path
     lan: str | None = "192.168.1.20"
@@ -365,7 +365,9 @@ def host(tmp_path: Path, set_home: Callable[[Path], None]) -> FakeWindows:
         program.chmod(0o755)
     return FakeWindows(
         home=home,
-        paths=windows.Paths(home / "AppData" / "Roaming", home / "AppData" / "Local"),
+        paths=windows.WindowsPaths(
+            home / "AppData" / "Roaming", home / "AppData" / "Local"
+        ),
         herdr=herdr,
         bin=tools,
     )
@@ -1531,11 +1533,11 @@ def test_the_windows_system_keeps_every_method() -> None:
             assert hasattr(system, name), name
     assert [base.__name__ for base in windows.WindowsSystem.__mro__] == [
         "WindowsSystem",
-        "_Firewall",
+        "_Network",
         "_Shell",
         "_Processes",
         "_Sessions",
-        "_Tasks",
+        "_Scheduler",
         "_Registry",
         "object",
     ]
@@ -1564,14 +1566,14 @@ def test_the_windows_system_keeps_every_method() -> None:
         "bridge": "_Processes",
         "herdr_integration": "_Processes",
         "sleep": "_Processes",
-        "schtasks": "_Tasks",
-        "task": "_Tasks",
-        "register": "_Tasks",
-        "lan_address": "_Firewall",
-        "has_address": "_Firewall",
-        "network": "_Firewall",
-        "firewall_rule": "_Firewall",
-        "blocked": "_Firewall",
+        "schtasks": "_Scheduler",
+        "task": "_Scheduler",
+        "register": "_Scheduler",
+        "lan_address": "_Network",
+        "has_address": "_Network",
+        "network": "_Network",
+        "firewall_rule": "_Network",
+        "blocked": "_Network",
         "__init__": "WindowsSystem",
     }
     resolved = {
@@ -1705,7 +1707,7 @@ def test_herdr_running_is_read_from_its_status(
 def test_a_firewall_rule_that_isnt_there_reads_as_not_there(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(machine.firewall, "RULE", "agent-bridge-test-no-such-rule")
+    monkeypatch.setattr(machine.network, "RULE", "agent-bridge-test-no-such-rule")
     assert windows.WindowsSystem().firewall_rule() is None
 
 
@@ -2172,10 +2174,10 @@ def test_windows_paths_follow_appdata_and_localappdata_else_the_homes(
         name: str(tmp_path / value) if value else "" for name, value in environ.items()
     }
 
-    found = windows.Paths.from_defaults(
+    found = windows.WindowsPaths.from_defaults(
         Paths.defaults(Os.WINDOWS, tmp_path / "home", given)
     )
 
-    assert found == windows.Paths(tmp_path / appdata, tmp_path / local)
+    assert found == windows.WindowsPaths(tmp_path / appdata, tmp_path / local)
     assert found.env_file == tmp_path / appdata / "agent-bridge" / "env"
     assert found.state_file == tmp_path / local / "agent-bridge" / "state.json"
