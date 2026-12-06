@@ -50,7 +50,8 @@ STATUS: dict[type[AgentError], int] = {
 
 
 def status_of(error: AgentError) -> int:
-    return STATUS[type(error)]
+    """The status of the nearest listed class; 500 if none is, so the body still goes out."""
+    return next((STATUS[cls] for cls in type(error).__mro__ if cls in STATUS), 500)
 
 
 class ApiError(Exception):

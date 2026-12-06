@@ -31,6 +31,7 @@ from agent_bridge.api.errors import (
     status_of,
 )
 from agent_bridge.api.schemas import Approval, ApprovalOption, PromptResult
+from agent_bridge.herdr import HerdrError
 from agent_bridge.screen import ApprovalPrompt, Option
 
 PROMPT = ApprovalPrompt(
@@ -122,11 +123,17 @@ def answer_to(error: Exception) -> tuple[int, bytes]:
             "agent_not_detected",
             "Claude Code didn't come up.",
         ),
+        (
+            HerdrError("pane_not_found", "No pane w9:p9."),
+            404,
+            "pane_not_found",
+            "No pane w9:p9.",
+        ),
     ],
     ids=lambda value: value if isinstance(value, str) else None,
 )
 def test_every_domain_error_has_todays_status_and_code(
-    error: AgentError | ApiError, status: int, code: str, text: str
+    error: AgentError | ApiError | HerdrError, status: int, code: str, text: str
 ) -> None:
     assert (error.code, error.message) == (code, text)
     assert str(error) == f"{code}: {text}"
@@ -147,6 +154,23 @@ def test_every_domain_error_has_a_status() -> None:
     assert len(domain) == 12
     assert set(STATUS) == set(domain)
     assert len({cls.code for cls in domain}) == 12
+
+
+def test_an_unlisted_domain_error_still_gets_an_error_body() -> None:
+    class StillBusy(AgentBusy):
+        pass
+
+    class Unlisted(AgentError):
+        code = "unlisted"
+
+    assert answer_to(StillBusy("Busy.")) == (
+        409,
+        b'{"error":{"code":"agent_busy","message":"Busy."}}',
+    )
+    assert answer_to(Unlisted("Odd.")) == (
+        500,
+        b'{"error":{"code":"unlisted","message":"Odd."}}',
+    )
 
 
 def test_a_blocked_refusal_carries_the_approval_only_when_read() -> None:
