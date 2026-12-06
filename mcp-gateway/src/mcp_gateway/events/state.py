@@ -1,19 +1,18 @@
 """webhook.json: the gateway key's hash and the one registration.
 
-`mcp-gateway webhook key` (cli/) makes the key; a service registers with it on the LAN
-(lan/webhook.py), giving its URL, a secret to sign with, and the tools it wants events
-for.
+`mcp-gateway webhook key` (cli/) makes the key here; a service registers with it on the
+LAN (lan/webhook.py, which checks it with key_check.py), giving its URL, a secret to sign
+with, and the tools it wants events for.
 """
 
 import logging
-import secrets
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
 from mcp_gateway.infra.json_state import InvalidState, JsonState
-from mcp_gateway.infra.secrets import check_token, hash_secret
+from mcp_gateway.infra.secrets import check_token, new_secret
 
 log = logging.getLogger(__name__)
 
@@ -49,10 +48,10 @@ class WebhookState:
 
     def new_key(self) -> str:
         """A new gateway key, which replaces the old one. Only its hash is kept."""
-        key = secrets.token_hex(32)
+        key, key_sha256 = new_secret(32)
         with self._file.locked():
             file = self._read()
-            file.key_sha256 = hash_secret(key)
+            file.key_sha256 = key_sha256
             self._file.write(file)
         return key
 

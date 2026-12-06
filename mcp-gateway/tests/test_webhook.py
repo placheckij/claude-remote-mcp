@@ -15,8 +15,7 @@ from fake_bridge import AGENT, hosts_in
 from gateway_client import CLOUDFLARED, HOST, MCP_TOKEN, SETTINGS, call_tool
 from mcp_gateway.app import create_app
 from mcp_gateway.events import Deliverer, Registration, WebhookState
-from mcp_gateway.lan.router import Refused
-from mcp_gateway.lan.webhook import KeyCheck
+from mcp_gateway.events.key_check import KeyCheck, NoKey, TooManyWrongKeys, WrongKey
 from oauth_seed import seed_access_token
 
 SECRET = "s" * 32
@@ -28,9 +27,8 @@ def test_a_new_key_replaces_the_old_at_once(tmp_path: Path) -> None:
     old = running.new_key()
     new = WebhookState(tmp_path / "webhook.json").new_key()  # as the CLI would
     keys.check(new, "192.168.1.20")
-    with pytest.raises(Refused) as refused:
+    with pytest.raises(WrongKey):
         keys.check(old, "192.168.1.20")
-    assert (refused.value.status, refused.value.code) == (401, "wrong_key")
 
 
 def test_wrong_keys_lock_out_one_address_for_a_while(tmp_path: Path) -> None:
@@ -39,18 +37,16 @@ def test_wrong_keys_lock_out_one_address_for_a_while(tmp_path: Path) -> None:
     keys = KeyCheck(state, clock=lambda: now[0])
     key = state.new_key()
     for _ in range(5):
-        with pytest.raises(Refused):
+        with pytest.raises(WrongKey):
             keys.check("x" * 64, "192.168.1.66")
-    with pytest.raises(Refused) as refused:
+    with pytest.raises(TooManyWrongKeys):
         keys.check(key, "192.168.1.66")
-    assert refused.value.status == 429
     keys.check(key, "192.168.1.20")  # other addresses unaffected
     now[0] += 15 * 60
     keys.check(key, "192.168.1.66")
     # The count was cleared with the lockout: one wrong key doesn't start it again.
-    with pytest.raises(Refused) as again:
+    with pytest.raises(WrongKey):
         keys.check("x" * 64, "192.168.1.66")
-    assert again.value.status == 401
 
 
 def test_a_correct_key_resets_the_wrong_key_count(tmp_path: Path) -> None:
@@ -59,19 +55,16 @@ def test_a_correct_key_resets_the_wrong_key_count(tmp_path: Path) -> None:
     key = state.new_key()
     for _ in range(2):  # 4 wrong, 1 right, 4 wrong: never 5 in a row
         for _ in range(4):
-            with pytest.raises(Refused) as refused:
+            with pytest.raises(WrongKey):
                 keys.check("x" * 64, "192.168.1.66")
-            assert refused.value.status == 401
         keys.check(key, "192.168.1.66")
 
 
 def test_no_key_says_how_to_make_one(tmp_path: Path) -> None:
-    with pytest.raises(Refused) as refused:
+    with pytest.raises(NoKey, match="mcp-gateway webhook key"):
         KeyCheck(WebhookState(tmp_path / "webhook.json")).check(
             "x" * 64, "192.168.1.20"
         )
-    assert (refused.value.status, refused.value.code) == (401, "no_key")
-    assert "mcp-gateway webhook key" in str(refused.value)
 
 
 def test_registering_keeps_the_key_and_replaces_the_registration(
@@ -92,7 +85,7 @@ def test_registering_keeps_the_key_and_replaces_the_registration(
     keys.check(key, "192.168.1.20")
     state.new_key()  # rotating the key leaves the registration
     assert WebhookState(tmp_path / "webhook.json").registration() == newer
-    with pytest.raises(Refused):
+    with pytest.raises(WrongKey):
         keys.check(key, "192.168.1.20")
 
 
@@ -103,9 +96,8 @@ def test_an_unreadable_file_starts_over(
     state = WebhookState(tmp_path / "webhook.json")
     keys = KeyCheck(state)
     assert state.registration() is None and "webhook.json" in caplog.text
-    with pytest.raises(Refused) as refused:
+    with pytest.raises(NoKey):
         keys.check("x" * 64, "192.168.1.20")
-    assert refused.value.code == "no_key"
 
 
 URL = "http://192.168.1.20:9000/events"
@@ -252,6 +244,21 @@ def test_wrong_or_missing_key_is_refused(hook: Hook) -> None:
         assert hook.register(headers=headers).status_code == 401
         assert hook.client().get("/webhook", headers=headers).status_code == 401
     assert hook.posts == []
+
+
+def test_key_refusals_are_answered_with_their_status_and_code(
+    tmp_path: Path,
+) -> None:
+    hook = Hook(tmp_path)
+    wrong = {"Authorization": "bearer " + "x" * 64}
+    answers = [hook.register(headers=wrong) for _ in range(6)]
+    assert [(r.status_code, r.json()["error"]["code"]) for r in answers[-2:]] == [
+        (401, "wrong_key"),
+        (429, "too_many_attempts"),
+    ]
+    (tmp_path / "webhook.json").unlink()
+    response = hook.client().get("/webhook", headers=hook.auth)
+    assert (response.status_code, response.json()["error"]["code"]) == (401, "no_key")
 
 
 def test_get_without_a_registration_is_404(hook: Hook) -> None:

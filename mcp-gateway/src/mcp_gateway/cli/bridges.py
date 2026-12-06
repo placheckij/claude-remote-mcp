@@ -12,6 +12,7 @@ from mcp_gateway.bridge import AgentBridge, BridgeError, Info, ask_info
 from mcp_gateway.cli.common import Refused
 from mcp_gateway.fleet import Fleet, Host, version_problem
 from mcp_gateway.fleet.ids import HOST_NAME
+from mcp_gateway.infra.secrets import check_token
 from mcp_gateway.state.registry import Registry
 
 EXAMPLE_URL = "http://192.168.1.20:8765"
@@ -53,11 +54,11 @@ def add(
         raise Refused(
             "The token is needed: AGENT_BRIDGE_TOKEN in the agent host's settings."
         )
-    # It goes in an HTTP header, which takes printable ASCII only; a typo shouldn't end in a traceback.
-    if not (token.isascii() and token.isprintable()):
-        raise Refused(
-            "That isn't an agent-bridge token: it has characters other than printable ASCII."
-        )
+    # A typo shouldn't end in a traceback.
+    try:
+        check_token(token)
+    except ValueError as error:
+        raise Refused(f"That isn't an agent-bridge token: it {error}.") from None
     info = asyncio.run(_info(connect, url, token))
     if name is None:
         name = info.name

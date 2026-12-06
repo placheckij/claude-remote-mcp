@@ -6,7 +6,12 @@ from pydantic import BaseModel
 
 from flaky_disk import FULL, IO_ERROR, FlakyDisk
 from mcp_gateway.infra.json_state import InvalidState, JsonState
-from mcp_gateway.infra.secrets import hash_secret
+from mcp_gateway.infra.secrets import (
+    bearer_token,
+    hash_secret,
+    new_secret,
+    secret_matches,
+)
 
 TOKEN = "t" * 40
 
@@ -194,3 +199,27 @@ def test_a_secret_is_kept_as_its_sha256() -> None:
     assert hash_secret("abc") == (
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     )
+
+
+def test_a_new_secret_comes_with_the_hash_it_matches() -> None:
+    secret, secret_sha256 = new_secret(12)
+    assert len(secret) == 24 and secret_sha256 == hash_secret(secret)
+    assert secret_matches(secret, secret_sha256)
+    assert not secret_matches(secret + "x", secret_sha256)
+
+
+@pytest.mark.parametrize(
+    ("header", "token"),
+    [
+        ("Bearer abc", "abc"),
+        ("bearer abc", "abc"),
+        ("Bearer ", ""),
+        ("Bearer", ""),
+        ("Basic abc", None),
+        ("", None),
+    ],
+)
+def test_the_bearer_token_is_read_from_its_header(
+    header: str, token: str | None
+) -> None:
+    assert bearer_token(header) == token

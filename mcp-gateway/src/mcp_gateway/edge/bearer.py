@@ -7,6 +7,8 @@ from collections.abc import Awaitable, Callable
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from mcp_gateway.infra.secrets import bearer_token
+
 log = logging.getLogger(__name__)
 
 # Headers whose values are logged as they are; any other value is replaced by its length,
@@ -64,12 +66,11 @@ class BearerAuth:
         """Why the Authorization header is refused, or None if it is accepted."""
         if header is None:
             return "no authorization header"
-        # The scheme is case-insensitive (RFC 9110), and claude.ai may lowercase it;
-        # the token itself must match exactly.
-        scheme, _, provided = header.partition(b" ")
-        if scheme.lower() != b"bearer":
+        # The token itself must match exactly.
+        provided = bearer_token(header.decode("latin-1"))
+        if provided is None:
             return "scheme is not Bearer"
-        if not provided or await self.verify(provided.decode("latin-1")) is None:
+        if not provided or await self.verify(provided) is None:
             return "unknown or expired token"
         return None
 
