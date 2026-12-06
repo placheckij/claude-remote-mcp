@@ -8,7 +8,7 @@ from starlette.responses import PlainTextResponse
 from mcp_gateway.events import Deliverer
 from mcp_gateway.fleet import Fleet
 from mcp_gateway.identity import LOGIN_PATH, GatewayOAuth
-from mcp_gateway.mcp.instructions import INSTRUCTIONS
+from mcp_gateway.mcp.instructions import INSTRUCTIONS, instructions
 from mcp_gateway.mcp.pipeline import (
     ArgumentWording,
     Call,
@@ -45,6 +45,12 @@ def build_server(
         return PlainTextResponse("ok")
 
     return mcp
+
+
+def name_hosts(mcp: MCPServer, names: list[str]) -> None:
+    """Puts the agent hosts `names` in the instructions claude.ai gets at initialize."""
+    # The SDK reads them there and has no setter for them.
+    mcp._lowlevel_server.instructions = instructions(names)
 
 
 class _Server(MCPServer):

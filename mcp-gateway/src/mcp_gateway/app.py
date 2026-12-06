@@ -10,20 +10,20 @@ middleware). identity/ signs the connector in and keeps its tokens. edge/ stands
 of it all: it lets only the LAN reach lan/ and only loopback (the tunnel) the rest, checks
 the tokens and guards the MCP endpoint.
 infra/ holds what they all build on: state files, the state folder's lock, secret
-hashing, LAN address rules, settings, logging, invalid input in words. This module builds
-them from the settings, stacks them and starts and stops them; server.py is uvicorn's
-entry point.
+hashing, LAN address rules, settings, logging, invalid input in words. This module locks
+the state folder, builds them from the settings, stacks them and starts and stops them;
+server.py is uvicorn's entry point.
 """
 
 import asyncio
 import logging
+import traceback
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
-from typing import Any
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
+from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
-from starlette.applications import Starlette
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from mcp_gateway.bridge import AgentBridge, BridgeError
 from mcp_gateway.edge import ALLOWED_ORIGINS, BearerAuth, McpGuard, ZoneGate
@@ -33,13 +33,16 @@ from mcp_gateway.events import Deliverer, WebhookState
 from mcp_gateway.fleet import Fleet
 from mcp_gateway.identity import GatewayOAuth
 from mcp_gateway.infra.settings import Settings, StartupError
+from mcp_gateway.infra.state_lock import StateDirLock
 from mcp_gateway.lan.enrollment import enrollment_routes
 from mcp_gateway.lan.router import LanRouter
 from mcp_gateway.lan.webhook import webhook_routes
-from mcp_gateway.mcp import build_server, instructions
+from mcp_gateway.mcp import build_server, name_hosts
 from mcp_gateway.state.registry import Registry, RegistryError
 
 log = logging.getLogger(__name__)
+
+Lifespan = Callable[[], AbstractAsyncContextManager[None]]
 
 
 def create_app(
@@ -48,41 +51,42 @@ def create_app(
     oauth: GatewayOAuth | None = None,
     enrollment: Enrollment | None = None,
     check_hosts: bool = True,
-    deliverer: Deliverer | None = None,
+    make_deliverer: Callable[[WebhookState], Deliverer] = Deliverer,
 ) -> ASGIApp:
-    """`connect` makes the client for a bridge's URL and token; `check_hosts` asks every
-    host about itself at startup."""
-    oauth = oauth or GatewayOAuth(settings)
-    # From here the state folder is locked: a start that fails unlocks it again. The
-    # clients made before that have opened no connection, so they hold nothing.
+    """`connect` makes the client for a bridge's URL and token, `make_deliverer` the
+    webhook's for webhook.json; `check_hosts` asks every host about itself at startup."""
+    lock = StateDirLock(settings.state_dir)
+    # From here the state folder is locked: a start that fails unlocks it here, a started
+    # app in its lifespan. The clients made before that have opened no connection, so
+    # they hold nothing.
     try:
-        return _build(settings, connect, oauth, enrollment, check_hosts, deliverer)
-    except RegistryError as error:
-        oauth.close()
-        raise StartupError(str(error)) from None
-    except BaseException:
-        oauth.close()
+        return _build(
+            settings, connect, lock, oauth, enrollment, check_hosts, make_deliverer
+        )
+    except BaseException as error:
+        lock.release()
+        if isinstance(error, RegistryError):
+            raise StartupError(str(error)) from None
         raise
 
 
 def _build(
     settings: Settings,
     connect: Callable[[str, str], AgentBridge],
-    oauth: GatewayOAuth,
+    lock: StateDirLock,
+    oauth: GatewayOAuth | None,
     enrollment: Enrollment | None,
     check_hosts: bool,
-    deliverer: Deliverer | None,
+    make_deliverer: Callable[[WebhookState], Deliverer],
 ) -> ASGIApp:
+    oauth = oauth or GatewayOAuth(settings)
     registry = Registry(settings.state_dir / "bridges.json")
     fleet = Fleet(registry, connect)
-    deliverer = deliverer or Deliverer(
-        WebhookState(settings.state_dir / "webhook.json")
-    )
+    webhook = WebhookState(settings.state_dir / "webhook.json")
+    deliverer = make_deliverer(webhook)
     mcp = build_server(fleet, oauth, deliverer)
     # The instructions name the hosts, so they follow the registry.
-    fleet.on_change = lambda names: setattr(
-        mcp._lowlevel_server, "instructions", instructions(names)
-    )
+    fleet.on_change = lambda names: name_hosts(mcp, names)
     fleet.on_change(registry.names())
     transport = mcp.streamable_http_app(
         stateless_http=True,
@@ -92,9 +96,9 @@ def _build(
             allowed_origins=list(ALLOWED_ORIGINS),
         ),
     )
-    _start_and_stop(transport, fleet, oauth, deliverer, check_hosts)
+    started = _Started(transport, _lifespan(mcp, fleet, deliverer, lock, check_hosts))
     app = BearerAuth(
-        McpGuard(transport, fleet.refresh),
+        McpGuard(started, fleet.refresh),
         oauth.load_access_token,
         oauth.resource_metadata_url,
     )
@@ -107,20 +111,20 @@ def _build(
     lan = LanRouter(
         [
             *enrollment_routes(SelfService(registry, enrollment, connect)),
-            *webhook_routes(deliverer.state, deliverer, tool_names),
+            *webhook_routes(webhook, deliverer, tool_names),
         ]
     )
     return ZoneGate(app, lan)
 
 
-def _start_and_stop(
-    transport: Starlette,
+def _lifespan(
+    mcp: MCPServer,
     fleet: Fleet,
-    oauth: GatewayOAuth,
     deliverer: Deliverer,
+    lock: StateDirLock,
     check_hosts: bool,
-) -> None:
-    """Startup and shutdown, around the transport's own lifespan (its session manager):
+) -> Lifespan:
+    """Startup and shutdown, around the MCP session manager's run:
 
     - at startup the agent hosts are brought up to date with bridges.json, which
       `mcp-gateway bridges` may have changed;
@@ -129,27 +133,54 @@ def _start_and_stop(
     - on shutdown, or a startup or shutdown that failed, the agent-bridge and webhook
       clients are closed and the state folder unlocked.
     """
-    transport_lifespan = transport.router.lifespan_context
 
     @asynccontextmanager
-    async def lifespan(app: Starlette) -> AsyncIterator[Any]:
+    async def lifespan() -> AsyncIterator[None]:
         checking: asyncio.Task | None = None
         try:
             await fleet.refresh()
             if check_hosts:
                 # Not awaited: a sleeping host would hold up /mcp.
                 checking = asyncio.create_task(_check_hosts(fleet))
-            async with transport_lifespan(app) as state:
-                yield state
+            async with mcp.session_manager.run():
+                yield
         finally:
             if checking is not None:
                 checking.cancel()
                 await asyncio.gather(checking, return_exceptions=True)
             await fleet.aclose()
             await deliverer.aclose()
-            oauth.close()
+            lock.release()
 
-    transport.router.lifespan_context = lifespan
+    return lifespan
+
+
+class _Started:
+    """`app`, with its ASGI lifespan events answered by `lifespan` in place of its own."""
+
+    def __init__(self, app: ASGIApp, lifespan: Lifespan):
+        self.app = app
+        self.lifespan = lifespan
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "lifespan":
+            await self.app(scope, receive, send)
+            return
+        # As Starlette's Router answers them.
+        started = False
+        await receive()  # lifespan.startup
+        try:
+            async with self.lifespan():
+                await send({"type": "lifespan.startup.complete"})
+                started = True
+                await receive()  # lifespan.shutdown
+        except BaseException:
+            stage = "shutdown" if started else "startup"
+            await send(
+                {"type": f"lifespan.{stage}.failed", "message": traceback.format_exc()}
+            )
+            raise
+        await send({"type": "lifespan.shutdown.complete"})
 
 
 async def _check_hosts(fleet: Fleet) -> None:

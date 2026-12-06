@@ -14,9 +14,9 @@ oauth.json is read once, at startup, and everything else (new registrations, sig
 progress, codes, wrong-passphrase counts) lives in this process's memory, so the gateway
 must run as one process: a second one (uvicorn --workers, another instance on the same
 state) would refuse the first one's tokens, overwrite them on its next save, lose
-sign-ins halfway and multiply the guesses allowed. It holds a lock on the state folder to
-refuse a second process. Running more than one would need the tokens, that state and the
-counting in a shared store.
+sign-ins halfway and multiply the guesses allowed. The gateway holds a lock on the state
+folder (infra/state_lock.py) to refuse a second process. Running more than one would need
+the tokens, that state and the counting in a shared store.
 """
 
 from mcp_gateway.identity.provider import GatewayOAuth
