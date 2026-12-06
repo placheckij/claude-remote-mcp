@@ -8,6 +8,10 @@ from typing import Protocol
 from agent_bridge.herdr.models import HerdrPane, ProcessInfo
 from agent_bridge.saved.models import SavedAgent
 
+# What a read of a pane's status gives for a pane herdr shows no agent in now: Claude Code
+# has exited.
+NO_AGENT = "no agent"
+
 
 class RunView(Protocol):
     """A restore's state as the plan reads it."""
