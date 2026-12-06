@@ -1080,7 +1080,7 @@ def test_the_real_system_tells_a_task_left_stopped_by_setups_marker(
     from agent_bridge.install.linux import LinuxPlatform
     from agent_bridge.install.windows import WindowsPlatform
 
-    paths = windows.Paths(tmp_path / "Roaming", tmp_path / "Local")
+    paths = windows.WindowsPaths(tmp_path / "Roaming", tmp_path / "Local")
     monkeypatch.setattr(windows, "system", lambda: type("Host", (), {"paths": paths})())
     real = upgrade.RealSystem(WindowsPlatform())
 

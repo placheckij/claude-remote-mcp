@@ -4,7 +4,7 @@ uninstall. Both ask for admin rights."""
 import sys
 
 from agent_bridge.install.common import Read, ask
-from agent_bridge.install.windows.firewall import (
+from agent_bridge.install.windows.firewall_rule import (
     firewall_rule_commands,
     remove_rule_command,
 )

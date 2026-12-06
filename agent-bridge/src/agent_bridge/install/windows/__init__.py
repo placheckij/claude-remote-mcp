@@ -7,7 +7,13 @@ step that asks for admin rights. The rest of setup is flow's.
 """
 
 from agent_bridge.install.flow import Options
-from agent_bridge.install.windows.firewall import (
+from agent_bridge.install.windows.bridge_process import (
+    holder,
+    is_bridge,
+    pe_subsystem,
+    serving,
+)
+from agent_bridge.install.windows.firewall_rule import (
     RULE,
     firewall_rule_commands,
     remove_rule_command,
@@ -18,14 +24,8 @@ from agent_bridge.install.windows.machine import (
     quoted,
     system,
 )
-from agent_bridge.install.windows.model import Listener, Paths, System
+from agent_bridge.install.windows.model import Listener, System, WindowsPaths
 from agent_bridge.install.windows.platform import WindowsPlatform, setup, uninstall
-from agent_bridge.install.windows.processes import (
-    holder,
-    is_bridge,
-    pe_subsystem,
-    serving,
-)
 from agent_bridge.install.windows.run import relays, stop_for_upgrade
 from agent_bridge.install.windows.service import WindowsService
 from agent_bridge.install.windows.tasks import (
@@ -45,9 +45,9 @@ __all__ = [
     "TASK",
     "Listener",
     "Options",
-    "Paths",
     "System",
     "Task",
+    "WindowsPaths",
     "WindowsPlatform",
     "WindowsService",
     "WindowsSystem",

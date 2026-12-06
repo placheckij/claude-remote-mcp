@@ -6,11 +6,11 @@ import sys
 
 from agent_bridge.install.common import Refused
 from agent_bridge.install.herdr_start import start_and_wait
-from agent_bridge.install.windows.model import Paths, System
+from agent_bridge.install.windows.model import System, WindowsPaths
 from agent_bridge.install.windows.tasks import HERDR_TASK, herdr_task_xml
 
 
-def herdr_xml(system: System, paths: Paths, herdr: str) -> str:
+def herdr_xml(system: System, paths: WindowsPaths, herdr: str) -> str:
     return herdr_task_xml(
         system.user(),
         system.service_command(),
@@ -20,7 +20,7 @@ def herdr_xml(system: System, paths: Paths, herdr: str) -> str:
     )
 
 
-def register(system: System, paths: Paths, herdr: str) -> str | None:
+def register(system: System, paths: WindowsPaths, herdr: str) -> str | None:
     """Registers the task that starts herdr's server at logon. Registering it runs it once,
     which starts the server unless one runs; a running one is never restarted. Returns the
     line for the end when the server didn't start."""
@@ -48,7 +48,7 @@ def remove(system: System) -> str | None:
     return None
 
 
-def keep_off(system: System, paths: Paths) -> list[str]:
+def keep_off(system: System, paths: WindowsPaths) -> list[str]:
     """Removes the task, and remembers that, so the next setup doesn't add it back. herdr's
     server keeps running. Returns the lines for the end."""
     notes = []

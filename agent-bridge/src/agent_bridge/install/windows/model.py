@@ -21,14 +21,14 @@ class Listener:
 
 
 @dataclass(frozen=True)
-class Paths:
+class WindowsPaths:
     """Where the settings and state are, as infra/paths.py has them on Windows."""
 
     appdata: Path
     local: Path
 
     @classmethod
-    def from_defaults(cls, paths: infra_paths.Paths) -> "Paths":
+    def from_defaults(cls, paths: infra_paths.Paths) -> "WindowsPaths":
         """From the env and state files' defaults: %APPDATA% and %LOCALAPPDATA%, each the
         home's AppData folder when not set."""
         return cls(paths.env_file.parent.parent, paths.state_file.parent.parent)
@@ -77,7 +77,7 @@ class Paths:
 
 
 class System(flow.System, Protocol):
-    paths: Paths
+    paths: WindowsPaths
 
     # This account's SID, and DOMAIN\user.
     def user(self) -> str: ...

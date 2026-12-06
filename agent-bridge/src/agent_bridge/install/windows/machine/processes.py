@@ -13,14 +13,14 @@ from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.infra.platform import NO_WINDOW
 from agent_bridge.infra.process import bridge_env, run
 from agent_bridge.install.common import Refused
+from agent_bridge.install.windows.bridge_process import holder, pe_subsystem, serving
 from agent_bridge.install.windows.machine import shell
 from agent_bridge.install.windows.machine.sessions import _Sessions
-from agent_bridge.install.windows.model import Listener, Paths
-from agent_bridge.install.windows.processes import holder, pe_subsystem, serving
+from agent_bridge.install.windows.model import Listener, WindowsPaths
 
 
 class _Processes(_Sessions):
-    paths: Paths
+    paths: WindowsPaths
 
     def listeners(self, port: int) -> list[Listener]:
         """Every process listening on TCP `port`, on any address."""
