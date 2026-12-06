@@ -43,7 +43,7 @@ class WebhookState:
 
     def __init__(self, path: Path):
         self.path = path
-        self._file = JsonState(path, _File)
+        self._file = JsonState(path, _File, locked=True)
         with self._file.locked():
             self._registration = self._read().registration
 

@@ -62,7 +62,7 @@ class Enrollment:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time):
         self.path = path
         self.clock = clock
-        self._file = JsonState(path, _Window)
+        self._file = JsonState(path, _Window, locked=True)
         # Wrong secrets per (window, address); a new window starts over.
         self._failures: dict[tuple[str, str], int] = {}
 

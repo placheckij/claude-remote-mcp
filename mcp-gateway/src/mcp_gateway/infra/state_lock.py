@@ -11,6 +11,9 @@ from mcp_gateway.infra.settings import StartupError
 if sys.platform != "win32":  # Windows: no lock, one process is up to whoever runs it.
     import fcntl
 
+# Beside oauth.json, which never takes a lock file of its own.
+STATE_DIR_LOCK = "oauth.lock"
+
 
 class StateDirLock:
     """Locks the state folder for this process, or fails if another one has.
@@ -29,7 +32,7 @@ class StateDirLock:
 
 
 def _lock(state_dir: Path) -> int | None:
-    path = state_dir / "oauth.lock"
+    path = state_dir / STATE_DIR_LOCK
     try:
         state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         if sys.platform == "win32":

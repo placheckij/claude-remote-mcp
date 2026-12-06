@@ -23,6 +23,7 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from mcp_gateway.identity.rules import LOGIN_PATH, REDIRECT_URIS, SCOPE
 from mcp_gateway.identity.sign_in import SignIn, _remember
 from mcp_gateway.identity.tokens import TokenStore
+from mcp_gateway.infra.json_state import Disk
 from mcp_gateway.infra.settings import Settings
 from mcp_gateway.infra.state_lock import StateDirLock
 
@@ -30,7 +31,12 @@ from mcp_gateway.infra.state_lock import StateDirLock
 class GatewayOAuth:
     """The SDK's OAuthAuthorizationServerProvider. Its sign-in page is `sign_in.login`."""
 
-    def __init__(self, settings: Settings, clock: Callable[[], float] = time.time):
+    def __init__(
+        self,
+        settings: Settings,
+        clock: Callable[[], float] = time.time,
+        disk: Disk | None = None,
+    ):
         self.issuer = f"https://{settings.public_host}"
         # The connector URL exactly as entered in claude.ai; tokens are only for it.
         self.resource = f"{self.issuer}/mcp"
@@ -43,6 +49,7 @@ class GatewayOAuth:
                 settings.state_dir / "oauth.json",
                 clock,
                 settings.refresh_token_days * 24 * 3600,
+                disk,
             )
         except BaseException:
             self.close()
