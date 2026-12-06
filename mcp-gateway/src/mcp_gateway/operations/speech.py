@@ -129,6 +129,21 @@ class Listed:
         self.note = note
 
 
+def filter_words(project: str | None, account: str | None = None) -> str:
+    """A filter (operations.agent_filter) as said after "agents", e.g. " in webapp on the
+    work account"; "" for none."""
+    project, account = (project or "").strip(), (account or "").strip()
+    words = [f"in {project}"] if project else []
+    words += [f"on the {account} account"] if account else []
+    return "".join(f" {word}" for word in words)
+
+
+def no_agents(where: str, agents: str = "agents") -> str:
+    """That no agents are `where` (filter_words, maybe with the hosts), e.g. "No agents in
+    webapp."; "No agents are running." for nowhere in particular."""
+    return f"No {agents}{where}." if where else f"No {agents} are running."
+
+
 def notes(answers: list[HostAnswer[Listed]]) -> list[str]:
     return [
         answer.answer.note
@@ -140,7 +155,7 @@ def notes(answers: list[HostAnswer[Listed]]) -> list[str]:
 def by_host(answers: list[HostAnswer[Listed]], wanted: str) -> str:
     """list_agents with several hosts: each host's agent lines under it, then the hosts
     with none, then those that didn't answer or need an update. `wanted` is the filter's
-    words, e.g. " in webapp"."""
+    words (filter_words)."""
     agents = sum(
         len(answer.answer.lines) for answer in answers if isinstance(answer, Answered)
     )
@@ -158,7 +173,7 @@ def by_host(answers: list[HostAnswer[Listed]], wanted: str) -> str:
             lines.append(f"{host.name}, {count(len(answer.answer.lines), 'agent')}:")
             lines += answer.answer.lines
     if empty:
-        lines.append(f"No agents{wanted} on {and_list(empty)}.")
+        lines.append(no_agents(f"{wanted} on {and_list(empty)}"))
     return "\n".join(lines + failed + notes(answers))
 
 

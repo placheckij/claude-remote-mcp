@@ -3,18 +3,14 @@
 import posixpath
 import re
 from pathlib import PureWindowsPath
-from time import monotonic
 from typing import Annotated
 
 from pydantic import Field
 
-from mcp_gateway.bridge import (
-    INFO_TIMEOUT_S,
-    START_TIMEOUT_S,
-    Info,
-)
+from mcp_gateway.bridge import INFO_TIMEOUT_S, Info
 from mcp_gateway.fleet import Answered, Host, Refusal
 from mcp_gateway.fleet.ids import HOST_NAME
+from mcp_gateway.infra.time_budget import START_TIMEOUT_S, Budget
 from mcp_gateway.operations.operation import (
     Effect,
     Operation,
@@ -78,8 +74,8 @@ class StartAgent(Operation):
         has the project, and asks which host when several do. Refused when too many agents are
         already running, the folder is not allowed or the account is unknown."""
         fleet = self.fleet
-        # The start's time also covers these questions (bridge.START_TIMEOUT_S).
-        asked = monotonic()
+        # The start's time also covers these questions.
+        budget = Budget(START_TIMEOUT_S)
         hosts = fleet.asked(host)
         unasked: list[str] = []
         if len(hosts) == 1:
@@ -97,14 +93,13 @@ class StartAgent(Operation):
         # Names come from speech ("my agent"), so they go as a slug; agent-bridge names an
         # unnamed agent after its folder.
         agent_name = _safe_name(name) if name else None
-        timeout = max(START_TIMEOUT_S - (monotonic() - asked), 1)
         agent = await self._act(
             target.start_agent(
                 project=project,
                 name=agent_name,
                 account=account,
                 remote_control=remote_control,
-                timeout=timeout,
+                timeout=budget.remaining(),
             ),
             happened="the agent may still be starting",
             check_with="list_agents",

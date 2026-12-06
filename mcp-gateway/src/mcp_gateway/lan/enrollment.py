@@ -24,6 +24,7 @@ from mcp_gateway.enrollment.self_service import (
 from mcp_gateway.enrollment.window import TooManyAttempts, WindowClosed, WrongSecret
 from mcp_gateway.fleet import API_VERSION
 from mcp_gateway.infra.network import BadUrl, NotOnLan
+from mcp_gateway.infra.secrets import bearer_token
 from mcp_gateway.lan.router import Refused, read_body
 from mcp_gateway.state.registry import Bridge, NameTaken, RegistryError, UnknownBridge
 
@@ -97,10 +98,9 @@ def enrollment_routes(service: SelfService) -> list[Route]:
 
     def _authorized(request: Request) -> Bridge:
         """The record of the bridge_id in the path, if the request has its bearer token."""
-        scheme, _, token = request.headers.get("authorization", "").partition(" ")
         return service.authorized(
             request.path_params["bridge_id"],
-            token if scheme.lower() == "bearer" else "",
+            bearer_token(request.headers.get("authorization", "")) or "",
         )
 
     def _joined(name: str) -> Response:

@@ -7,7 +7,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from mcp_gateway.bridge import (
-    START_TIMEOUT_S,
     Agent,
     AgentBridge,
     AgentDetails,
@@ -17,6 +16,7 @@ from mcp_gateway.bridge import (
     StartedAgent,
 )
 from mcp_gateway.fleet import ids
+from mcp_gateway.infra.time_budget import START_TIMEOUT_S
 
 if TYPE_CHECKING:
     from mcp_gateway.state.registry import Bridge

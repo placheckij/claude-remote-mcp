@@ -37,26 +37,39 @@ def address(value: str) -> str | None:
     return None if ip is None else str(ip)
 
 
-def lan_url(value: str) -> str:
-    """A bridge's address, refused unless it is an IP address on the LAN: the gateway calls
-    it, and mustn't be made to call anything else."""
+EXAMPLE_BRIDGE_URL = "http://192.168.1.20:8765"
+
+
+def bridge_url(value: str) -> str:
+    """An agent-bridge's address, without a trailing "/": http or https, a host and maybe a
+    port, nothing after them."""
     try:
         url = httpx.URL(value)
     except httpx.InvalidURL:
         url = None
     if (
         url is None
-        or url.scheme != "http"
+        or url.scheme not in ("http", "https")
         or not url.host
         or url.path not in ("", "/")
         or url.query
     ):
-        raise BadUrl("The address must be like http://192.168.1.20:8765.")
+        raise BadUrl(f"The address must be like {EXAMPLE_BRIDGE_URL}.")
+    return value.rstrip("/")
+
+
+def lan_url(value: str) -> str:
+    """A bridge's address (bridge_url), refused unless it is http to an IP address on the
+    LAN: the gateway calls it, and mustn't be made to call anything else."""
+    value = bridge_url(value)
+    url = httpx.URL(value)
+    if url.scheme != "http":
+        raise BadUrl(f"The address must be like {EXAMPLE_BRIDGE_URL}.")
     if not is_lan(url.host):
         raise NotOnLan(
             f"{url.host} isn't a private, loopback or link-local IP address; the gateway calls only those."
         )
-    return value.rstrip("/")
+    return value
 
 
 def check_private_url(value: str) -> None:

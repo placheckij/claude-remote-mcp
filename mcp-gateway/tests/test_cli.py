@@ -9,7 +9,7 @@ from fake_bridge import INFO, TOKEN
 from mcp_gateway import cli
 from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.events import WebhookState
-from mcp_gateway.lan.webhook import KeyCheck
+from mcp_gateway.events.key_check import KeyCheck
 from mcp_gateway.state.registry import Registry
 
 
@@ -163,7 +163,7 @@ def test_add_refuses_a_token_that_cant_go_in_a_header(
     assert (
         code == 1
         and err
-        == "That isn't an agent-bridge token: it has characters other than printable ASCII.\n"
+        == "That isn't an agent-bridge token: it must be printable ASCII, as it goes in an HTTP header.\n"
     )
     assert bridges.seen == []
 

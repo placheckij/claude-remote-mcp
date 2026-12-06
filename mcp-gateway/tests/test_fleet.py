@@ -102,7 +102,8 @@ def test_a_removed_hosts_client_is_closed_only_at_shutdown(tmp_path: Path) -> No
     # A request that looked it up before the removal may still be using it.
     hosts, _, made = hosts_on(tmp_path)
     ((_, _, mac),) = made
-    Registry(tmp_path / "bridges.json").remove("mac")
+    cli = Registry(tmp_path / "bridges.json")
+    cli.remove(cli.id_of("mac"))
     asyncio.run(hosts.refresh())
     assert hosts.all() == [] and not mac.client.is_closed
     asyncio.run(hosts.aclose())
