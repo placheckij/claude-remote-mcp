@@ -17,6 +17,7 @@ from agent_bridge.host import API_VERSION
 from agent_bridge.infra.exit_codes import ExitCode, Refused
 from agent_bridge.settings import check_name_format
 from agent_bridge.state import (
+    BridgeIdChanged,
     Gateway,
     HostStateStore,
     StateError,
@@ -69,6 +70,16 @@ def enroll(args: argparse.Namespace, context: Context) -> int:
     gateway = Gateway(url=gateway_url, gateway_id=reply.gateway_id, name=reply.name)
     try:
         store.join(state, gateway)
+    except BridgeIdChanged as error:
+        # The gateway holds the name under the old bridge_id, so a retry would be NAME_TAKEN.
+        print(
+            f"The gateway enrolled this host as {reply.name}, but {error} Remove that record "
+            f"on the gateway host with `sudo mcp-gateway bridges remove {reply.name}`, then run "
+            "again (with a new string from `sudo mcp-gateway enroll` once this one expires):",
+            file=sys.stderr,
+        )
+        print(f"  agent-bridge enroll '{string.strip()}'", file=sys.stderr)
+        return ExitCode.SAVE_FAILED
     except StateError as error:
         # The gateway has it already; enrolling again replaces that record.
         print(

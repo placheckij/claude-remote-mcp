@@ -501,6 +501,28 @@ def test_enroll_keeps_a_state_written_during_the_gateway_call(
     )
 
 
+def test_enroll_says_to_remove_the_record_when_the_bridge_id_changed_during_the_call(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
+    save(state_path(), State(bridge_id="1" * 32))
+    since = State(bridge_id="2" * 32)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        save(state_path(), since)
+        return httpx.Response(
+            200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 2}
+        )
+
+    fake.answers[("POST", "enroll")] = answer
+
+    code, _, err = run(capsys, "enroll", STRING)
+
+    assert code == ExitCode.SAVE_FAILED
+    assert "sudo mcp-gateway bridges remove mac" in err
+    assert f"agent-bridge enroll '{STRING}'" in err
+    assert load(state_path()) == since
+
+
 def test_enroll_exits_3_when_the_name_is_taken(
     capsys, settings: Path, fake: FakeGateway
 ) -> None:

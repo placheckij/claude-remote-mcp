@@ -17,6 +17,10 @@ class StateError(Exception):
     """A state file that can't be read or written; the message says which and why."""
 
 
+class BridgeIdChanged(StateError):
+    """The state file has another bridge_id than the one a gateway call was made with."""
+
+
 class Gateway(BaseModel):
     url: str
     gateway_id: str
@@ -98,7 +102,7 @@ class HostStateStore:
         with self._locked():
             state = self._read() or enrolled
             if state.bridge_id != enrolled.bridge_id:
-                raise StateError(
+                raise BridgeIdChanged(
                     f"{self.path} has another bridge_id since enrolling began."
                 )
             self._write(state.model_copy(update={"gateway": gateway}))
