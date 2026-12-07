@@ -399,18 +399,21 @@ a config up to date.
 
 A blocked agent's approval (`approval`: in `/prompt`'s `agent_blocked` refusal, and in a
 `/prompt` or `/wait` result that ends `blocked`) is built from the saved turn and the screen.
-Its question is the tool's name and, on the next line, what it would do: Bash's command; a
-file tool's path; any other tool's input as compact JSON. Text over 600 characters is cut to
-its start and says how many characters were left out. For a picker with one question, it is
-that question. The options stay the screen's; a picker whose options can't be read from the
-screen gets the file's labels numbered from 1. The hook's text is used only when the dialog
-on screen shows it, whitespace aside: for Bash, the dialog's command between its two rules
-is the hook's whole command; for a picker, its lines make up the whole question; for a file
-tool, the path, or its end from a folder on, on a line of its own; for
-other tools, the input's first string. A picker whose options come from the file also needs every label on screen
-under the question, in order. Otherwise, and for an agent without hooks, the
-approval is read from the screen. `GET /agents/{id}/output` of a blocked agent stays the
-screen.
+Its question is the tool's name and, on the next line, what it would do: a tool's command
+(Bash, PowerShell); a file tool's path; any other tool's input as compact JSON. Text over
+600 characters is cut to its start and says how many characters were left out. For a
+picker with one question, it is that question. The options stay the screen's; a picker
+whose options can't be read from the screen gets the file's labels numbered from 1.
+
+The hook's text is used only when the dialog on screen is the tool's own (its first line
+starts with the tool's name) and shows the text, whitespace runs aside: a command is the
+whole block between the dialog's two rules (a dialog with more rules is another one),
+wrapped in the middle of a word or at a space; a file tool's path, or its end from a folder
+on, is on a line of its own; a picker's question and any other tool's first string are
+whole lines. A picker whose options come from the file also needs each label on a line of
+its own under the question, bare or numbered as the file numbers it. Otherwise, and for an
+agent without hooks, the approval is read from the screen. `GET /agents/{id}/output` of a
+blocked agent stays the screen.
 
 ## Configuration
 

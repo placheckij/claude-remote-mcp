@@ -71,7 +71,7 @@ def test_another_tools_approval_is_its_input_as_compact_json() -> None:
         tool="WebFetch",
         input={"url": "https://example.com/a", "prompt": "x"},
     )
-    approval = approval_of(turn, dialog(" Fetch", " https://example.com/a"))
+    approval = approval_of(turn, dialog(" WebFetch request", " https://example.com/a"))
     assert approval.question == 'WebFetch\n{"url":"https://example.com/a","prompt":"x"}'
 
 
@@ -159,7 +159,7 @@ def test_a_notebook_path_is_used_when_the_file_path_is_not_a_string() -> None:
         tool="NotebookEdit",
         input={"file_path": 5, "notebook_path": path},
     )
-    approval = approval_of(turn, dialog(" Edit notebook", " nb.ipynb"))
+    approval = approval_of(turn, dialog(" NotebookEdit cell", " nb.ipynb"))
     assert approval.question == f"NotebookEdit\n{path}"
 
 
@@ -266,6 +266,91 @@ def test_a_command_line_ending_in_the_files_path_is_left_to_the_screen() -> None
     turn = Turn("blocked", 1.0, tool="Edit", input={"file_path": "/r/src/app.py"})
     screen = command_dialog(" rm src/app.py")
     assert approval_of(turn, screen) == read_approval(screen)
+
+
+def described(header: str, *command: str) -> str:
+    dots = "╌" * 60
+    return dialog(f" {header}", " some description", dots, *command, dots)
+
+
+def test_a_file_path_on_a_bash_dialogs_line_is_left_to_the_screen() -> None:
+    turn = Turn("blocked", 1.0, tool="Edit", input={"file_path": "/r/src/app.py"})
+    screen = described("Bash command", " rm -rf \\", "   src/app.py")
+    assert approval_of(turn, screen) == read_approval(screen)
+
+
+def test_a_url_on_a_bash_dialogs_line_is_left_to_the_screen() -> None:
+    turn = Turn("blocked", 1.0, tool="WebFetch", input={"url": "https://example.com/a"})
+    screen = described("Bash command", " curl -X DELETE \\", "   https://example.com/a")
+    assert approval_of(turn, screen) == read_approval(screen)
+
+
+def test_a_powershell_command_with_more_lines_in_its_block_is_left_to_the_screen() -> (
+    None
+):
+    turn = Turn("blocked", 1.0, tool="PowerShell", input={"command": "git status"})
+    screen = described(
+        "PowerShell command", " git status", " Remove-Item -Recurse -Force C:\\work"
+    )
+    assert approval_of(turn, screen) == read_approval(screen)
+
+
+def test_a_powershell_command_is_shown_as_the_command_not_json() -> None:
+    screen = (Path(__file__).parent / "screens" / "windows-permission.txt").read_text(
+        encoding="utf-8"
+    )
+    command = "curl.exe -sI https://example.com"
+    turn = Turn("blocked", 1.0, tool="PowerShell", input={"command": command})
+    assert approval_of(turn, screen).question == f"PowerShell\n{command}"
+
+
+def test_a_command_block_split_by_a_dashed_line_is_left_to_the_screen() -> None:
+    screen = described(
+        "Bash command", " git status", " ----------", " git push --force origin main"
+    )
+    assert approval_of(bash("git status"), screen) == read_approval(screen)
+
+
+def test_a_command_the_dialog_shows_with_a_space_inside_a_word_is_left_to_the_screen() -> (
+    None
+):
+    screen = described("Bash command", " rm -rf / tmp/build")
+    assert approval_of(bash("rm -rf /tmp/build"), screen) == read_approval(screen)
+
+
+def test_a_command_wrapped_mid_word_or_at_a_space_is_the_one_shown() -> None:
+    command = "git commit -m 'a long message' --amend"
+    for lines in (
+        (" git commit -m 'a long mes", " sage' --amend"),
+        (" git commit -m 'a long", " message' --amend"),
+        (" git commit -m 'a long ", " message' --amend"),
+    ):
+        approval = approval_of(bash(command), described("Bash command", *lines))
+        assert approval.question == f"Bash\n{command}", lines
+
+
+def test_a_dialog_with_a_third_rule_is_left_to_the_screen() -> None:
+    dots = "╌" * 60
+    screen = dialog(" Bash command", dots, " date", dots, " note", dots)
+    assert approval_of(bash("date"), screen) == read_approval(screen)
+
+
+def test_labels_under_other_numbers_leave_the_picker_to_the_screen() -> None:
+    screen = f"{RULE}\n{QUESTION}\n  2. Red\n  3. Green\n  4. Blue"
+    assert approval_of(asking(colour()), screen) == read_approval(screen)
+
+
+def test_labels_that_only_end_other_lines_leave_the_picker_to_the_screen() -> None:
+    turn = asking(colour([{"label": "Ok"}, {"label": "No"}]))
+    screen = f"{RULE}\n{QUESTION}\n 7. Not Ok\n 8. Say No"
+    assert approval_of(turn, screen) == read_approval(screen)
+
+
+def test_labels_in_a_transcript_list_leave_the_picker_to_the_screen() -> None:
+    screen = "\n".join(
+        [f"  {QUESTION}", "  - Red", "  - Blue", RULE, " Some dialog", " Press Enter"]
+    )
+    assert approval_of(asking(colour()), screen) == read_approval(screen)
 
 
 def test_another_folders_file_of_the_same_name_is_left_to_the_screen() -> None:
