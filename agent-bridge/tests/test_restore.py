@@ -46,7 +46,7 @@ def conversations(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     missing: set[str] = set()
     monkeypatch.setattr(
         probe,
-        "_has_conversation",
+        "has_conversation",
         lambda config_dir, session_id: session_id not in missing,
     )
     return missing

@@ -126,7 +126,7 @@ class Restorer:
             None
             if not session
             else await asyncio.to_thread(
-                probe._has_conversation, self.accounts.config_dir_of(entry), session
+                probe.has_conversation, self.accounts.config_dir_of(entry), session
             )
         )
         restart = plan.resume_args(

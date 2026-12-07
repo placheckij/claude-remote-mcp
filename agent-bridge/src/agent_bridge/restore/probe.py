@@ -148,4 +148,4 @@ def _has_conversation_on_disk(config_dir: Path | None, session_id: str) -> bool:
 
 
 # Looked up through the module so tests can stand in for the disk.
-_has_conversation = _has_conversation_on_disk
+has_conversation = _has_conversation_on_disk
