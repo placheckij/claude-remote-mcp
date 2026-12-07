@@ -432,5 +432,23 @@ def test_a_list_item_question_loses_its_dash():
     assert question_of("Options:\n\n- Shall I go on?") == "Shall I go on?"
 
 
+@pytest.mark.parametrize(
+    ("line", "asked"),
+    [
+        ("**Deploy now?**", "Deploy now?"),
+        ("__Should I deploy now?__", "Should I deploy now?"),
+        ("_Proceed?_", "Proceed?"),
+        ("* Shall I go on?", "Shall I go on?"),
+        ("2. Shall I **really** go on?", "Shall I really go on?"),
+        ("> Shall I go on?", "Shall I go on?"),
+        ("## Next: shall I go on?", "Next: shall I go on?"),
+        ("Rename snake_case_name to `a_b`?", "Rename snake_case_name to `a_b`?"),
+        ("Is 2 * 3 * 4 right?", "Is 2 * 3 * 4 right?"),
+    ],
+)
+def test_a_replys_question_loses_its_markdown(line: str, asked: str):
+    assert question_of(f"Done.\n\n{line}") == asked
+
+
 def test_an_empty_reply_asks_nothing():
     assert question_of("") is None

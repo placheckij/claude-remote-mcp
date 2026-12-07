@@ -143,7 +143,7 @@ def resume(paused: Paused) -> bool:
     """Put back the statusLine `pause` took the relay out of. False, leaving it, when it was
     changed since; True when it is back, also when something else put it back. Raises OSError,
     or ValueError for a settings.json that isn't JSON."""
-    path, settings = load(paused.path.parent)
+    path, settings = load_file(paused.path)
     current = settings.get("statusLine")
     if current == paused.status:
         return True
@@ -160,7 +160,11 @@ def _unquoted(word: str) -> str:
 
 def load(config_dir: Path) -> tuple[Path, dict]:
     # Resolved, so a symlinked file is updated where it lives instead of being replaced by a copy.
-    path = (config_dir / SETTINGS).resolve()
+    return load_file((config_dir / SETTINGS).resolve())
+
+
+def load_file(path: Path) -> tuple[Path, dict]:
+    """The settings in `path`, a file `load` resolved (its name may differ from SETTINGS)."""
     try:
         # UTF-8 as Claude Code writes it, whatever the system's code page.
         settings = json.loads(path.read_text(encoding="utf-8"))

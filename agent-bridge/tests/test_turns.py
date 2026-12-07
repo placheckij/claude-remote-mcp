@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_bridge.turns import hook
+from agent_bridge.turns import hook, reader
 from agent_bridge.turns.files import turn_file
 from agent_bridge.turns.reader import Turn, read_turn
 
@@ -177,3 +177,39 @@ def test_the_installed_hook_runs_as_a_command(tmp_path: Path) -> None:
     turn = read_turn(SESSION, [tmp_path])
     assert turn is not None
     assert (turn.state, turn.reply) == ("ended", REPLY)
+
+
+def test_a_read_refused_for_a_moment_is_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Windows refuses the read while the hook renames a new file over this one.
+    hook.record(STOP, tmp_path, PANE, 100.0)
+    read_text = Path.read_text
+    refused: list[Path] = []
+    slept: list[float] = []
+
+    def refuse_once(path: Path, *args, **kwargs) -> str:
+        if not refused:
+            refused.append(path)
+            raise PermissionError(13, "in use")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", refuse_once)
+    monkeypatch.setattr(reader.time, "sleep", slept.append)
+
+    assert read_turn(SESSION, [tmp_path]) == Turn(state="ended", at=100.0, reply=REPLY)
+    assert slept == [reader.READ_RETRY_S]
+
+
+def test_a_newest_file_in_another_shape_doesnt_hide_an_older_turn(
+    tmp_path: Path,
+) -> None:
+    old, new = tmp_path / "old", tmp_path / "new"
+    hook.record(STOP, old, PANE, 100.0)
+    path, broken = turn_file(old, SESSION), turn_file(new, SESSION)
+    assert path is not None and broken is not None
+    os.utime(path, (1, 1))
+    broken.parent.mkdir(parents=True)
+    broken.write_text("{}")
+
+    assert read_turn(SESSION, [old, new]) == Turn(state="ended", at=100.0, reply=REPLY)

@@ -123,7 +123,8 @@ def test_a_wait_whose_change_window_uses_the_budget_reports_the_state_now(
     result = asyncio.run(prompter.wait("w1:p1", 5, 5, True))
 
     assert result.timed_out is False
-    calls = runner.calls
+    # After the look at whether a turn is under way.
+    calls = runner.calls[1:]
     # Only the 5 s change window, which uses up the 5 s budget...
     assert calls[0] == [
         "agent",
@@ -144,6 +145,7 @@ def test_a_wait_for_a_change_gives_5_s_to_start_then_waits_the_rest(
 ) -> None:
     runner = FakeRunner(
         {
+            ("agent", "get"): ok({"agent": agent(cwd=str(tmp_path))}),
             ("agent", "wait"): ok({"agent": agent(cwd=str(tmp_path))}),
             ("agent", "read"): (0, "done\n", ""),
         }
@@ -153,7 +155,8 @@ def test_a_wait_for_a_change_gives_5_s_to_start_then_waits_the_rest(
     result = asyncio.run(prompter.wait("w1:p1", 30, 5, True))
 
     assert (result.timed_out, result.output.text) == (False, "done")
-    calls = runner.calls
+    # After the look at whether a turn is under way.
+    calls = runner.calls[1:]
     assert calls[0] == [
         "agent",
         "wait",
@@ -284,10 +287,12 @@ def test_a_prompts_question_never_comes_from_an_earlier_turns_reply(
     assert result.agent.question is None
 
 
-def waited_on(root: Path) -> FakeRunner:
-    """herdr for a wait that sees the agent's turn over at once, with "on screen" shown."""
+def waited_on(root: Path, before: str = "idle") -> FakeRunner:
+    """herdr for a wait that sees the agent's turn over at once, with "on screen" shown;
+    `before` is the agent's status when the wait began."""
     return FakeRunner(
         {
+            ("agent", "get"): ok({"agent": hooked(root, before)}),
             ("agent", "wait"): ok({"agent": hooked(root)}),
             ("agent", "read"): (0, "on screen\n", ""),
         }
@@ -324,6 +329,43 @@ def test_a_wait_on_an_agent_without_a_turn_file_reads_the_screen_at_once(
 
     assert (result.output.text, result.output.source) == ("on screen", "screen")
     assert clock.slept == []
+
+
+def test_a_wait_on_a_running_turn_never_returns_an_earlier_turns_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The turn began without a UserPromptSubmit, so the file still holds the earlier end,
+    # and herdr saw this turn end before its Stop hook saved anything.
+    config = tmp_path / ".claude-agents"
+    hook.record(stop("Shall I commit it?"), config, "w1:p1", 100.0)
+    clock = FakeClock(monkeypatch)
+    prompter = prompter_for(
+        tmp_path, waited_on(tmp_path, before="working"), claude_config_dir=config
+    )
+
+    result = asyncio.run(prompter.wait("w1:p1", 30, 40, False))
+
+    assert (result.output.text, result.output.source) == ("on screen", "screen")
+    assert result.agent.question is None
+    assert clock.slept != []
+
+
+def test_a_wait_on_a_running_turn_returns_the_reply_its_stop_hook_saves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / ".claude-agents"
+    hook.record(stop("Earlier reply."), config, "w1:p1", 100.0)
+    FakeClock(
+        monkeypatch,
+        then=lambda: hook.record(stop("Done."), config, "w1:p1", time.time()),
+    )
+    runner = waited_on(tmp_path, before="working")
+    prompter = prompter_for(tmp_path, runner, claude_config_dir=config)
+
+    result = asyncio.run(prompter.wait("w1:p1", 30, 40, False))
+
+    assert (result.output.text, result.output.source) == ("Done.", "reply")
+    assert runner.called("agent", "read") == []
 
 
 def test_a_wait_returns_an_earlier_reply_at_once_when_nothing_ran_since(

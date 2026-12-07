@@ -305,3 +305,53 @@ def test_resume_of_hooks_already_back_writes_nothing(
 
     assert claude_hooks.resume(paused)
     assert written == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"C:\Users\me\.local\bin\agent-bridge-hook.exe",
+        r'"C:\Users\me\.local\bin\agent-bridge-hook.exe"',
+        '"/opt/my tools/agent-bridge-hook"',
+        # As shlex quotes a path with an apostrophe in it.
+        "'/Users/o'\"'\"'brien/bin/agent-bridge-hook'",
+    ],
+)
+def test_a_hook_written_another_way_is_still_ours(
+    tmp_path: Path, posix: None, command: str
+) -> None:
+    config = tmp_path / ".claude-agents"
+    entry = {"hooks": [{"type": "command", "command": command}]}
+    write_settings(config, {"hooks": {"Stop": [entry]}})
+
+    assert claude_hooks.remove(config) is True
+    assert "hooks" not in settings(config)
+
+
+def test_a_program_under_an_apostrophe_is_not_added_twice(
+    tmp_path: Path, posix: None
+) -> None:
+    config = tmp_path / ".claude-agents"
+    program = PurePosixPath("/Users/o'brien/bin/agent-bridge-hook")
+
+    assert claude_hooks.install(config, program) == "written"
+    assert claude_hooks.install(config, program) == "already"
+
+
+def test_resume_writes_the_file_a_symlinked_settings_points_at(tmp_path: Path) -> None:
+    config = tmp_path / ".claude"
+    config.mkdir()
+    target = tmp_path / "dotfiles" / "claude-settings.json"
+    target.parent.mkdir()
+    target.write_text(json.dumps({"hooks": {"Stop": [OURS]}}), encoding="utf-8")
+    try:
+        (config / "settings.json").symlink_to(target)
+    except OSError:
+        pytest.skip("can't make symlinks here")
+
+    paused = claude_hooks.pause(config, lambda word: True)
+    assert paused is not None
+    assert claude_hooks.resume(paused)
+
+    assert json.loads(target.read_text(encoding="utf-8")) == {"hooks": {"Stop": [OURS]}}
+    assert not (target.parent / "settings.json").exists()

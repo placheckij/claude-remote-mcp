@@ -17,13 +17,11 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath
 
 from agent_bridge.claude_config import is_default_config
-from agent_bridge.install.statusline import load, relay_word, write
+from agent_bridge.install.statusline import load, load_file, relay_word, write
 from agent_bridge.turns.hook import EVENTS, HOOK
 
 TIMEOUT_S = 10
-# What the hook's command looks like: its path as one word, quoted by shlex or not.
-_NAME = rf"{re.escape(HOOK)}(?:\.exe)?"
-_COMMAND = re.compile(rf"'(?:[^']*/)?{_NAME}'|(?:[^'\s]*/)?{_NAME}")
+_NAME = re.compile(rf"{re.escape(HOOK)}(?:\.exe)?")
 
 
 def install(config_dir: Path, program: PurePath) -> str:
@@ -82,7 +80,7 @@ def resume(paused: Paused) -> bool:
     """Put back the hooks `pause` took the hook program out of. False, leaving them, when they
     were changed since; True when they are back, also when something else put them back. Raises
     OSError, or ValueError for a settings.json that isn't JSON."""
-    path, settings = load(paused.path.parent)
+    path, settings = load_file(paused.path)
     current = settings.get("hooks")
     if current == paused.hooks:
         return True
@@ -156,9 +154,22 @@ def _is_ours(command: object, ours: Callable[[str], bool]) -> bool:
     if not isinstance(command, dict):
         return False
     text = command.get("command")
-    if not isinstance(text, str) or _COMMAND.fullmatch(text) is None:
-        return False
-    return ours(shlex.split(text)[0] if text.startswith("'") else text)
+    program = _program(text) if isinstance(text, str) else None
+    return program is not None and ours(program)
+
+
+def _program(command: str) -> str | None:
+    """The hook program's path when `command` runs it and nothing else: one word, as setup
+    writes it or as written by hand (quoted either way, or a Windows path with backslashes)."""
+    if re.search(r"""['"\s]""", command):
+        try:
+            words = shlex.split(command)
+        except ValueError:
+            return None
+        if len(words) != 1:
+            return None
+        command = words[0]
+    return command if _NAME.fullmatch(re.split(r"[/\\]", command)[-1]) else None
 
 
 def _anywhere(word: str) -> bool:

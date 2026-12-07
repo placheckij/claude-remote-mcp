@@ -377,6 +377,7 @@ def test_prompt_timeout_reports_still_working(root: Path) -> None:
 def test_wait_returns_once_the_agent_settles(root: Path) -> None:
     runner = FakeRunner(
         {
+            ("agent", "get"): ok({"agent": agent(status="working")}),
             ("agent", "wait"): ok({"agent": agent(status="done")}),
             ("agent", "read"): (0, "All tests pass\n", ""),
         }
@@ -413,6 +414,7 @@ def test_wait_timeout_reports_still_working(root: Path) -> None:
 def test_wait_after_an_answer_skips_the_stale_blocked_state(root: Path) -> None:
     runner = FakeRunner(
         {
+            ("agent", "get"): ok({"agent": agent(status="blocked")}),
             ("agent", "wait", "w1:p1", "--until", "working"): ok(
                 {"agent": agent(status="working")}
             ),
@@ -443,6 +445,7 @@ def test_wait_after_an_answer_without_a_change_reports_current_state(
 ) -> None:
     runner = FakeRunner(
         {
+            ("agent", "get"): ok({"agent": agent(status="blocked")}),
             ("agent", "wait", "w1:p1", "--until", "working"): err("timeout"),
             ("agent", "wait", "w1:p1", "--timeout"): ok(
                 {"agent": agent(status="blocked")}
@@ -463,7 +466,12 @@ def test_wait_after_an_answer_without_a_change_reports_current_state(
 
 
 def test_wait_for_unknown_agent_is_404(root: Path) -> None:
-    runner = FakeRunner({("agent", "wait"): err("agent_not_found")})
+    runner = FakeRunner(
+        {
+            ("agent", "get"): err("agent_not_found"),
+            ("agent", "wait"): err("agent_not_found"),
+        }
+    )
     response = client(runner, root).post("/agents/w9:p9/wait", headers=AUTH, json={})
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "agent_not_found"

@@ -79,9 +79,23 @@ def last_question(snapshot: str) -> str | None:
 def question_of(reply: str) -> str | None:
     """The question an agent's final reply ends with, by the rule `last_question`
     applies to the last paragraph of a screen. The reply is the agent's own message,
-    so its lines are not wrapped by the terminal."""
+    so its lines are not wrapped by the terminal, and its markdown is not rendered."""
     lines = [line.strip() for line in reply.splitlines() if line.strip()]
-    return _asked(lines[-1]) if lines else None
+    return _asked(_plain(lines[-1])) if lines else None
+
+
+# What starts a markdown heading, quote or list item.
+_BLOCK_MARK = re.compile(r"^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+")
+# Emphasis around words: **bold**, __bold__, *italic*, _italic_.
+_EMPHASIS = re.compile(r"(?<![\w*_])(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1(?![\w*_])")
+
+
+def _plain(line: str) -> str:
+    """A markdown line as the screen would show it: no block mark, no emphasis marks."""
+    line = _BLOCK_MARK.sub("", line)
+    while (plain := _EMPHASIS.sub(r"\2", line)) != line:
+        line = plain
+    return line.strip()
 
 
 def _asked(paragraph: str) -> str | None:

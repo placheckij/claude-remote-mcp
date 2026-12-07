@@ -10,7 +10,7 @@ from agent_bridge.agents.errors import AgentBlocked, AgentBusy
 from agent_bridge.agents.models import Delivery, MessageType, Output, Prompted
 from agent_bridge.agents.roster import QUESTION_LINES, Roster
 from agent_bridge.herdr import Herdr, HerdrError
-from agent_bridge.herdr.models import AgentStatus, HerdrAgent, HerdrErrorCode
+from agent_bridge.herdr.models import FINISHED, AgentStatus, HerdrAgent, HerdrErrorCode
 from agent_bridge.names import project_of
 from agent_bridge.screen import read_approval
 from agent_bridge.settings import Settings
@@ -187,11 +187,16 @@ class Prompter:
     async def wait(
         self, agent_id: str, timeout_s: int | None, lines: int, expect_change: bool
     ) -> Prompted:
+        # A turn under way ends from now on, so only a reply saved from now on is its own:
+        # the saved turn may still be an earlier one's end, when this one began without a
+        # UserPromptSubmit (woken by a background task, or with the hooks paused). With no
+        # turn under way, any turn's reply, as the wait follows one this didn't start.
+        now = time.time()
+        running = (await self.herdr.get_agent(agent_id)).agent_status not in FINISHED
         waiting = self._wait(agent_id, self._timeout_ms(timeout_s), expect_change)
-        # Any turn's reply, as the wait follows a turn this didn't start; still waited for
-        # while the turn shows working, since herdr can see it end before the Stop hook
-        # saves it. The next end saved is that turn's, so it can't be an earlier reply.
-        return await self._settle(agent_id, waiting, lines, ANY_TURN)
+        return await self._settle(
+            agent_id, waiting, lines, now if running else ANY_TURN
+        )
 
     async def send_keys(self, agent_id: str, keys: list[str]) -> None:
         await self.roster.controllable(agent_id)
