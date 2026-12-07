@@ -10,6 +10,7 @@ from agent_bridge.claude_args import session_id_in
 from agent_bridge.claude_process import claude_process
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrErrorCode, HerdrPane, ProcessInfo
+from agent_bridge.infra.paths import Paths
 from agent_bridge.restore.state import NO_AGENT
 from agent_bridge.saved.models import SavedAgent
 
@@ -138,7 +139,7 @@ def unread(info: ProcessInfo) -> bool:
 def has_conversation_on_disk(config_dir: Path | None, session_id: str) -> bool:
     """Whether Claude Code has a conversation `session_id` in that config: it keeps each at
     <config>/projects/<folder>/<id>.jsonl, the folder named after where it ran."""
-    projects = (config_dir or Path.home() / ".claude") / "projects"
+    projects = (config_dir or Paths.from_environment().claude_config) / "projects"
     try:
         return any(projects.glob(f"*/{session_id}.jsonl"))
     except OSError:

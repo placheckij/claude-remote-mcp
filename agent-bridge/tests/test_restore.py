@@ -260,6 +260,17 @@ def test_has_conversation_looks_in_the_accounts_projects(tmp_path: Path) -> None
     assert probe.has_conversation_on_disk(tmp_path / "missing", UUID) is False
 
 
+def test_has_conversation_on_the_default_config_looks_in_its_projects(
+    tmp_path: Path, set_home: Callable[[Path], None]
+) -> None:
+    set_home(tmp_path)
+    (tmp_path / ".claude" / "projects" / "-work-webapp").mkdir(parents=True)
+    (tmp_path / ".claude" / "projects" / "-work-webapp" / f"{UUID}.jsonl").touch()
+
+    assert probe.has_conversation_on_disk(None, UUID) is True
+    assert probe.has_conversation_on_disk(None, OTHER_UUID) is False
+
+
 def test_claude_among_jobs_looks_under_the_shell(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

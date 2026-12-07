@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 
+from agent_bridge.infra.paths import Paths
+
 CONFIG_FILE = ".claude.json"
 
 
@@ -14,12 +16,15 @@ def is_default_config(config_dir: Path) -> bool:
     `~/.claude.json` would write the global config.
     """
     home = Path.home().resolve()
+    default = Paths.from_environment().claude_config
+    # Resolved up to its folder: a linked ~/.claude is is_inside's to catch.
+    default = default.parent.resolve() / default.name
     config_dir = config_dir.expanduser().resolve()
     return (
         config_dir == home
-        or config_dir.is_relative_to(home / ".claude")
+        or config_dir.is_relative_to(default)
         or _same_file(config_dir, home)
-        or is_inside(config_dir, home / ".claude")
+        or is_inside(config_dir, default)
         or _same_file(config_dir / CONFIG_FILE, home / CONFIG_FILE)
     )
 
