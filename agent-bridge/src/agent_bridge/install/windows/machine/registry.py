@@ -6,7 +6,7 @@ import sys
 from agent_bridge.infra.process import is_bridge_setting
 
 
-class _Registry:
+class Registry:
     def lasting_settings(self) -> dict[str, list[str]]:
         """AGENT_BRIDGE_* in your lasting environment and the machine's, by scope: the task
         gets them, and they win over the env file."""

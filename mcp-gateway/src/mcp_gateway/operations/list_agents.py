@@ -9,7 +9,7 @@ from mcp_gateway.fleet import Answered, Host
 from mcp_gateway.fleet.ids import HOST_NAME
 from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import AnySender
-from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
+from mcp_gateway.operations.shared import LIST_TIMEOUT_S, Wanted
 from mcp_gateway.operations.speech import Listed, by_host, count, describe, notes
 
 
@@ -17,7 +17,7 @@ class ListAgents(Operation):
     name = "list_agents"
     effect = Effect.READ_ONLY
 
-    def _agents_on(self, wanted: _Wanted):
+    def _agents_on(self, wanted: Wanted):
         async def agents_on(host: Host, info: Info) -> Listed:
             """The host's wanted agents, one line each. Described here, inside ask_each,
             so one host's odd answer fails that host only, not the whole list."""
@@ -91,7 +91,7 @@ class ListAgents(Operation):
             ]
             if not asked:
                 return Reply(runs_none)
-        wanted = _Wanted(project, account)
+        wanted = Wanted(project, account)
         answers = await fleet.ask_each(
             asked, self._agents_on(wanted), None if only_one else LIST_TIMEOUT_S
         )

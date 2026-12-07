@@ -110,18 +110,18 @@ def label(entry: SavedAgent) -> str:
     return entry.name or entry.cwd
 
 
-def _hook_session(pane: HerdrPane) -> str | None:
+def hook_session(pane: HerdrPane) -> str | None:
     """The conversation herdr's hook gives for the pane, if any."""
     return pane.session_id(kind_checked=False)
 
 
-def _session_in(pane: HerdrPane, view: RunView) -> str | None:
+def session_in(pane: HerdrPane, view: RunView) -> str | None:
     """The conversation a Claude pane runs, as a save would record it: herdr's hook says,
     else its command line (a conversation resumed in a config without the hook)."""
     running = view.live.get(pane.pane_id)
     if running is not None:
         return running.session_id
-    return _hook_session(pane)
+    return hook_session(pane)
 
 
 def _conversation_stopped(
@@ -254,7 +254,7 @@ def listed_resume(
             if entry.session_id
             and pane.agent
             and pane.terminal_id not in view.claimed
-            and _session_in(pane, view) == entry.session_id
+            and session_in(pane, view) == entry.session_id
         ),
         None,
     )

@@ -7,7 +7,7 @@ from collections.abc import Collection
 
 from agent_bridge.agents.ledger import StopLedger
 from agent_bridge.herdr.models import HerdrPane
-from agent_bridge.restore.found import _terminal
+from agent_bridge.restore.found import terminal_of
 from agent_bridge.restore.state import RunState
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.saved.store import SavedAgentsStore
@@ -16,7 +16,7 @@ from agent_bridge.state import StateError
 log = logging.getLogger(__name__)
 
 
-async def _adopt(
+async def adopt(
     store: SavedAgentsStore,
     entry: SavedAgent,
     resumed: HerdrPane,
@@ -25,7 +25,7 @@ async def _adopt(
 ) -> None:
     """Take `resumed`, which runs `entry`'s conversation, as the agent's own pane from now on."""
     # First: a write that fails mustn't let a later entry close the pane.
-    terminal_id = _terminal(resumed)
+    terminal_id = terminal_of(resumed)
     # Its conversation too: always, as `resumed` was found by it.
     state.claim(terminal_id, entry.session_id)
     kept = entry.model_copy(
@@ -37,7 +37,7 @@ async def _adopt(
         }
     )
     try:
-        await asyncio.to_thread(_replace, store, entry.terminal_id, kept)
+        await asyncio.to_thread(replace_entry, store, entry.terminal_id, kept)
     except (OSError, StateError):
         # As for a restored agent: the old terminal is gone for good, so the watcher's next
         # write drops the stale entry, whose old pane id now another terminal's would make the
@@ -46,7 +46,7 @@ async def _adopt(
         raise
 
 
-async def _forget(
+async def forget(
     store: SavedAgentsStore, entry: SavedAgent, ledger: StopLedger
 ) -> None:
     """Take `entry` out of agents.json for good."""
@@ -60,7 +60,7 @@ async def _forget(
         raise
 
 
-async def _keep_failed(
+async def keep_failed(
     store: SavedAgentsStore, entry: SavedAgent, ledger: StopLedger
 ) -> None:
     """Mark `entry` as one the restore couldn't start, so the snapshots leave it be. Its misses
@@ -76,11 +76,11 @@ async def _keep_failed(
         return
     failed = entry.model_copy(update={"restore_failed": True, "misses": 0})
     await asyncio.to_thread(
-        _replace, store, entry.terminal_id, failed, ledger.stopped_sessions
+        replace_entry, store, entry.terminal_id, failed, ledger.stopped_sessions
     )
 
 
-def _replace(
+def replace_entry(
     store: SavedAgentsStore,
     terminal_id: str,
     restarted: SavedAgent,
@@ -89,7 +89,7 @@ def _replace(
     store.replace(terminal_id, restarted, stopped_sessions)
 
 
-def _saved(store: SavedAgentsStore) -> list[SavedAgent]:
+def read_saved(store: SavedAgentsStore) -> list[SavedAgent]:
     """The saved agents, read under the file's lock: on Windows a read while another process
     replaces the file fails. In a thread: the lock may be waited for. A read that fails
     anyway raises: taken for no saved agents, it would end a restore that restored nothing,
@@ -98,7 +98,7 @@ def _saved(store: SavedAgentsStore) -> list[SavedAgent]:
         return store.load_strict().agents
 
 
-def _write(
+def write_seen(
     store: SavedAgentsStore,
     seen: list[SavedAgent],
     restarted: bool,

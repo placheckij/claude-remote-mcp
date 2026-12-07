@@ -62,7 +62,7 @@ class SignIn:
     def start(self, client_id: str, params: AuthorizationParams) -> str:
         """A new sign-in for `client_id`; returns its request id."""
         request_id = secrets.token_urlsafe(32)
-        _remember(
+        remember(
             self._logins,
             request_id,
             _SignIn(client_id, params, self.clock() + LOGIN_TTL_S),
@@ -130,7 +130,7 @@ class SignIn:
             redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
             resource=self.resource,
         )
-        _remember(self._codes, code.code, code)
+        remember(self._codes, code.code, code)
         log.info("OAuth sign-in succeeded (client %r)", client.client_name)
         return RedirectResponse(
             construct_redirect_uri(
@@ -163,7 +163,7 @@ class SignIn:
         }
 
 
-def _remember(entries: OrderedDict, key: str, value) -> None:
+def remember(entries: OrderedDict, key: str, value) -> None:
     entries[key] = value
     while len(entries) > MAX_PENDING:
         entries.popitem(last=False)

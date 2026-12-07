@@ -21,7 +21,7 @@ from mcp.server.auth.settings import (
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
 from mcp_gateway.identity.rules import LOGIN_PATH, REDIRECT_URIS, SCOPE
-from mcp_gateway.identity.sign_in import SignIn, _remember
+from mcp_gateway.identity.sign_in import SignIn, remember
 from mcp_gateway.identity.tokens import TokenStore
 from mcp_gateway.infra.json_state import Disk
 from mcp_gateway.infra.settings import Settings
@@ -82,7 +82,7 @@ class GatewayOAuth:
                 "invalid_redirect_uri",
                 f"Only {', '.join(sorted(REDIRECT_URIS))} can be registered.",
             )
-        _remember(self._new_clients, client_info.client_id, client_info)
+        remember(self._new_clients, client_info.client_id, client_info)
 
     # --- Sign-in ----------------------------------------------------------------------
 

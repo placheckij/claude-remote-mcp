@@ -50,7 +50,7 @@ def build_server(
 def name_hosts(mcp: MCPServer, names: list[str]) -> None:
     """Puts the agent hosts `names` in the instructions claude.ai gets at initialize."""
     # The SDK reads them there and has no setter for them.
-    mcp._lowlevel_server.instructions = instructions(names)
+    mcp._lowlevel_server.instructions = instructions(names)  # noqa: SLF001 - the SDK has no setter
 
 
 class _Server(MCPServer):

@@ -18,17 +18,17 @@ from agent_bridge.install.common import (
 from agent_bridge.install.flow import decide
 from agent_bridge.install.flow.config import InstallConfig
 from agent_bridge.install.flow.configs import (
-    _context_relay,
-    _give_herdr_its_resume_back,
-    _herdr_resume,
-    _remove_context_relay,
+    context_relay,
+    give_herdr_its_resume_back,
+    herdr_resume,
+    remove_context_relay,
 )
 from agent_bridge.install.flow.enrollment import (
-    _enroll,
-    _enrollment,
-    _put_token_back,
-    _start,
-    _write_env,
+    enroll_with_gateway,
+    enrollment_string,
+    put_token_back,
+    start_service,
+    write_env,
 )
 from agent_bridge.install.flow.model import (
     Enrolled,
@@ -39,7 +39,7 @@ from agent_bridge.install.flow.model import (
     ServiceFacts,
     System,
 )
-from agent_bridge.install.flow.questions import _enrolled, _installed, ask_all
+from agent_bridge.install.flow.questions import ask_all, read_enrolled, read_installed
 from agent_bridge.install.herdr_config import (
     hook_config_dirs,
 )
@@ -83,27 +83,27 @@ def setup(options: Options, system: System, service: Service, read: Read) -> int
         plan, facts = _decide(options, system, service, read)
         progress = Progress(plan.config)
         _rename(plan, progress, system)
-        progress.enrollment = _enrollment(options, plan, progress, read)
+        progress.enrollment = enrollment_string(options, plan, progress, read)
         enrolled = Enrolled()
         try:
             service.prepare()
-            _write_env(progress.config, service)
+            write_env(progress.config, service)
             service.install(progress.config, facts)
-            _herdr_resume(progress.config, system)
-            _context_relay(progress.config, system)
-            _start(system, service, progress.config, plan.gone or plan.new_token)
+            herdr_resume(progress.config, system)
+            context_relay(progress.config, system)
+            start_service(system, service, progress.config, plan.gone or plan.new_token)
             _drop_saved_agents(progress.config, service)
-            _enroll(plan, progress, enrolled, system, service, read)
+            enroll_with_gateway(plan, progress, enrolled, system, service, read)
         except (Refused, KeyboardInterrupt):
             # However setup stops, a new token the gateway didn't confirm doesn't stay.
-            if _put_token_back(plan, progress, enrolled, system, service):
+            if put_token_back(plan, progress, enrolled, system, service):
                 print(
                     "note: the gateway didn't confirm the new token, so the installed one is back.",
                     file=sys.stderr,
                 )
             service.abandon()
             raise
-        if _put_token_back(plan, progress, enrolled, system, service):
+        if put_token_back(plan, progress, enrolled, system, service):
             raise Refused(
                 "the gateway didn't confirm the new token, so the installed one is back; run again with "
                 "--rotate-token and a new enrollment string"
@@ -145,8 +145,8 @@ def _decide(
             "this agent-bridge runs from uv's cache (uvx), which uv cleans away: install the package "
             "(uv tool install claude-remote-mcp-agent-bridge) and run its agent-bridge setup"
         )
-    installed = _installed(service)
-    enrolled = _enrolled(service)
+    installed = read_installed(service)
+    enrolled = read_enrolled(service)
     warn_about_settings_in_env()
     answers = ask_all(options, installed, enrolled, system, service, read)
     # A new token is drawn every run; decide.config uses it when rotating or none is installed.
@@ -189,7 +189,7 @@ def uninstall(system: System, service: Service) -> int:
         )
     # Read before the env file goes: it names the agents' configs.
     try:
-        relay_configs = hook_config_dirs(_installed(service).values)
+        relay_configs = hook_config_dirs(read_installed(service).values)
     except Refused as error:
         print(
             f"warning: {error}; agent-bridge's status line relay stays in the agents' Claude configs",
@@ -201,9 +201,9 @@ def uninstall(system: System, service: Service) -> int:
     except Refused as error:
         print(f"error: {error}", file=sys.stderr)
         return ExitCode.FAILED
-    _remove_context_relay(relay_configs)
+    remove_context_relay(relay_configs)
     # herdr brings its agents back itself again.
-    _give_herdr_its_resume_back(system.files)
+    give_herdr_its_resume_back(system.files)
     for path in (
         service.env_file,
         service.state_file,
@@ -272,7 +272,7 @@ def _summary(
     if facts.login_hint:
         print(f"\n{facts.login_hint}")
     try:
-        gateway = _enrolled(service)
+        gateway = read_enrolled(service)
     except Refused:
         gateway = None
     name = (progress.unsaved_name or gateway.name) if gateway is not None else ""

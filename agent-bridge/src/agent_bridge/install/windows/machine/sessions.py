@@ -41,11 +41,11 @@ def _session_info(session: int, info: int) -> str:
         wts.WTSFreeMemory(buffer)
 
 
-class _Sessions:
+class Sessions:
     def user(self) -> str:
         """This account's SID."""
-        output = shell._output(
-            shell._system32("whoami.exe"), "/user", "/fo", "csv", "/nh"
+        output = shell.command_output(
+            shell.system32("whoami.exe"), "/user", "/fo", "csv", "/nh"
         )
         return output.strip().rsplit(",", 1)[-1].strip().strip('"')
 
@@ -66,7 +66,7 @@ class _Sessions:
         return f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}"
 
     def is_root(self) -> bool:
-        # Another account than the desktop's is refused before flow asks (_other_account).
+        # Another account than the desktop's is refused before flow asks (other_account).
         return False
 
     def in_checkout(self) -> bool:

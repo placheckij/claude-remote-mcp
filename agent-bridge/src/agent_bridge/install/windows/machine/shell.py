@@ -24,31 +24,31 @@ def quoted(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-def _output(*argv: str) -> str:
+def command_output(*argv: str) -> str:
     try:
-        return run(argv, encoding=_oem(), errors="replace", no_window=True).stdout
+        return run(argv, encoding=oem(), errors="replace", no_window=True).stdout
     except OSError:
         return ""
 
 
-def _oem() -> str:
+def oem() -> str:
     """The console's code page, which Windows' own commands write in when piped."""
     if sys.platform == "win32":
         return f"cp{ctypes.windll.kernel32.GetOEMCP()}"
     return locale.getpreferredencoding(False)
 
 
-def _system32(*parts: str) -> str:
+def system32(*parts: str) -> str:
     """Windows' own program, by its full path: by name alone, Windows would look in the current
     folder first."""
     return str(Path(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", *parts))
 
 
 def _powershell() -> str:
-    return _system32("WindowsPowerShell", "v1.0", "powershell.exe")
+    return system32("WindowsPowerShell", "v1.0", "powershell.exe")
 
 
-class _Shell:
+class Shell:
     def powershell(self, script: str) -> tuple[int, str]:
         """Runs `script` in Windows PowerShell; its exit code and what it printed, as UTF-8."""
         wrapped = (

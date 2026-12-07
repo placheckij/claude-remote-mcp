@@ -16,7 +16,7 @@ import pytest
 
 import mcp_gateway
 from mcp_gateway import cli
-from mcp_gateway.cli.setup import SETUP_VARIABLES, _name, site_packages
+from mcp_gateway.cli.setup import SETUP_VARIABLES, dist_name, site_packages
 
 PYPROJECT = Path(__file__).parent.parent / "pyproject.toml"
 SCRIPT = Path(mcp_gateway.__file__).parent / "deploy" / "setup.sh"
@@ -247,7 +247,7 @@ def test_setup_refuses_where_there_is_no_mcp_gateway_package(setup: Setup) -> No
 
 
 def test_the_packages_come_from_the_running_environment() -> None:
-    names = {_name(dist) for dist in distributions(path=site_packages())}
+    names = {dist_name(dist) for dist in distributions(path=site_packages())}
 
     assert {"claude-remote-mcp-gateway", "httpx", "uvicorn"} <= names
 

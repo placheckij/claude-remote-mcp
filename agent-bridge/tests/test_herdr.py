@@ -151,7 +151,7 @@ def test_herdr_gets_no_console_window(tmp_path: Path) -> None:
         "code, stdout, _ = asyncio.run(subprocess_runner(argv))\n"
         "open(sys.argv[1], 'w').write(f'{code} {stdout.strip()}')\n"
     )
-    pythonw = Path(sys._base_executable).with_name("pythonw.exe")
+    pythonw = Path(sys._base_executable).with_name("pythonw.exe")  # noqa: SLF001 - no public name
     # The base interpreter doesn't see the venv: the package imports pydantic.
     paths = {Path(herdr.__file__).parents[2]}
     paths |= {Path(sysconfig.get_path(name)) for name in ("purelib", "platlib")}
@@ -165,7 +165,7 @@ def test_herdr_gets_no_console_window(tmp_path: Path) -> None:
 async def test_the_limit_is_where_windows_puts_it() -> None:
     # A real child process: a command line of exactly the limit runs, one unit more doesn't.
     # The base interpreter: a venv's python.exe starts it again with a longer command line.
-    argv = [sys._base_executable, "-c", "pass"]
+    argv = [sys._base_executable, "-c", "pass"]  # noqa: SLF001 - no public name
     fits = herdr.WINDOWS_COMMAND_LINE_MAX - command_line_length(argv) - len(" ")
     assert (await subprocess_runner([*argv, "x" * fits]))[0] == 0
     with pytest.raises(FileNotFoundError) as raised:

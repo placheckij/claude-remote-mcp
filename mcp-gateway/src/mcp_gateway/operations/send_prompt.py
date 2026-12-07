@@ -53,7 +53,7 @@ class SendPrompt(Operation):
                 return not_sent_blocked(error.approval)
             return str(error)
 
-        result = await self._act(
+        result = await self.act(
             agent.prompt(text, timeout_s, lines, sender=from_agent),
             happened="the prompt may have been sent",
             check_with="wait_for_agent",

@@ -41,7 +41,7 @@ def setup(run: Callable[[list[str]], int], site_packages: list[str]) -> int:
             "(see the README)."
         )
     installed = list(distributions(path=site_packages))
-    if not any(_name(dist) == PACKAGE for dist in installed):
+    if not any(dist_name(dist) == PACKAGE for dist in installed):
         raise Refused(
             f"No {PACKAGE} here to install for the service. Install it with: uv tool install {PACKAGE}"
         )
@@ -67,13 +67,13 @@ def site_packages() -> list[str]:
     return list(dict.fromkeys((paths["purelib"], paths["platlib"])))
 
 
-def _name(dist: Distribution) -> str:
+def dist_name(dist: Distribution) -> str:
     return re.sub(r"[-_.]+", "-", dist.metadata["Name"]).lower()
 
 
 def _requirement(dist: Distribution) -> str:
     """What installs `dist` again from where it came from (PEP 610's direct_url.json)."""
-    name = _name(dist)
+    name = dist_name(dist)
     origin = dist.read_text("direct_url.json")
     if origin is None:
         return f"{name}=={dist.version}"

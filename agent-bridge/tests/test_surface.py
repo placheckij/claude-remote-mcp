@@ -13,7 +13,7 @@ from unittest import mock
 
 from agent_bridge.api.errors import HERDR_STATUS
 from agent_bridge.app import create_app
-from agent_bridge.cli.commands import _parser
+from agent_bridge.cli.commands import build_parser
 from agent_bridge.herdr import Herdr
 from agent_bridge.settings import Settings
 from fakes import FakeRunner
@@ -47,10 +47,10 @@ def _action(action: argparse.Action) -> dict:
 def _describe(parser: argparse.ArgumentParser, prog: str) -> dict:
     actions = []
     commands = {}
-    for action in parser._actions:
+    for action in parser._actions:  # noqa: SLF001 - argparse has no public listing
         actions.append(_action(action))
-        if isinstance(action, argparse._SubParsersAction):
-            helps = {choice.dest: choice.help for choice in action._choices_actions}
+        if isinstance(action, argparse._SubParsersAction):  # noqa: SLF001
+            helps = {choice.dest: choice.help for choice in action._choices_actions}  # noqa: SLF001
             for name, sub in action.choices.items():
                 commands[name] = {
                     "help": helps.get(name),
@@ -72,7 +72,7 @@ def surface_text() -> str:
     )
     # The help of `setup --roots` names os.pathsep; pin it so the file is the same on Windows.
     with mock.patch.object(os, "pathsep", ":"):
-        parser = _parser()
+        parser = build_parser()
     app = create_app(settings, Herdr(runner=FakeRunner({})))
     surface = {
         "openapi": app.openapi(),

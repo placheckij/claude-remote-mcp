@@ -332,10 +332,10 @@ ALLOWED = {
     ("infra/platform.py", "short_path"),
     ("install/linux.py", "LinuxSystem.user"),
     ("install/macos.py", "MacSystem.domain"),
-    ("install/windows/machine/registry.py", "_Registry.lasting_settings"),
+    ("install/windows/machine/registry.py", "Registry.lasting_settings"),
     ("install/windows/machine/sessions.py", "_session"),
     ("install/windows/machine/sessions.py", "_session_info"),
-    ("install/windows/machine/shell.py", "_oem"),
+    ("install/windows/machine/shell.py", "oem"),
 }
 
 

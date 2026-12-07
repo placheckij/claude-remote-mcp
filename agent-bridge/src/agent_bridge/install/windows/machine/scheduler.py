@@ -8,11 +8,11 @@ from agent_bridge.install.windows.machine import shell
 from agent_bridge.install.windows.tasks import TASK
 
 
-class _Scheduler:
+class Scheduler:
     def schtasks(self, *args: str) -> int:
         try:
             return exit_code(
-                [shell._system32("schtasks.exe"), *args],
+                [shell.system32("schtasks.exe"), *args],
                 no_window=True,
             )
         except OSError:
@@ -23,8 +23,8 @@ class _Scheduler:
         try:
             # In the console's code page.
             result = run(
-                [shell._system32("schtasks.exe"), "/Query", "/TN", f"\\{name}", "/XML"],
-                encoding=shell._oem(),
+                [shell.system32("schtasks.exe"), "/Query", "/TN", f"\\{name}", "/XML"],
+                encoding=shell.oem(),
                 errors="replace",
                 no_window=True,
             )

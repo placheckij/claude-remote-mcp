@@ -29,7 +29,9 @@ from agent_bridge.settings import check_name_format
 CHECKS = 30
 
 
-def _enrollment(options: Options, plan: Plan, progress: Progress, read: Read) -> str:
+def enrollment_string(
+    options: Options, plan: Plan, progress: Progress, read: Read
+) -> str:
     """Asked for until this host is enrolled, and again with a new token or a new name."""
     if options.enrollment is not None:
         enrollment = options.enrollment.strip()  # checked in decide.plan
@@ -65,11 +67,11 @@ def _ask_enrollment(read: Read, question: str) -> str:
     return ""
 
 
-def _write_env(config: InstallConfig, service: Service) -> None:
+def write_env(config: InstallConfig, service: Service) -> None:
     write_file(service.env_file, config.env_text().encode(), 0o600, folder_mode=0o700)
 
 
-def _start(
+def start_service(
     system: System, service: Service, config: InstallConfig, enrolls: bool
 ) -> None:
     """Starts the service and prints its checks; `enrolls`: setup enrolls next, or says how at
@@ -85,7 +87,7 @@ def _start(
     print(result.replace(f" {ENROLL_AGAIN}", "") if enrolls else result, end="")
 
 
-def _enroll(
+def enroll_with_gateway(
     plan: Plan,
     progress: Progress,
     enrolled: Enrolled,
@@ -121,8 +123,8 @@ def _enroll(
                 enrolled.name_taken = taken
                 break
             progress.config = dataclasses.replace(progress.config, name=name)
-            _write_env(progress.config, service)
-            _start(system, service, progress.config, plan.gone or plan.new_token)
+            write_env(progress.config, service)
+            start_service(system, service, progress.config, plan.gone or plan.new_token)
             continue
         progress.enrollment = _ask_enrollment(read, "Enrollment string, crm1@…")
 
@@ -137,7 +139,7 @@ def _another_name(read: Read) -> str:
     return ""
 
 
-def _put_token_back(
+def put_token_back(
     plan: Plan,
     progress: Progress,
     enrolled: Enrolled,
@@ -163,8 +165,8 @@ def _put_token_back(
         enrolled.now = True
         return False
     progress.config = dataclasses.replace(progress.config, token=plan.installed_token)
-    _write_env(progress.config, service)
+    write_env(progress.config, service)
     # A service that wouldn't start before may not now either; its next start reads it.
     with contextlib.suppress(Refused):
-        _start(system, service, progress.config, plan.gone or plan.new_token)
+        start_service(system, service, progress.config, plan.gone or plan.new_token)
     return True

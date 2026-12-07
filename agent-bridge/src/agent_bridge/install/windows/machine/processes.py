@@ -15,11 +15,11 @@ from agent_bridge.infra.process import bridge_env, run
 from agent_bridge.install.common import Refused
 from agent_bridge.install.windows.bridge_process import holder, pe_subsystem, serving
 from agent_bridge.install.windows.machine import shell
-from agent_bridge.install.windows.machine.sessions import _Sessions
+from agent_bridge.install.windows.machine.sessions import Sessions
 from agent_bridge.install.windows.model import Listener, WindowsPaths
 
 
-class _Processes(_Sessions):
+class Processes(Sessions):
     paths: WindowsPaths
 
     def listeners(self, port: int) -> list[Listener]:
@@ -61,8 +61,8 @@ class _Processes(_Sessions):
         and IPv6's: nothing can listen there although nothing does."""
         return [
             *shell.excluded_ranges(
-                shell._output(
-                    shell._system32("netsh.exe"),
+                shell.command_output(
+                    shell.system32("netsh.exe"),
                     "int",
                     "ipv4",
                     "show",
@@ -71,8 +71,8 @@ class _Processes(_Sessions):
                 )
             ),
             *shell.excluded_ranges(
-                shell._output(
-                    shell._system32("netsh.exe"),
+                shell.command_output(
+                    shell.system32("netsh.exe"),
                     "int",
                     "ipv6",
                     "show",

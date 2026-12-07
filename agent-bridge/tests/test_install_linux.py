@@ -265,7 +265,9 @@ def setup(
     answers: tuple[str, ...] = (),
 ) -> Run:
     lines = iter(answers)
-    options = linux.Options.from_args(commands._parser().parse_args(["setup", *flags]))
+    options = linux.Options.from_args(
+        commands.build_parser().parse_args(["setup", *flags])
+    )
     code = linux.setup(options, host, lambda: next(lines, None))
     out, err = capsys.readouterr()
     asked = [line for line in err.split("]: ") if "[" in line]

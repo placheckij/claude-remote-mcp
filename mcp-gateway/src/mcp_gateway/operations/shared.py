@@ -8,7 +8,7 @@ from mcp_gateway.operations.speech import folder
 LIST_TIMEOUT_S = 8
 
 
-class _Wanted:
+class Wanted:
     """list_agents' project and account filters; reads as their words, e.g. " in webapp"."""
 
     def __init__(self, project: str | None, account: str | None):
