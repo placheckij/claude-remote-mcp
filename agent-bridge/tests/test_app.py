@@ -3212,3 +3212,27 @@ def test_shutdown_waits_for_the_background_tasks_to_finish_cleaning_up(
         pass
 
     assert sorted(cleaned) == ["keeper", "watcher"]
+
+
+def test_shutdown_logs_a_background_task_that_crashed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def crashes(self) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(Watcher, "run", crashes)
+    settings = Settings(
+        token=TOKEN,
+        allowed_roots=(tmp_path.resolve(),),
+        host="192.168.1.20",
+        restore_agents=True,
+    )
+
+    with TestClient(
+        create_app(
+            settings, Herdr(runner=FakeRunner({})), agents_path=tmp_path / "agents.json"
+        )
+    ):
+        pass
+
+    assert "boom" in caplog.text

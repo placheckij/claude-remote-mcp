@@ -128,7 +128,10 @@ def create_app(
         for task in tasks:
             task.cancel()
         # Wait for their cleanup, so none is cut off when the loop closes.
-        await asyncio.gather(*tasks, return_exceptions=True)
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        for result in results:
+            if isinstance(result, Exception):
+                log.error("A background task failed", exc_info=result)
 
     # No doc routes: FastAPI serves them outside app-level dependencies, i.e. without the token.
     app = FastAPI(
