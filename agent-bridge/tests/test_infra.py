@@ -180,36 +180,67 @@ def test_remove_returns_what_it_couldnt_remove(
     assert remove_with_leftovers(tmp_path / "never-there") == []
 
 
-def test_lock_times_out_on_a_fresh_lock_and_takes_a_stale_one(
+HOLD_LOCK = """
+import sys, time
+from pathlib import Path
+from agent_bridge.infra.file_lock import FileLock
+with FileLock(Path(sys.argv[1])):
+    print("held", flush=True)
+    time.sleep(60)
+"""
+
+
+def test_a_live_holder_keeps_the_lock_however_old_until_it_dies(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "agents.json"
     lock = tmp_path / "agents.json.lock"
-    lock.write_text("")
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD_LOCK, str(path)], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert holder.stdout is not None
+        assert holder.stdout.readline() == "held\n"
+        old = time.time() - 3600
+        os.utime(lock, (old, old))
 
-    started = time.monotonic()
-    with (
-        pytest.raises(TimeoutError, match=f"{lock.name} is held by another process"),
-        FileLock(path, wait_s=0.2, retry_s=0.05),
-    ):
+        started = time.monotonic()
+        with (
+            pytest.raises(
+                TimeoutError, match=f"{lock.name} is held by another process"
+            ),
+            FileLock(path, wait_s=0.2, retry_s=0.05),
+        ):
+            pass
+        assert time.monotonic() - started >= 0.2
+    finally:
+        holder.kill()
+        holder.wait()
+
+    with FileLock(path, wait_s=0):
         pass
-    assert time.monotonic() - started >= 0.2
-    assert lock.exists()
 
-    old = time.time() - 60
-    os.utime(lock, (old, old))
-    with FileLock(path, wait_s=0.2):
-        assert lock.exists()
-    assert not lock.exists()
+
+def test_a_lock_file_with_no_holder_is_taken_at_once(tmp_path: Path) -> None:
+    path = tmp_path / "agents.json"
+    (tmp_path / "agents.json.lock").write_text("")
+
+    with FileLock(path, wait_s=0):
+        pass
+
+
+def test_a_held_lock_shuts_out_another_in_the_same_process(tmp_path: Path) -> None:
+    path = tmp_path / "agents.json"
+    with FileLock(path), pytest.raises(TimeoutError), FileLock(path, wait_s=0):
+        pass
 
 
 def test_lock_is_released_when_the_body_fails(tmp_path: Path) -> None:
-    with (
-        pytest.raises(RuntimeError, match="boom"),
-        FileLock(tmp_path / "made" / "file"),
-    ):
+    path = tmp_path / "made" / "file"
+    with pytest.raises(RuntimeError, match="boom"), FileLock(path):
         raise RuntimeError("boom")
-    assert not (tmp_path / "made" / "file.lock").exists()
+    with FileLock(path, wait_s=0):
+        pass
 
 
 @pytest.mark.parametrize(

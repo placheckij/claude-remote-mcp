@@ -1,13 +1,13 @@
 import contextlib
 import os
 import sys
-import time
 from pathlib import Path
 
 import psutil
 import pytest
 
 from agent_bridge.herdr import Herdr, HerdrError
+from agent_bridge.infra.file_lock import FileLock
 from agent_bridge.infra.paths import Paths, state_file
 from agent_bridge.saved import snapshot as snapshots
 from agent_bridge.saved.models import SavedAgent, SavedAgents, merge
@@ -361,22 +361,14 @@ def test_agents_file_is_beside_state_file() -> None:
     assert Paths.from_environment().agents_file.parent == state_file().parent
 
 
-def test_lock_is_removed_on_exit(tmp_path: Path) -> None:
+def test_lock_is_held_beside_the_file_until_exit(tmp_path: Path) -> None:
     path = tmp_path / "agents.json"
     with SavedAgentsStore(path).locked():
         assert path.with_name("agents.json.lock").exists()
-    assert not path.with_name("agents.json.lock").exists()
-
-
-def test_stale_lock_is_taken_over(tmp_path: Path) -> None:
-    path = tmp_path / "agents.json"
-    lock = path.with_name("agents.json.lock")
-    lock.touch()
-    old = time.time() - 60
-    os.utime(lock, (old, old))
-    with SavedAgentsStore(path).locked():
+        with pytest.raises(TimeoutError), FileLock(path, wait_s=0):
+            pass
+    with FileLock(path, wait_s=0):
         pass
-    assert not lock.exists()
 
 
 def test_forget_removes_by_terminal_id(tmp_path: Path) -> None:
