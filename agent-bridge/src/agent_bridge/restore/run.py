@@ -11,8 +11,8 @@ from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrPane
 from agent_bridge.restore import agents_json, plan, probe, resumed_plan
-from agent_bridge.restore.agents_json import _adopt, _forget, _keep_failed, _saved
-from agent_bridge.restore.found import _resumed_since, _terminal, _unclassified
+from agent_bridge.restore.agents_json import adopt, forget, keep_failed, read_saved
+from agent_bridge.restore.found import resumed_since, terminal_of, unclassified
 from agent_bridge.restore.plan import (
     Adopt,
     Forget,
@@ -22,10 +22,10 @@ from agent_bridge.restore.plan import (
     Settled,
 )
 from agent_bridge.restore.probe import (
-    _claude_exited,
-    _idle_shell,
-    _status_now,
-    _still_there,
+    claude_exited,
+    idle_shell,
+    status_now,
+    still_there,
 )
 from agent_bridge.restore.resumed_plan import Ask
 from agent_bridge.restore.state import RunState
@@ -55,7 +55,7 @@ class Restorer:
         """Start each saved agent that isn't running, one after another in the file's order.
         Each outcome is logged; the lines are returned too. A HerdrError from listing herdr's
         panes or agents propagates: herdr isn't up."""
-        entries = await asyncio.to_thread(_saved, self.store)
+        entries = await asyncio.to_thread(read_saved, self.store)
         panes = await self.herdr.list_panes()
         terminals = {pane.terminal_id for pane in panes}
         state = RunState(
@@ -98,7 +98,7 @@ class Restorer:
         left = plan.left_behind(entry, state)
         # A Claude Code stopped with ctrl-Z in the shell herdr brought back: it may run the
         # agent's conversation.
-        idle = None if left.shell is None else await _idle_shell(self.herdr, left.shell)
+        idle = None if left.shell is None else await idle_shell(self.herdr, left.shell)
         shell, stopped_claude = plan.shell_after(left.shell, idle)
         gone = plan.before_resume(entry, state, left.back, shell)
         if gone is not None:
@@ -106,7 +106,7 @@ class Restorer:
         session = plan.conversation(entry)
         resumed = plan.listed_resume(entry, left.open_panes, state)
         if resumed is None and session:
-            resumed, unsure = await _unclassified(
+            resumed, unsure = await unclassified(
                 self.herdr, entry, left.open_panes, state
             )
             kept = plan.unsure_kept(entry, resumed, unsure, shell)
@@ -134,7 +134,7 @@ class Restorer:
         )
 
         late, unsure = (
-            await _resumed_since(self.herdr, entry, state) if session else (None, None)
+            await resumed_since(self.herdr, entry, state) if session else (None, None)
         )
         kept = plan.unsure_kept_late(entry, state, late, unsure, note)
         if kept is not None:
@@ -157,7 +157,7 @@ class Restorer:
                 entry, plan.start_failed(entry, error, note), state
             )
 
-        terminal_id = _terminal(agent)
+        terminal_id = terminal_of(agent)
         state.claim(terminal_id, entry.session_id)
         restarted = entry.model_copy(
             update={
@@ -169,7 +169,7 @@ class Restorer:
         )
         try:
             await asyncio.to_thread(
-                agents_json._replace, self.store, entry.terminal_id, restarted
+                agents_json.replace_entry, self.store, entry.terminal_id, restarted
             )
         except (OSError, StateError) as error:
             # The old terminal is gone for good, as a stopped agent's is: the watcher's next write
@@ -199,7 +199,7 @@ class Restorer:
             entry, resumed, state, self.accounts.config_dir_of
         )
         exited = (
-            await _claude_exited(self.herdr, resumed)
+            await claude_exited(self.herdr, resumed)
             if facts.exited is Ask.EXITED
             else facts.exited
         )
@@ -209,7 +209,7 @@ class Restorer:
         kept = resumed_plan.keep_resumed(entry, resumed, facts, exited)
         if kept is not None:
             return await self._settle(entry, kept, state, earlier)
-        read = await _status_now(self.herdr, resumed)
+        read = await status_now(self.herdr, resumed)
         shown = resumed_plan.shown_after_exit(
             entry, resumed, exited, read, state, shell
         )
@@ -217,10 +217,10 @@ class Restorer:
             return await self._carry(entry, shown, state, earlier)
         status = resumed_plan.status_after(exited, read)
         if resumed_plan.exited_now(status):
-            if await _idle_shell(self.herdr, resumed):
+            if await idle_shell(self.herdr, resumed):
                 # A leftover shell: the agent starts even if it couldn't be closed.
                 closed, note = await _close(self.herdr, resumed, state)
-            elif await _still_there(self.herdr, resumed):
+            elif await still_there(self.herdr, resumed):
                 return await self._carry(
                     entry,
                     resumed_plan.not_idle_kept(entry, resumed, state, shell),
@@ -242,7 +242,7 @@ class Restorer:
                 )
                 if closed:
                     state.replacing(entry.terminal_id)
-            if not closed and await _still_there(self.herdr, resumed):
+            if not closed and await still_there(self.herdr, resumed):
                 return await self._settle(
                     entry,
                     resumed_plan.still_running(entry, resumed, status, note),
@@ -265,12 +265,12 @@ class Restorer:
         match action:
             case Forget(close=pane):
                 _, close_note = await _close(self.herdr, pane, state)
-                await _forget(self.store, entry, self.ledger)
+                await forget(self.store, entry, self.ledger)
             case KeepFailed(close=pane):
                 _, close_note = await _close(self.herdr, pane, state)
-                await _keep_failed(self.store, entry, self.ledger)
+                await keep_failed(self.store, entry, self.ledger)
             case Adopt(pane=pane):
-                await _adopt(self.store, entry, pane, state, self.ledger)
+                await adopt(self.store, entry, pane, state, self.ledger)
             case Leave():
                 pass
         return plan.line(action, close_note, earlier)

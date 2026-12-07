@@ -33,7 +33,7 @@ class Info(_Answer):
     def _keeps_answer(cls, data: Any, handler: ModelWrapValidatorHandler["Info"]):
         info = handler(data)
         if isinstance(data, dict):
-            info._answer = dict(data)
+            info._answer = dict(data)  # noqa: SLF001 - its own class
         return info
 
     @property

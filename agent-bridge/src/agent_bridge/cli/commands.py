@@ -20,7 +20,7 @@ def main(
 ) -> int:
     """`run` serves the app; tests replace it."""
     context = Context(Paths.from_environment(), run)
-    args = _parser().parse_args(argv)
+    args = build_parser().parse_args(argv)
     handler: Handler = args.handler
     try:
         return handler(args, context)
@@ -29,7 +29,7 @@ def main(
         return ExitCode.FAILED
 
 
-def _parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agent-bridge", description="Run agent-bridge and join it to a gateway."
     )

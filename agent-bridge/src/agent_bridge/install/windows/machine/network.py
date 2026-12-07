@@ -5,10 +5,10 @@ import json
 import socket
 
 from agent_bridge.install.windows.firewall_rule import RULE
-from agent_bridge.install.windows.machine.shell import _Shell, quoted
+from agent_bridge.install.windows.machine.shell import Shell, quoted
 
 
-class _Network(_Shell):
+class Network(Shell):
     def lan_address(self) -> str | None:
         """The IPv4 address of the interface the default route goes through."""
         try:

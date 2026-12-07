@@ -19,13 +19,13 @@ def stop_for_upgrade(
     the task disabled for the setup that follows to bring back. Refused, with the task put back,
     while anything else still runs from the install (e.g. an agent-bridge check in another
     terminal): uv wouldn't be able to replace its files, and would leave the package half removed."""
-    if (refusal := _other_account(system)) is not None:
+    if (refusal := other_account(system)) is not None:
         raise Refused(refusal)
     service = WindowsService(system, lambda: None)
     service.prepare()
     if service.previous is not None:
         print(f"\n==> Stopping the scheduled task {TASK}")
-    service._stop((service.installed_port,))
+    service.stop_ports((service.installed_port,))
     # Resolved once, so a junction or an 8.3 short name in `uv tool dir` still matches.
     resolved = (
         None if environment is None else os.path.normcase(os.path.realpath(environment))
@@ -87,7 +87,7 @@ def _runs_from(
     return path in programs
 
 
-def _other_account(system: System) -> str | None:
+def other_account(system: System) -> str | None:
     """Why setup refuses to run as another account than the one whose desktop this is, e.g. an
     administrator's typed in at a UAC prompt: the task and the settings would be that
     account's, away from herdr."""

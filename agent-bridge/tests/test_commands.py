@@ -18,7 +18,7 @@ from agent_bridge.check_lines import (
     start,
 )
 from agent_bridge.cli import check, enrollment, platforms, serve, services
-from agent_bridge.cli.commands import _parser
+from agent_bridge.cli.commands import build_parser
 from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.infra.paths import Paths
 from agent_bridge.state import StateError
@@ -44,7 +44,7 @@ def no_home() -> Path:
     ],
 )
 def test_each_command_runs_its_registered_handler(argv: list[str], handler) -> None:
-    assert _parser().parse_args(argv).handler is handler
+    assert build_parser().parse_args(argv).handler is handler
 
 
 def test_exit_codes_keep_their_numbers() -> None:

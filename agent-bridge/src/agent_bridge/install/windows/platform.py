@@ -29,7 +29,7 @@ class WindowsPlatform:
         return windows.system()
 
     def guard(self, system: System, command: Command) -> str | None:
-        return run._other_account(system)
+        return run.other_account(system)
 
     def service(self, system: System, read: Read) -> WindowsService:
         # The paths are the system's: the fake ones in tests set their own.

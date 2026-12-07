@@ -44,6 +44,11 @@ repos:
         entry: uv run --frozen --only-group dev ruff format
         language: system
         types_or: [python, pyi]
+      - id: private-imports
+        name: no private first-party imports
+        entry: python3 .github/scripts/private_imports.py
+        language: system
+        types_or: [python, pyi]
       - id: uv-lock
         name: uv lock --check
         entry: uv lock --check
