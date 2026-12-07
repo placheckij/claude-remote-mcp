@@ -1,0 +1,134 @@
+from pathlib import Path
+
+import pytest
+
+from agent_bridge.agents.approvals import approval_of
+from agent_bridge.screen import Option, read_approval
+from agent_bridge.turns.reader import Turn
+
+BASH = (Path(__file__).parent / "screens" / "macos-bash-permission.txt").read_text(
+    encoding="utf-8"
+)
+PICKER = (Path(__file__).parent / "screens" / "macos-picker-colour.txt").read_text(
+    encoding="utf-8"
+)
+QUESTION = "Which colour should the button be?"
+RULE = "─" * 60
+
+
+def dialog(*body: str) -> str:
+    return "\n".join([RULE, *body, " Do you want to proceed?", " ❯ 1. Yes", "   2. No"])
+
+
+def bash(command: str) -> Turn:
+    return Turn("blocked", 1.0, tool="Bash", input={"command": command})
+
+
+def asking(*questions: object) -> Turn:
+    return Turn("asking", 1.0, questions=list(questions))
+
+
+def colour(options: object = None) -> dict[str, object]:
+    return {
+        "question": QUESTION,
+        "header": "Colour",
+        "options": options
+        or [
+            {"label": "Red", "description": "Warm and loud"},
+            {"label": "Blue", "description": "Calm and plain"},
+        ],
+        "multiSelect": False,
+    }
+
+
+def test_a_bash_approval_names_the_tool_and_command_with_the_screens_options() -> None:
+    approval = approval_of(bash("date"), BASH)
+    assert approval.question == "Bash\ndate"
+    assert approval.options == [Option("1", "Yes"), Option("2", "No")]
+
+
+def test_a_file_approval_names_the_path_when_the_screen_shows_the_files_name() -> None:
+    turn = Turn(
+        "blocked",
+        1.0,
+        tool="Edit",
+        input={"file_path": "/home/me/projects/webapp/src/app.py", "old_string": "a"},
+    )
+    approval = approval_of(turn, dialog(" Edit file", " src/app.py"))
+    assert approval.question == "Edit\n/home/me/projects/webapp/src/app.py"
+
+
+def test_another_tools_approval_is_its_input_as_compact_json() -> None:
+    turn = Turn(
+        "blocked",
+        1.0,
+        tool="WebFetch",
+        input={"url": "https://example.com/a", "prompt": "x"},
+    )
+    approval = approval_of(turn, dialog(" Fetch", " https://example.com/a"))
+    assert approval.question == 'WebFetch\n{"url":"https://example.com/a","prompt":"x"}'
+
+
+def test_an_input_without_a_string_is_left_to_the_screen() -> None:
+    turn = Turn("blocked", 1.0, tool="Wait", input={"n": 1})
+    assert approval_of(turn, BASH) == read_approval(BASH)
+
+
+def test_a_command_from_an_earlier_dialog_is_left_to_the_screen() -> None:
+    assert approval_of(bash("ls -la"), BASH) == read_approval(BASH)
+
+
+def test_a_long_command_wrapped_on_screen_is_still_the_one_shown() -> None:
+    command = "echo " + "abcdefghi " * 499
+    wrapped = [command[i : i + 80] for i in range(0, len(command), 80)]
+    approval = approval_of(bash(command), dialog(" Bash command", *wrapped))
+    assert approval.question.startswith("Bash\n")
+    assert approval.question[len("Bash\n") :] == command[:600]
+
+
+def test_a_blocked_turn_without_options_on_screen_is_left_to_the_screen() -> None:
+    screen = "\n".join([RULE, " Bash command", " date"])
+    assert approval_of(bash("date"), screen) == read_approval(screen)
+
+
+def test_a_picker_asks_its_question_with_the_screens_options() -> None:
+    approval = approval_of(asking(colour()), PICKER)
+    assert approval.question == QUESTION
+    assert [option.key for option in approval.options] == ["1", "2", "3", "4"]
+    assert approval.options == read_approval(PICKER).options
+
+
+def test_a_picker_whose_options_cant_be_read_numbers_the_files_labels() -> None:
+    approval = approval_of(asking(colour()), f"{RULE}\n{QUESTION}")
+    assert approval.question == QUESTION
+    assert approval.options == [Option("1", "Red"), Option("2", "Blue")]
+
+
+def test_a_picker_with_two_questions_is_left_to_the_screen() -> None:
+    assert approval_of(asking(colour(), colour()), PICKER) == read_approval(PICKER)
+
+
+@pytest.mark.parametrize(
+    "turn",
+    [
+        None,
+        Turn("working", 1.0),
+        Turn("ended", 1.0, reply="Bash date"),
+        Turn("blocked", 1.0),
+        Turn("blocked", 1.0, tool="Bash", input={"command": ""}),
+        Turn("blocked", 1.0, tool="Bash", input={"command": 3}),
+        Turn("asking", 1.0),
+        Turn("asking", 1.0, questions=["x"]),
+        Turn("asking", 1.0, questions=[{"question": 1}]),
+    ],
+)
+def test_a_turn_that_says_nothing_usable_is_left_to_the_screen(
+    turn: Turn | None,
+) -> None:
+    assert approval_of(turn, BASH) == read_approval(BASH)
+
+
+def test_an_option_without_a_label_leaves_the_picker_to_the_screen() -> None:
+    screen = f"{RULE}\n{QUESTION}"
+    turn = asking(colour([{"description": "x"}]))
+    assert approval_of(turn, screen) == read_approval(screen)
