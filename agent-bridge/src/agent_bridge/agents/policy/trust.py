@@ -89,6 +89,8 @@ class Trust:
         self.trust_root = trust_root
 
     def in_root(self, folder: Path) -> bool:
+        """Resolves the root on each call (a drive or link may appear later), so call it in
+        a thread."""
         return self.trust_root is not None and folder.is_relative_to(
             self.trust_root.expanduser().resolve()
         )
@@ -96,7 +98,7 @@ class Trust:
     async def ensure(self, folder: Path, config_dir: Path | None) -> None:
         """Trust `folder` in `config_dir` when it lies under the trust root; TrustRefused
         when that can't be done."""
-        if not self.trust_root or not self.in_root(folder):
+        if not self.trust_root or not await asyncio.to_thread(self.in_root, folder):
             return
         # An account on Claude Code's default config (e.g. the user's own work login) is
         # never edited: its folders must be trusted by hand, and if one isn't, the start

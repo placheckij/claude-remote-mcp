@@ -71,8 +71,11 @@ class Lifecycle:
         project: str,
         remote_control: bool = False,
     ) -> StartedAgent:
-        asked, folder = project, self.projects.folder(project)
-        account, config_dir = self.accounts.choose(folder, account)
+        # In a thread: resolving folders on a slow or network mount would block every request.
+        folder, (account, config_dir) = await asyncio.to_thread(
+            self._folder_and_account, project, account
+        )
+        asked = project
         # Named after the folder as given, not where a link to it leads.
         given = PurePath(asked).name
         default_name = given if is_project_name(given) else folder.name
@@ -101,6 +104,12 @@ class Lifecycle:
             state = RemoteControl.BLOCKED
         summary = self.roster.summary(agent).model_dump()
         return StartedAgent(**{**summary, "account": account, "remote_control": state})
+
+    def _folder_and_account(
+        self, project: str, account: str | None
+    ) -> tuple[Path, tuple[str | None, Path | None]]:
+        folder = self.projects.folder(project)
+        return folder, self.accounts.choose(folder, account)
 
     async def restart_agent(self, saved: SavedAgent, resume: list[str]) -> HerdrAgent:
         """Start a saved agent again as it was, with `resume` before its arguments (after
@@ -147,7 +156,9 @@ class Lifecycle:
             except HerdrError as error:
                 if error.code == HerdrErrorCode.FOLDER_NOT_TRUSTED:
                     raise FolderNotTrusted(
-                        self.trust.untrusted_message(folder, config_dir)
+                        await asyncio.to_thread(
+                            self.trust.untrusted_message, folder, config_dir
+                        )
                     ) from error
                 if not error.message.startswith("expected claude, detected"):
                     raise
@@ -175,7 +186,7 @@ class Lifecycle:
             # Looking the agent up first also refuses panes that aren't agents (a shell, a dev
             # server): herdr answers agent_not_found, a 404.
             found = await self.herdr.get_agent(agent_id)
-            self.roster.check_controllable(agent_id, found)
+            await self.roster.check_controllable(agent_id, found)
             terminal_id = found.terminal_id
             session_id = found.session_id(kind_checked=False)
             # Before the pane closes and before forget: the watcher may be midway through a

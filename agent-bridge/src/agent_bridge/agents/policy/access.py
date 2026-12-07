@@ -15,7 +15,10 @@ class Access:
         self.roots = tuple(allowed_roots)
 
     def is_allowed(self, path: Path) -> bool:
-        resolved = path.expanduser().resolve()
+        try:
+            resolved = path.expanduser().resolve()
+        except (OSError, RuntimeError):  # a link loop, a path too long
+            return False
         return any(resolved.is_relative_to(root) for root in self.roots)
 
     def allowed_folder(self, cwd: str) -> Path:
