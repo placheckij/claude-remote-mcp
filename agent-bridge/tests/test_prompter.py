@@ -217,11 +217,13 @@ def stop(reply: str) -> bytes:
     return json.dumps({**json.loads(STOP), "last_assistant_message": reply}).encode()
 
 
-def hooked_prompter(root: Path, during_prompt: bytes) -> tuple[Prompter, list]:
-    """A prompter whose agent's hook saves `during_prompt` while herdr types the prompt in,
-    after a turn that ended long before with "Earlier reply."; and herdr's calls."""
+def hooked_prompter(
+    root: Path, during_prompt: bytes | None, earlier: str = "Earlier reply."
+) -> tuple[Prompter, list]:
+    """A prompter whose agent's hook saves `during_prompt` (if any) while herdr types the
+    prompt in, after a turn that ended long before with `earlier`; and herdr's calls."""
     config = root / ".claude-agents"
-    hook.record(stop("Earlier reply."), config, "w1:p1", 100.0)
+    hook.record(stop(earlier), config, "w1:p1", 100.0)
     calls = []
 
     async def runner(argv) -> tuple[int, str, str]:
@@ -230,7 +232,8 @@ def hooked_prompter(root: Path, during_prompt: bytes) -> tuple[Prompter, list]:
         if args[:2] == ["agent", "get"]:
             return ok({"agent": hooked(root)})
         if args[:2] == ["agent", "prompt"]:
-            hook.record(during_prompt, config, "w1:p1", time.time())
+            if during_prompt is not None:
+                hook.record(during_prompt, config, "w1:p1", time.time())
             return ok({"agent": hooked(root)})
         if args[:2] == ["agent", "read"]:
             return 0, "on screen\n", ""
@@ -265,3 +268,17 @@ def test_an_interrupted_turn_shows_the_screen_not_the_last_reply(
 
     assert (result.output.text, result.output.source) == ("on screen", "screen")
     assert [call for call in calls if call[:2] == ["agent", "read"]] != []
+
+
+def test_a_prompts_question_never_comes_from_an_earlier_turns_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The hook saved nothing for this prompt: the file still holds the earlier turn's end.
+    prompter, _ = hooked_prompter(tmp_path, None, earlier="Shall I commit it?")
+    FakeClock(monkeypatch)
+
+    result = asyncio.run(prompter.prompt("w1:p1", "fix it", 30, 40))
+
+    assert result.output.source == "screen"
+    # The screen asks nothing.
+    assert result.agent.question is None

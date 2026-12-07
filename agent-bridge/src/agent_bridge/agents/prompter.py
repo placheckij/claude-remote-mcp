@@ -244,8 +244,9 @@ class Prompter:
         # The output first: its wait for the reply lets the question come from it too.
         output = await self.roster.output(agent, lines, since=since)
         return Prompted(
+            # The same `since`: an earlier turn's question isn't this prompt's.
             agent=await self.roster.detailed(
-                self.roster.summary(agent), agent.session_id()
+                self.roster.summary(agent), agent.session_id(), since
             ),
             output=output,
             timed_out=timed_out,

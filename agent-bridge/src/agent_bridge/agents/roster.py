@@ -36,9 +36,12 @@ TURN_WAIT_S = 2.0
 TURN_POLL_S = 0.1
 
 
-def _final_reply(turn: Turn | None) -> str | None:
-    """The reply a turn ended with; None while it runs, or when it ended without one."""
-    return turn.reply if turn is not None and turn.state == "ended" else None
+def _final_reply(turn: Turn | None, since: float | None) -> str | None:
+    """The reply a turn ended with at or after `since` (any time when None); None while it
+    runs, when it ended without one, or before `since`."""
+    if turn is None or turn.state != "ended":
+        return None
+    return turn.reply if since is None or turn.at >= since else None
 
 
 class Roster:
@@ -102,21 +105,26 @@ class Roster:
         return agent.model_copy(update={"context": context})
 
     async def detailed(
-        self, agent: AgentSummary, session_id: str | None = None
+        self,
+        agent: AgentSummary,
+        session_id: str | None = None,
+        since: float | None = None,
     ) -> AgentSummary:
         """`agent` with its question and account. A finished agent's question comes from the
-        reply saved for its conversation (`session_id`) when there is one, else its screen."""
+        reply saved for its conversation (`session_id`) when there is one (ended at or after
+        `since`, when given), else its screen."""
         question, account = await asyncio.gather(
-            self._question(agent, session_id), self.account_of(agent)
+            self._question(agent, session_id, since), self.account_of(agent)
         )
         return agent.model_copy(update={"question": question, "account": account})
 
     async def _question(
-        self, agent: AgentSummary, session_id: str | None
+        self, agent: AgentSummary, session_id: str | None, since: float | None
     ) -> str | None:
         if agent.status not in FINISHED:
             return None
-        reply = _final_reply(await self._turn(session_id)) if session_id else None
+        turn = await self._turn(session_id) if session_id else None
+        reply = _final_reply(turn, since)
         if reply is not None:
             return question_of(reply)
         try:
@@ -191,8 +199,8 @@ class Roster:
             turn = await self._turn(session_id)
             if turn is None:
                 return None
-            reply = _final_reply(turn)
-            if reply is not None and (since is None or turn.at >= since):
+            reply = _final_reply(turn, since)
+            if reply is not None:
                 return reply
             left = deadline - monotonic()
             if since is None or left <= 0:
