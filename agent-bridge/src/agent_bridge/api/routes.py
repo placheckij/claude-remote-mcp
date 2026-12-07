@@ -1,5 +1,6 @@
 """HTTP routes; each one hands its request to one of the app's services."""
 
+import asyncio
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -59,7 +60,8 @@ async def info(roster: RosterDep) -> HostInfo:
 # A path, so a name with "/" in it reaches the lookup and is refused like any other.
 @router.get("/projects/{name:path}")
 async def find_project(name: str, projects: ProjectsDep) -> ProjectFolder:
-    folder = projects.find(name)
+    # In a thread: resolving a folder on a slow or network mount would block every request.
+    folder = await asyncio.to_thread(projects.find, name)
     if folder is None:
         raise ProjectNotFound(f"There is no project named {name!r}.")
     return ProjectFolder(cwd=str(folder))

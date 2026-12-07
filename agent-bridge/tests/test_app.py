@@ -3268,3 +3268,59 @@ def test_a_background_task_that_crashes_is_logged_while_the_bridge_runs(
         while "boom" not in caplog.text and time.monotonic() < deadline:
             time.sleep(0.01)
         assert "boom" in caplog.text
+
+
+@pytest.fixture
+def on_the_loop(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Filesystem lookups made on the event loop's thread, where a slow or network-mounted
+    folder would hold up every other request."""
+    calls: list[str] = []
+
+    def watched(name: str, original: Callable) -> Callable:
+        def call(*args, **kwargs):
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                pass
+            else:
+                calls.append(name)
+            return original(*args, **kwargs)
+
+        return call
+
+    for name in ("resolve", "is_dir"):
+        monkeypatch.setattr(Path, name, watched(name, getattr(Path, name)))
+    monkeypatch.setattr(os.path, "samefile", watched("samefile", os.path.samefile))
+    return calls
+
+
+def test_requests_look_folders_up_off_the_event_loop(
+    root: Path, monkeypatch: pytest.MonkeyPatch, on_the_loop: list[str]
+) -> None:
+    info = {"process_info": {"foreground_processes": [{"name": "claude", "pid": 1}]}}
+    project = str(root / "project")
+    runner = FakeRunner(
+        {
+            **start_responses(trust_dialog=False),
+            ("agent", "get"): ok({"agent": agent(status="working", cwd=project)}),
+            ("agent", "rename"): ok({"agent": agent(status="working", cwd=project)}),
+            ("workspace", "rename"): ok({"type": "ok"}),
+            ("pane", "process-info"): ok(info),
+            ("pane", "close"): ok({"type": "ok"}),
+        }
+    )
+    monkeypatch.setattr(
+        "agent_bridge.agents.roster.claude_environ",
+        lambda _: {"CLAUDE_CONFIG_DIR": str(root / ".claude-work")},
+    )
+    c = client(runner, root, accounts={"work": {"config_dir": root / ".claude-work"}})
+    on_the_loop.clear()
+
+    assert c.get("/projects/project", headers=AUTH).status_code == 200
+    assert c.post("/agents", headers=AUTH, json={"project": project}).status_code == 201
+    assert c.get("/agents/w1:p1", headers=AUTH).json()["account"] == "work"
+    renamed = c.patch("/agents/w1:p1", headers=AUTH, json={"name": "x"})
+    assert renamed.status_code == 200
+    assert c.delete("/agents/w1:p1", headers=AUTH).status_code == 204
+
+    assert on_the_loop == []

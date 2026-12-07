@@ -87,10 +87,14 @@ class Trust:
 
     def __init__(self, trust_root: Path | None):
         self.trust_root = trust_root
+        # Resolved once: in_root runs on the event loop.
+        self._resolved_root = (
+            trust_root.expanduser().resolve() if trust_root is not None else None
+        )
 
     def in_root(self, folder: Path) -> bool:
-        return self.trust_root is not None and folder.is_relative_to(
-            self.trust_root.expanduser().resolve()
+        return self._resolved_root is not None and folder.is_relative_to(
+            self._resolved_root
         )
 
     async def ensure(self, folder: Path, config_dir: Path | None) -> None:

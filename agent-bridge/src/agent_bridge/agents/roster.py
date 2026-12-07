@@ -17,7 +17,7 @@ from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.claude_process import claude_environ
 from agent_bridge.context.reader import read_context
 from agent_bridge.herdr import Herdr, HerdrError
-from agent_bridge.herdr.models import FINISHED, HerdrAgent
+from agent_bridge.herdr.models import FINISHED, HerdrAgent, ProcessInfo
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION, host_name, platform_name
 from agent_bridge.names import project_of
 from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question
@@ -113,11 +113,13 @@ class Roster:
             info = await self.herdr.process_info(agent.id)
         except HerdrError:
             return None
-        # Off the event loop: reading another process's memory may block, on Windows above all.
-        environ = await asyncio.to_thread(claude_environ, info)
-        if environ is None:
-            return None
-        return self.accounts.of_environ(environ)
+        # Off the event loop: reading another process's memory may block, on Windows above
+        # all, and so may resolving its config dir.
+        return await asyncio.to_thread(self._account_from, info)
+
+    def _account_from(self, info: ProcessInfo) -> str | None:
+        environ = claude_environ(info)
+        return None if environ is None else self.accounts.of_environ(environ)
 
     async def read_output(self, agent_id: str, lines: int, source: str) -> Output:
         return cap(
@@ -142,9 +144,15 @@ class Roster:
 
     async def controllable(self, agent_id: str) -> AgentSummary:
         # Not get_agent: the question isn't needed here, and reading it costs a herdr call.
-        return self.check_controllable(agent_id, await self.herdr.get_agent(agent_id))
+        return await self.check_controllable(
+            agent_id, await self.herdr.get_agent(agent_id)
+        )
 
-    def check_controllable(self, agent_id: str, found: HerdrAgent) -> AgentSummary:
+    async def check_controllable(
+        self, agent_id: str, found: HerdrAgent
+    ) -> AgentSummary:
         agent = summarize(found)
-        self.access.check_controllable(agent_id, agent.cwd)
+        # In a thread: resolving its folder on a slow or network mount would block every
+        # request.
+        await asyncio.to_thread(self.access.check_controllable, agent_id, agent.cwd)
         return agent
