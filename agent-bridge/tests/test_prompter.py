@@ -1,5 +1,9 @@
 import asyncio
+import json
+import time
 from pathlib import Path
+
+import pytest
 
 from agent_bridge.agents.models import AgentSummary, Delivery, MessageType, Output
 from agent_bridge.agents.prompter import Prompter
@@ -7,7 +11,8 @@ from agent_bridge.api.schemas import PromptResult
 from agent_bridge.app import build_services
 from agent_bridge.herdr import Herdr
 from agent_bridge.settings import Settings
-from fakes import FakeRunner, ok
+from agent_bridge.turns import hook
+from fakes import FakeClock, FakeRunner, ok
 
 TOKEN = "t" * 32
 
@@ -25,9 +30,12 @@ def agent(pane_id: str = "w1:p1", status: str = "idle", cwd: str = "/tmp") -> di
     }
 
 
-def prompter_for(root: Path, runner) -> Prompter:
+def prompter_for(root: Path, runner, **overrides) -> Prompter:
     settings = Settings(
-        token=TOKEN, allowed_roots=(root.resolve(),), trust_root=root / "none"
+        token=TOKEN,
+        allowed_roots=(root.resolve(),),
+        trust_root=root / "none",
+        **overrides,
     )
     return build_services(settings, Herdr(runner=runner)).prompter
 
@@ -187,3 +195,73 @@ def test_the_owners_prompt_reads_the_output_after_its_wait(tmp_path: Path) -> No
         "30000",
     ]
     assert calls[2:] and all(call[:2] == ["agent", "read"] for call in calls[2:])
+
+
+# --- Replies from the Stop hook ---------------------------------------------------------
+
+HOOKS = Path(__file__).parent / "hooks"
+STOP = (HOOKS / "stop.json").read_bytes()
+PROMPT = (HOOKS / "user_prompt_submit.json").read_bytes()
+SESSION = json.loads(STOP)["session_id"]
+
+
+def hooked(cwd: Path, status: str = "idle") -> dict:
+    """An agent whose herdr hook names its conversation, as Claude Code's does."""
+    return {
+        **agent(status=status, cwd=str(cwd)),
+        "agent_session": {"kind": "id", "value": SESSION},
+    }
+
+
+def stop(reply: str) -> bytes:
+    return json.dumps({**json.loads(STOP), "last_assistant_message": reply}).encode()
+
+
+def hooked_prompter(root: Path, during_prompt: bytes) -> tuple[Prompter, list]:
+    """A prompter whose agent's hook saves `during_prompt` while herdr types the prompt in,
+    after a turn that ended long before with "Earlier reply."; and herdr's calls."""
+    config = root / ".claude-agents"
+    hook.record(stop("Earlier reply."), config, "w1:p1", 100.0)
+    calls = []
+
+    async def runner(argv) -> tuple[int, str, str]:
+        args = list(argv[1:])
+        calls.append(args)
+        if args[:2] == ["agent", "get"]:
+            return ok({"agent": hooked(root)})
+        if args[:2] == ["agent", "prompt"]:
+            hook.record(during_prompt, config, "w1:p1", time.time())
+            return ok({"agent": hooked(root)})
+        if args[:2] == ["agent", "read"]:
+            return 0, "on screen\n", ""
+        raise AssertionError(f"unexpected herdr call: {args}")
+
+    return prompter_for(root, runner, claude_config_dir=config), calls
+
+
+def test_a_prompts_result_is_the_reply_written_after_it_was_sent(
+    tmp_path: Path,
+) -> None:
+    prompter, calls = hooked_prompter(tmp_path, stop("Fixed.\n\nShall I commit it?"))
+
+    result = asyncio.run(prompter.prompt("w1:p1", "fix it", 30, 40))
+
+    assert (result.output.text, result.output.source) == (
+        "Fixed.\n\nShall I commit it?",
+        "reply",
+    )
+    assert result.agent.question == "Shall I commit it?"
+    assert [call for call in calls if call[:2] == ["agent", "read"]] == []
+
+
+def test_an_interrupted_turn_shows_the_screen_not_the_last_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The prompt was taken in, then interrupted: no Stop came, so the file says working.
+    prompter, calls = hooked_prompter(tmp_path, PROMPT)
+    FakeClock(monkeypatch)
+
+    result = asyncio.run(prompter.prompt("w1:p1", "fix it", 30, 40))
+
+    assert (result.output.text, result.output.source) == ("on screen", "screen")
+    assert [call for call in calls if call[:2] == ["agent", "read"]] != []

@@ -1,7 +1,8 @@
-"""Fakes for herdr shared by the bridge tests."""
+"""Fakes shared by the bridge tests: herdr, and the roster's clock."""
 
+import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 
 def ok(result: dict) -> tuple[int, str, str]:
@@ -34,3 +35,22 @@ class FakeRunner:
 
     def called(self, *prefix: str) -> list[list[str]]:
         return [call for call in self.calls if tuple(call[: len(prefix)]) == prefix]
+
+
+class FakeClock:
+    """Stands in for the roster's clock and asyncio.sleep, so a wait takes no time: each
+    sleep moves the clock on, then runs `then` once (to change things mid-wait)."""
+
+    def __init__(self, monkeypatch, then: Callable[[], None] | None = None):
+        self.now = 1000.0
+        self.slept: list[float] = []
+        self.then = then
+        monkeypatch.setattr("agent_bridge.agents.roster.monotonic", lambda: self.now)
+        monkeypatch.setattr(asyncio, "sleep", self.sleep)
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+        then, self.then = self.then, None
+        if then is not None:
+            then()

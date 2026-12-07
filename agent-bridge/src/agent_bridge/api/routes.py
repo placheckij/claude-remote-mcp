@@ -82,7 +82,7 @@ async def read_output(
     agent_id: AgentId,
     roster: RosterDep,
     lines: Annotated[int, Query(ge=1, le=500)] = 40,
-    source: Literal["visible", "recent", "recent-unwrapped"] = "recent",
+    source: Literal["visible", "recent", "recent-unwrapped"] | None = None,
 ) -> Output:
     return await roster.read_output(agent_id, lines, source)
 

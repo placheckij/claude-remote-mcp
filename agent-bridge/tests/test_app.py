@@ -200,16 +200,26 @@ def test_unknown_agent_is_404(root: Path) -> None:
 
 
 def test_output_keeps_the_tail_when_capped(root: Path) -> None:
-    runner = FakeRunner({("agent", "read"): (0, "a" * 50 + "END", "")})
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent()}),
+            ("agent", "read"): (0, "a" * 50 + "END", ""),
+        }
+    )
     response = client(runner, root, max_output_chars=10).get(
         "/agents/w1:p1/output", headers=AUTH
     )
-    assert response.json() == {"text": "a" * 7 + "END", "truncated": True}
+    assert response.json() == {
+        "text": "a" * 7 + "END",
+        "truncated": True,
+        "source": "screen",
+    }
 
 
 def test_output_of_a_busy_agent_falls_back_to_the_visible_screen(root: Path) -> None:
     runner = FakeRunner(
         {
+            ("agent", "get"): ok({"agent": agent(status="blocked")}),
             ("agent", "read", "w1:p1", "--lines", "500", "--source", "visible"): (
                 0,
                 "Allow rm?\n",
@@ -226,7 +236,11 @@ def test_output_of_a_busy_agent_falls_back_to_the_visible_screen(root: Path) -> 
         }
     )
     response = client(runner, root).get("/agents/w1:p1/output", headers=AUTH)
-    assert response.json() == {"text": "Allow rm?", "truncated": False}
+    assert response.json() == {
+        "text": "Allow rm?",
+        "truncated": False,
+        "source": "screen",
+    }
 
 
 SCREEN = "\n".join(f"line {n}" for n in range(1, 61)) + "\n"
@@ -235,10 +249,15 @@ SCREEN = "\n".join(f"line {n}" for n in range(1, 61)) + "\n"
 def test_output_comes_from_the_screen_when_it_holds_enough(root: Path) -> None:
     # herdr takes ~37 ms per line of history above the screen: 16 s for the 500 lines this
     # used to read, on top of every prompt's wait.
-    runner = FakeRunner({("agent", "read"): (0, SCREEN, "")})
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": agent()}),
+            ("agent", "read"): (0, SCREEN, ""),
+        }
+    )
     response = client(runner, root).get("/agents/w1:p1/output?lines=20", headers=AUTH)
     assert response.json()["text"].splitlines() == [f"line {n}" for n in range(41, 61)]
-    assert runner.calls == [
+    assert runner.called("agent", "read") == [
         [
             "agent",
             "read",
@@ -258,6 +277,7 @@ def test_output_reads_history_only_for_what_the_screen_lacks(root: Path) -> None
     history = "\n".join(f"line {n}" for n in range(1, 101)) + "\n"
     runner = FakeRunner(
         {
+            ("agent", "get"): ok({"agent": agent()}),
             ("agent", "read", "w1:p1", "--lines", "500", "--source", "visible"): (
                 0,
                 screen,

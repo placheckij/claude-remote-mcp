@@ -58,6 +58,9 @@ class StartedAgent(AgentSummary):
 class Output(BaseModel):
     text: str
     truncated: bool
+    # "reply": a finished agent's final message, as its Claude Code's Stop hook saved it
+    # (turns/hook.py); "screen": its terminal's last lines.
+    source: Literal["reply", "screen"] = "screen"
 
 
 class MessageType(StrEnum):
