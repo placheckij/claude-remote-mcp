@@ -17,6 +17,10 @@ class StateError(Exception):
     """A state file that can't be read or written; the message says which and why."""
 
 
+class BridgeIdChanged(StateError):
+    """The state file has another bridge_id than the one a gateway call was made with."""
+
+
 class Gateway(BaseModel):
     url: str
     gateway_id: str
@@ -90,6 +94,18 @@ class HostStateStore:
         """Written beside the file and renamed over it, so a crash never leaves half of it."""
         with self._locked():
             self._write(state)
+
+    def join(self, enrolled: State, gateway: Gateway) -> None:
+        """Saves `gateway` as the one `enrolled` joined, over the file as it is now, so a write
+        made during the gateway call is kept. Refused if the file has another bridge_id since,
+        as the gateway knows this host by `enrolled`'s."""
+        with self._locked():
+            state = self._read() or enrolled
+            if state.bridge_id != enrolled.bridge_id:
+                raise BridgeIdChanged(
+                    f"{self.path} has another bridge_id since enrolling began."
+                )
+            self._write(state.model_copy(update={"gateway": gateway}))
 
     def rename(self, gateway: Gateway, name: str) -> None:
         """Saves `name` as the one `gateway` has this host as now, e.g. after `bridges rename`

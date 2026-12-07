@@ -273,3 +273,42 @@ def test_leave_keeps_a_gateway_enrolled_with_since(tmp_path: Path) -> None:
     store.leave(Gateway(url="http://g", gateway_id="g", name="mac"))
 
     assert store.load() == since
+
+
+def test_join_keeps_what_was_written_during_the_gateway_call(tmp_path: Path) -> None:
+    store = HostStateStore(tmp_path / "state.json")
+    enrolled = store.load_or_create()
+    since = State(
+        version=2,
+        bridge_id=enrolled.bridge_id,
+        gateway=Gateway(url="http://other", gateway_id="o", name="mac"),
+    )
+    store.save(since)
+    gateway = Gateway(url="http://g", gateway_id="g", name="mac")
+
+    store.join(enrolled, gateway)
+
+    assert store.load() == since.model_copy(update={"gateway": gateway})
+
+
+def test_join_writes_the_enrolled_state_if_the_file_is_gone(tmp_path: Path) -> None:
+    store = HostStateStore(tmp_path / "state.json")
+    enrolled = State(bridge_id="1" * 32)
+    gateway = Gateway(url="http://g", gateway_id="g", name="mac")
+
+    store.join(enrolled, gateway)
+
+    assert store.load() == State(bridge_id="1" * 32, gateway=gateway)
+
+
+def test_join_refuses_a_file_with_another_bridge_id(tmp_path: Path) -> None:
+    store = HostStateStore(tmp_path / "state.json")
+    store.save(State(bridge_id="2" * 32))
+
+    with pytest.raises(StateError, match="another bridge_id"):
+        store.join(
+            State(bridge_id="1" * 32),
+            Gateway(url="http://g", gateway_id="g", name="mac"),
+        )
+
+    assert store.load() == State(bridge_id="2" * 32)
