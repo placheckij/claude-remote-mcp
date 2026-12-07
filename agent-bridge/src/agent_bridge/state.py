@@ -60,9 +60,9 @@ class HostStateStore:
             lock.__exit__(None, None, None)
 
     def load(self) -> State | None:
-        """The state, or None before there is any. Read under the lock, unless its folder
-        isn't there: then neither is the file, and a read doesn't make the folder."""
-        if not self.path.parent.is_dir():
+        """The state, or None before there is any. Read under the lock, unless the file isn't
+        there, so a read makes neither the folder nor the lock file."""
+        if not self.path.exists():
             return None
         with self._locked("read"):
             return self._read()

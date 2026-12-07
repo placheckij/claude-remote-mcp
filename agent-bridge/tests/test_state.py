@@ -224,6 +224,11 @@ def test_load_without_a_state_folder_makes_nothing(tmp_path: Path) -> None:
     assert not path.parent.exists()
 
 
+def test_load_without_a_state_file_makes_nothing(tmp_path: Path) -> None:
+    assert HostStateStore(tmp_path / "state.json").load() is None
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_load_or_create_keeps_an_existing_state(tmp_path: Path) -> None:
     path = tmp_path / "state.json"
     existing = State(bridge_id="2" * 32)
