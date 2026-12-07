@@ -163,7 +163,15 @@ def unenroll(args: argparse.Namespace, context: Context) -> int:
         if error.code != GatewayErrorCode.NOT_ENROLLED:
             print(f"The gateway refused: {error}\n{by_hand}", file=sys.stderr)
             return ExitCode.OK
-    store.save(state.model_copy(update={"gateway": None}))
+    try:
+        store.leave(gateway)
+    except StateError as error:
+        print(
+            f"The gateway at {gateway.url} no longer has this host, but {error} Fix that, then run "
+            "`agent-bridge unenroll` again.",
+            file=sys.stderr,
+        )
+        return ExitCode.SAVE_FAILED
     print(
         f"Left the gateway at {gateway.url}; {gateway.name} is no longer one of its hosts."
     )

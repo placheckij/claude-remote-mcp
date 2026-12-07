@@ -652,6 +652,21 @@ def test_unenroll_keeps_the_gateway_on_any_other_404(
     assert load(state_path()) == state
 
 
+def test_unenroll_says_the_gateway_left_when_the_state_cant_be_saved(
+    capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enrolled()
+    fake.answers[("DELETE", "bridges")] = httpx.Response(204)
+    state_path().with_name(f"{state_path().name}.lock").touch()
+    monkeypatch.setattr("agent_bridge.state.LOCK_WAIT_S", 0)
+
+    code, _, err = run(capsys, "unenroll")
+
+    assert code == ExitCode.SAVE_FAILED
+    assert "no longer has this host" in err
+    assert "held by another process" in err
+
+
 JOINED = {"gateway_id": "g", "api_version": 2}
 # A 404 with no error body, as Starlette answers for an unknown route.
 NO_ROUTE = httpx.Response(404, text="Not Found")

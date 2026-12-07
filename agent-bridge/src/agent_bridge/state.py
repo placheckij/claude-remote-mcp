@@ -3,10 +3,13 @@ Only the user can read it; infra/paths.py says where it is.
 """
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from pydantic import BaseModel
 
+from agent_bridge.infra.file_lock import FileLock
 from agent_bridge.infra.json_file import InvalidFile, JsonFile
 
 
@@ -29,9 +32,30 @@ class State(BaseModel):
     gateway: Gateway | None = None
 
 
+# Seconds a write waits for another process's lock on the file.
+LOCK_WAIT_S = 10
+
+
 class HostStateStore:
     def __init__(self, path: Path) -> None:
         self.path = path
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        """Holds `<path>.lock`, so the running bridge and the command line don't write the
+        file over each other."""
+        lock = FileLock(self.path, wait_s=LOCK_WAIT_S)
+        try:
+            lock.__enter__()
+        except OSError as error:
+            # A TimeoutError has no strerror; its message names the lock.
+            raise StateError(
+                f"Can't write {self.path} ({error.strerror or error})."
+            ) from None
+        try:
+            yield
+        finally:
+            lock.__exit__(None, None, None)
 
     def load(self) -> State | None:
         """The state, or None before there is any."""
@@ -48,26 +72,48 @@ class HostStateStore:
         """The state, made with a new bridge_id the first time."""
         state = self.load()
         if state is None:
-            state = State(bridge_id=uuid.uuid4().hex)
-            self.save(state)
+            with self._locked():
+                state = self.load()
+                if state is None:
+                    state = State(bridge_id=uuid.uuid4().hex)
+                    self._write(state)
         return state
 
     def save(self, state: State) -> None:
         """Written beside the file and renamed over it, so a crash never leaves half of it."""
-        try:
-            JsonFile(self.path, State).write(state)
-        except OSError as error:
-            raise StateError(f"Can't write {self.path} ({error.strerror}).") from None
+        with self._locked():
+            self._write(state)
 
     def rename(self, gateway: Gateway, name: str) -> None:
         """Saves `name` as the one `gateway` has this host as now, e.g. after `bridges rename`
         there; left alone if the file has since enrolled elsewhere or left."""
         if name == gateway.name:
             return
-        state = self.load()
-        if state is not None and state.gateway == gateway:
-            self.save(
-                state.model_copy(
-                    update={"gateway": gateway.model_copy(update={"name": name})}
+        with self._locked():
+            state = self.load()
+            if state is not None and state.gateway == gateway:
+                self._write(
+                    state.model_copy(
+                        update={"gateway": gateway.model_copy(update={"name": name})}
+                    )
                 )
-            )
+
+    def leave(self, gateway: Gateway) -> None:
+        """Forgets `gateway` after leaving it; left alone if the file has since enrolled
+        elsewhere. Matched by address and id, as the running bridge may have renamed it."""
+        with self._locked():
+            state = self.load()
+            current = state.gateway if state is not None else None
+            if (
+                state is not None
+                and current is not None
+                and (current.url, current.gateway_id)
+                == (gateway.url, gateway.gateway_id)
+            ):
+                self._write(state.model_copy(update={"gateway": None}))
+
+    def _write(self, state: State) -> None:
+        try:
+            JsonFile(self.path, State).write(state)
+        except OSError as error:
+            raise StateError(f"Can't write {self.path} ({error.strerror}).") from None
