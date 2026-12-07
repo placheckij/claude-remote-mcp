@@ -8,6 +8,7 @@ from agent_bridge.screen import (
     MAX_QUESTION_CHARS,
     ApprovalPrompt,
     Option,
+    dialog,
     read_approval,
 )
 from agent_bridge.turns.reader import Turn
@@ -22,7 +23,7 @@ def _squeezed(text: str) -> str:
 
 def _shown(text: str, snapshot: str) -> bool:
     start = _squeezed(text)[:SHOWN_CHARS]
-    return bool(start) and start in _squeezed(snapshot)
+    return bool(start) and start in _squeezed(dialog(snapshot))
 
 
 def _blocked(turn: Turn, screen: ApprovalPrompt, snapshot: str) -> ApprovalPrompt:
@@ -30,10 +31,17 @@ def _blocked(turn: Turn, screen: ApprovalPrompt, snapshot: str) -> ApprovalPromp
     if not tool or tool_input is None or not screen.options:
         return screen
     command = tool_input.get("command")
-    path = tool_input.get("file_path") or tool_input.get("notebook_path")
+    path = next(
+        (
+            p
+            for p in (tool_input.get("file_path"), tool_input.get("notebook_path"))
+            if isinstance(p, str)
+        ),
+        None,
+    )
     if tool == "Bash" and isinstance(command, str):
         detail, on_screen = command, command
-    elif isinstance(path, str):
+    elif path:
         # The dialog may show the path relative to the folder.
         detail, on_screen = path, re.split(r"[/\\]", path)[-1]
     else:
@@ -41,9 +49,10 @@ def _blocked(turn: Turn, screen: ApprovalPrompt, snapshot: str) -> ApprovalPromp
         on_screen = next((v for v in tool_input.values() if isinstance(v, str)), "")
     if not _shown(on_screen, snapshot):
         return screen
-    return ApprovalPrompt(
-        question=f"{tool}\n{detail[: MAX_QUESTION_CHARS * 2]}", options=screen.options
-    )
+    limit = MAX_QUESTION_CHARS * 2
+    if len(detail) > limit:
+        detail = f"{detail[:limit]}… ({len(detail) - limit} more characters)"
+    return ApprovalPrompt(question=f"{tool}\n{detail}", options=screen.options)
 
 
 def _asking(turn: Turn, screen: ApprovalPrompt, snapshot: str) -> ApprovalPrompt:

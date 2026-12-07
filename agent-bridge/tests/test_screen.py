@@ -6,6 +6,7 @@ from agent_bridge.api.schemas import Approval
 from agent_bridge.screen import (
     ApprovalPrompt,
     Option as ApprovalOption,
+    dialog,
     last_lines,
     last_question,
     question_of,
@@ -452,3 +453,14 @@ def test_a_replys_question_loses_its_markdown(line: str, asked: str):
 
 def test_an_empty_reply_asks_nothing():
     assert question_of("") is None
+
+
+def test_the_dialog_starts_under_the_rule_above_the_options() -> None:
+    text = dialog("⏺ earlier message\n" + screen("macos-bash-permission"))
+    assert text.startswith(" Bash command")
+    assert "earlier message" not in text
+    assert text.splitlines()[-1].strip().startswith("Esc to cancel")
+
+
+def test_the_dialog_of_a_screen_without_options_is_the_whole_screen() -> None:
+    assert dialog("just text\nmore") == "just text\nmore"

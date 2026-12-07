@@ -79,11 +79,11 @@ def test_a_command_from_an_earlier_dialog_is_left_to_the_screen() -> None:
 
 
 def test_a_long_command_wrapped_on_screen_is_still_the_one_shown() -> None:
-    command = "echo " + "abcdefghi " * 499
+    command = "echo " + "abcdefghi " * 499 + "abcde"  # 5000 characters
     wrapped = [command[i : i + 80] for i in range(0, len(command), 80)]
     approval = approval_of(bash(command), dialog(" Bash command", *wrapped))
     assert approval.question.startswith("Bash\n")
-    assert approval.question[len("Bash\n") :] == command[:600]
+    assert approval.question == f"Bash\n{command[:600]}… (4400 more characters)"
 
 
 def test_a_blocked_turn_without_options_on_screen_is_left_to_the_screen() -> None:
@@ -132,3 +132,43 @@ def test_an_option_without_a_label_leaves_the_picker_to_the_screen() -> None:
     screen = f"{RULE}\n{QUESTION}"
     turn = asking(colour([{"description": "x"}]))
     assert approval_of(turn, screen) == read_approval(screen)
+
+
+def test_a_command_of_the_limit_is_not_marked_as_cut() -> None:
+    command = "echo " + "a" * 595
+    approval = approval_of(bash(command), dialog(" Bash command", command))
+    assert approval.question == f"Bash\n{command}"
+
+
+def test_a_command_shown_only_above_the_dialog_is_left_to_the_screen() -> None:
+    screen = "\n".join(["⏺ I ran: ls -la", BASH])
+    assert approval_of(bash("ls -la"), screen) == read_approval(screen)
+
+
+def test_a_notebook_path_is_used_when_the_file_path_is_not_a_string() -> None:
+    path = "/home/me/projects/webapp/nb.ipynb"
+    turn = Turn(
+        "blocked",
+        1.0,
+        tool="NotebookEdit",
+        input={"file_path": 5, "notebook_path": path},
+    )
+    approval = approval_of(turn, dialog(" Edit notebook", " nb.ipynb"))
+    assert approval.question == f"NotebookEdit\n{path}"
+
+
+def test_a_path_whose_file_name_is_not_in_the_dialog_is_left_to_the_screen() -> None:
+    turn = Turn("blocked", 1.0, tool="Edit", input={"file_path": "/home/me/old.py"})
+    screen = dialog(" Edit file", " src/app.py")
+    assert approval_of(turn, screen) == read_approval(screen)
+
+
+def test_json_whose_first_string_is_not_in_the_dialog_is_left_to_the_screen() -> None:
+    turn = Turn("blocked", 1.0, tool="WebFetch", input={"url": "https://old.example"})
+    screen = dialog(" Fetch", " https://example.com/a")
+    assert approval_of(turn, screen) == read_approval(screen)
+
+
+def test_a_picker_question_that_is_not_on_screen_is_left_to_the_screen() -> None:
+    screen = dialog(" Another question?")
+    assert approval_of(asking(colour()), screen) == read_approval(screen)
