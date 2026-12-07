@@ -50,7 +50,7 @@ class HostStateStore:
         except OSError as error:
             # A TimeoutError has no strerror; its message names the lock.
             raise StateError(
-                f"Can't write {self.path} ({error.strerror or error})."
+                f"Can't write {self.path} ({error.strerror or str(error).rstrip('.')})."
             ) from None
         try:
             yield
