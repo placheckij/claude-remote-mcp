@@ -22,12 +22,20 @@ class Turn:
     state: str
     at: float
     reply: str | None = None
+    tool: str | None = None
+    input: dict[str, object] | None = None
+    questions: list[object] | None = None
 
 
 def _turn(saved: object) -> Turn | None:
     if not isinstance(saved, dict):
         return None
     state, at, reply = saved.get("state"), saved.get("at"), saved.get("reply")
+    tool, tool_input, questions = (
+        saved.get("tool"),
+        saved.get("input"),
+        saved.get("questions"),
+    )
     if (
         not isinstance(state, str)
         or isinstance(at, bool)
@@ -35,7 +43,14 @@ def _turn(saved: object) -> Turn | None:
         or not math.isfinite(at)
     ):
         return None
-    return Turn(state, at, reply if isinstance(reply, str) and reply else None)
+    return Turn(
+        state,
+        at,
+        reply if isinstance(reply, str) and reply else None,
+        tool if isinstance(tool, str) else None,
+        tool_input if isinstance(tool_input, dict) else None,
+        questions if isinstance(questions, list) else None,
+    )
 
 
 def read_turn(session_id: str | None, configs: Iterable[Path]) -> Turn | None:

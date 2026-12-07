@@ -768,7 +768,7 @@ def test_setup_registers_the_hooks_in_the_agents_configs_and_uninstall_removes_t
     assert run.code == 0, run.out
     hooks = json.loads((work / "settings.json").read_text())["hooks"]
     assert hooks["SessionStart"] == herdr["SessionStart"]
-    for event in ("UserPromptSubmit", "Stop"):
+    for event in ("UserPromptSubmit", "Stop", "PermissionRequest"):
         assert [h["command"] for h in hooks[event][0]["hooks"]] == [str(program)]
     assert f"agent-bridge-hook is registered in {work / 'settings.json'}" in run.out
     assert json.loads((default / "settings.json").read_text()) == {"hooks": herdr}

@@ -46,7 +46,11 @@ def test_install_adds_one_entry_per_event_and_remove_takes_them_out(
 
     assert settings(config) == {
         "model": "opus",
-        "hooks": {"UserPromptSubmit": [OURS], "Stop": [OURS]},
+        "hooks": {
+            "UserPromptSubmit": [OURS],
+            "Stop": [OURS],
+            "PermissionRequest": [OURS],
+        },
     }
     assert claude_hooks.remove(config) is True
     assert settings(config) == {"model": "opus"}
@@ -90,7 +94,11 @@ def test_a_moved_program_is_rewritten_not_added_twice(
 
     assert claude_hooks.install(config, PROGRAM) == "written"
 
-    assert settings(config)["hooks"] == {"UserPromptSubmit": [OURS], "Stop": [OURS]}
+    assert settings(config)["hooks"] == {
+        "UserPromptSubmit": [OURS],
+        "Stop": [OURS],
+        "PermissionRequest": [OURS],
+    }
 
 
 def test_remove_leaves_no_empty_hooks_behind(tmp_path: Path, posix: None) -> None:
