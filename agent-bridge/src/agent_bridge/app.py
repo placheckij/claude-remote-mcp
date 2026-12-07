@@ -38,6 +38,9 @@ from agent_bridge.state import HostStateStore, State
 
 log = logging.getLogger(__name__)
 
+# How long shutdown waits for the background tasks' cleanup.
+SHUTDOWN_WAIT_SECONDS = 10.0
+
 
 @dataclass(frozen=True)
 class Services:
@@ -129,9 +132,16 @@ def create_app(
         tasks = [task for task in (report, keep_saved) if task is not None]
         for task in tasks:
             task.cancel()
-        # Wait for their cleanup, so none is cut off when the loop closes. A failure was
-        # already logged by `_log_failure`.
-        await asyncio.gather(*tasks, return_exceptions=True)
+        # Wait for their cleanup, but not forever: a hung herdr call must not stop the exit.
+        # A failure was already logged by `_log_failure`.
+        if tasks:
+            pending = (await asyncio.wait(tasks, timeout=SHUTDOWN_WAIT_SECONDS))[1]
+            if pending:
+                log.warning(
+                    "%d background task(s) still cleaning up after %s s; exiting anyway",
+                    len(pending),
+                    SHUTDOWN_WAIT_SECONDS,
+                )
 
     # No doc routes: FastAPI serves them outside app-level dependencies, i.e. without the token.
     app = FastAPI(

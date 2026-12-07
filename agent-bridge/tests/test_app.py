@@ -14,7 +14,7 @@ import psutil
 import pytest
 from fastapi.testclient import TestClient
 
-from agent_bridge import host
+from agent_bridge import app as app_module, host
 from agent_bridge.agents.errors import AgentError
 from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.app import build_services, create_app
@@ -3212,6 +3212,37 @@ def test_shutdown_waits_for_the_background_tasks_to_finish_cleaning_up(
         pass
 
     assert sorted(cleaned) == ["keeper", "watcher"]
+
+
+def test_shutdown_stops_waiting_for_a_cleanup_that_hangs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def hangs_on_cancel(self: object) -> None:
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            # A shielded herdr call that never returns.
+            await asyncio.shield(asyncio.sleep(3600))
+
+    monkeypatch.setattr(Watcher, "run", hangs_on_cancel)
+    monkeypatch.setattr(app_module, "SHUTDOWN_WAIT_SECONDS", 0.1)
+    settings = Settings(
+        token=TOKEN,
+        allowed_roots=(tmp_path.resolve(),),
+        host="192.168.1.20",
+        restore_agents=True,
+    )
+
+    started = time.monotonic()
+    with TestClient(
+        create_app(
+            settings, Herdr(runner=FakeRunner({})), agents_path=tmp_path / "agents.json"
+        )
+    ):
+        pass
+
+    assert time.monotonic() - started < 5
+    assert "still cleaning up" in caplog.text
 
 
 def test_a_background_task_that_crashes_is_logged_while_the_bridge_runs(
