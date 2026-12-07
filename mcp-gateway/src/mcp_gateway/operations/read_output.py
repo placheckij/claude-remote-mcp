@@ -17,7 +17,12 @@ class ReadOutput(Operation):
         self,
         agent_id: AgentId,
         lines: Annotated[
-            int, Field(ge=1, le=MAX_LINES, description="How many recent lines.")
+            int,
+            Field(
+                ge=1,
+                le=MAX_LINES,
+                description="How many recent lines (the terminal only).",
+            ),
         ] = 20,
         terminal: Annotated[
             bool,

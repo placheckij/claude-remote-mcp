@@ -58,8 +58,9 @@ def report(result: PromptResult, wait_seconds: int) -> str:
     agent = result.agent
     if result.unconfirmed:
         head = (
-            "The prompt was typed, but the agent hasn't started on it yet. Check with "
-            "wait_for_agent; don't send it again."
+            "The prompt was typed, but the agent hasn't started on it yet; don't send it "
+            "again. See whether it arrived with read_output terminal=true, or keep waiting "
+            "with wait_for_agent."
         )
     elif result.timed_out:
         head = f"Still working after {wait_seconds}s. Keep waiting with wait_for_agent."
@@ -97,7 +98,10 @@ def handed_over(result: PromptResult) -> str:
     """An agent's prompt, sent without waiting: how it went, and the agent."""
     agent = result.agent
     if result.unconfirmed:
-        head = "Typed, but the agent hasn't started on it yet. Don't send it again: check later with wait_for_agent."
+        head = (
+            "Typed, but the agent hasn't started on it yet. Don't send it again: see whether "
+            "it arrived with read_output terminal=true, or check later with wait_for_agent."
+        )
     elif agent.status == "blocked":
         approval = result.approval
         head = "Sent, and the agent now waits for an approval"

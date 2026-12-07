@@ -23,7 +23,8 @@ class WaitForAgent(Operation):
         sender: AnySender = None,
     ) -> Reply:
         """Wait until an agent finishes its current work or needs an approval, then return
-        its status and its reply (its latest output if it is still working). Returns at once if it is already idle or done."""
+        its status and its reply (its latest output if it is still working). Returns at
+        once if it is already idle or done."""
         agent = await self.fleet.route(agent_id)
         result = await self._call(agent.wait(wait_seconds, lines))
         return Reply(report(result, wait_seconds))

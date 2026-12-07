@@ -68,7 +68,12 @@ AnySender = Annotated[
 ]
 # Output is read aloud: a few dozen lines is already more than anyone listens to.
 MAX_LINES = 60
-Lines = Annotated[int, Field(ge=1, le=MAX_LINES, description="Output lines to return.")]
+Lines = Annotated[
+    int,
+    Field(
+        ge=1, le=MAX_LINES, description="Output lines to return (the terminal only)."
+    ),
+]
 
 
 # agent-bridge hands the prompt to herdr as one command-line argument, which the OS limits
