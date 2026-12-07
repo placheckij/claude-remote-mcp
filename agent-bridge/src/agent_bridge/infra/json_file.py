@@ -59,6 +59,6 @@ class JsonFile(Generic[M]):
         )
 
     def remove(self) -> list[tuple[Path, OSError]]:
-        """Removes the file and what a write or a lock left beside it; what couldn't be
-        removed is returned."""
-        return remove_with_leftovers(self.path)
+        """Removes the file and what a write left beside it; what couldn't be removed is
+        returned. The lock files stay: another process may be using them."""
+        return remove_with_leftovers(self.path, lock=False)

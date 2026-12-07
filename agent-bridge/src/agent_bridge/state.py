@@ -42,7 +42,7 @@ class HostStateStore:
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
-        """Holds `<path>.lock`, so the running bridge and the command line don't write the
+        """Holds `<path>.oslock`, so the running bridge and the command line don't write the
         file over each other."""
         lock = FileLock(self.path, wait_s=LOCK_WAIT_S)
         try:

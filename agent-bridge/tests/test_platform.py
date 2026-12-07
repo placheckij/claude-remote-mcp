@@ -325,6 +325,7 @@ def test_an_unknown_os_has_no_platform(monkeypatch: pytest.MonkeyPatch) -> None:
 # The places that may read sys.platform: a file and the function (or class.method) in it,
 # "<module>" for its top level. mypy narrows on sys.platform only where it is read itself.
 ALLOWED = {
+    ("infra/file_lock.py", "<module>"),
     ("infra/platform.py", "current"),
     ("infra/platform.py", "is_superuser"),
     ("infra/platform.py", "platform_name"),

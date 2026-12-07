@@ -2667,12 +2667,10 @@ def test_serving_with_restore_off_removes_a_saved_agents_file(tmp_path: Path) ->
     with TestClient(create_app(settings, Herdr(runner=FakeRunner({})))):
         pass
 
-    assert (
-        sorted(
-            p.name for p in path.parent.iterdir() if p.name.startswith("agents.json")
-        )
-        == []
-    )
+    # The lock file stays: a CLI may be using it.
+    assert sorted(
+        p.name for p in path.parent.iterdir() if p.name.startswith("agents.json")
+    ) == ["agents.json.lock"]
 
 
 def test_closing_the_last_agent_pane_by_hand_does_not_restore(

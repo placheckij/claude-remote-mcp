@@ -145,21 +145,30 @@ def test_invalid_file_names_locations_not_values(tmp_path: Path) -> None:
     assert "not json" not in str(caught.value)
 
 
-def test_json_file_remove_leaves_nothing(tmp_path: Path) -> None:
+def test_json_file_remove_leaves_only_the_locks(tmp_path: Path) -> None:
     path = tmp_path / "item.json"
     JsonFile(path, Item).write(Item(name="a"))
-    (tmp_path / "item.json.lock").write_text("")
+    for name in ("item.json.tmp", "item.json.oslock", "item.json.lock"):
+        (tmp_path / name).write_text("")
 
     JsonFile(path, Item).remove()
 
-    assert list(tmp_path.iterdir()) == []
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "item.json.lock",
+        "item.json.oslock",
+    ]
 
 
 def test_remove_returns_what_it_couldnt_remove(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "agents.json"
-    for name in ("agents.json", "agents.json.tmp", "agents.json.lock"):
+    for name in (
+        "agents.json",
+        "agents.json.tmp",
+        "agents.json.oslock",
+        "agents.json.lock",
+    ):
         (tmp_path / name).write_text("x")
     held = tmp_path / "agents.json.tmp"
     unlink = Path.unlink
@@ -180,36 +189,101 @@ def test_remove_returns_what_it_couldnt_remove(
     assert remove_with_leftovers(tmp_path / "never-there") == []
 
 
-def test_lock_times_out_on_a_fresh_lock_and_takes_a_stale_one(
+HOLD_LOCK = """
+import sys, time
+from pathlib import Path
+from agent_bridge.infra.file_lock import FileLock
+with FileLock(Path(sys.argv[1])):
+    print("held", flush=True)
+    time.sleep(60)
+"""
+
+
+def test_a_live_holder_keeps_the_lock_however_old_until_it_dies(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "agents.json"
-    lock = tmp_path / "agents.json.lock"
-    lock.write_text("")
+    lock = tmp_path / "agents.json.oslock"
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD_LOCK, str(path)], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert holder.stdout is not None
+        assert holder.stdout.readline() == "held\n"
+        old = time.time() - 3600
+        os.utime(lock, (old, old))
+        # Past its takeover age, so only the OS lock keeps the holder's.
+        os.utime(tmp_path / "agents.json.lock", (old, old))
 
-    started = time.monotonic()
+        started = time.monotonic()
+        with (
+            pytest.raises(
+                TimeoutError, match=f"{lock.name} is held by another process"
+            ),
+            FileLock(path, wait_s=0.2, retry_s=0.05),
+        ):
+            pass
+        assert time.monotonic() - started >= 0.2
+    finally:
+        holder.kill()
+        holder.wait()
+        if holder.stdout is not None:
+            holder.stdout.close()
+
+    # Windows may release a dead process's lock a moment after it has exited.
+    with FileLock(path, wait_s=2):
+        pass
+
+
+def test_a_lock_file_with_no_holder_is_taken_at_once(tmp_path: Path) -> None:
+    path = tmp_path / "agents.json"
+    (tmp_path / "agents.json.oslock").write_text("")
+
+    with FileLock(path, wait_s=0):
+        pass
+
+
+def test_the_previous_versions_lock_is_taken_too_until_313(tmp_path: Path) -> None:
+    path = tmp_path / "agents.json"
+    old_lock = tmp_path / "agents.json.lock"
+    with FileLock(path):
+        assert old_lock.exists()
+    assert not old_lock.exists()
+    assert (tmp_path / "agents.json.oslock").exists()
+
+
+def test_a_previous_version_holder_shuts_out_until_its_lock_is_stale(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "agents.json"
+    old_lock = tmp_path / "agents.json.lock"
+    old_lock.write_text("")
+
     with (
-        pytest.raises(TimeoutError, match=f"{lock.name} is held by another process"),
-        FileLock(path, wait_s=0.2, retry_s=0.05),
+        pytest.raises(TimeoutError, match=r"agents\.json\.lock is held"),
+        FileLock(path, wait_s=0.1, retry_s=0.05),
     ):
         pass
-    assert time.monotonic() - started >= 0.2
-    assert lock.exists()
-
+    # Once stale it's taken over; that it's taken at once shows the failed try let go of
+    # the OS lock.
     old = time.time() - 60
-    os.utime(lock, (old, old))
-    with FileLock(path, wait_s=0.2):
-        assert lock.exists()
-    assert not lock.exists()
+    os.utime(old_lock, (old, old))
+    with FileLock(path, wait_s=0):
+        pass
+
+
+def test_a_held_lock_shuts_out_another_in_the_same_process(tmp_path: Path) -> None:
+    path = tmp_path / "agents.json"
+    with FileLock(path), pytest.raises(TimeoutError), FileLock(path, wait_s=0):
+        pass
 
 
 def test_lock_is_released_when_the_body_fails(tmp_path: Path) -> None:
-    with (
-        pytest.raises(RuntimeError, match="boom"),
-        FileLock(tmp_path / "made" / "file"),
-    ):
+    path = tmp_path / "made" / "file"
+    with pytest.raises(RuntimeError, match="boom"), FileLock(path):
         raise RuntimeError("boom")
-    assert not (tmp_path / "made" / "file.lock").exists()
+    with FileLock(path, wait_s=0):
+        pass
 
 
 @pytest.mark.parametrize(

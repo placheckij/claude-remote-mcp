@@ -144,6 +144,6 @@ def create_app(
 
 
 def _drop_saved_agents(path: Path) -> None:
-    """Remove agents.json and what a write or a lock left beside it."""
+    """Remove agents.json and what a write left beside it."""
     for file, error in SavedAgentsStore(path).remove():
         log.warning("Restore is off, but %s couldn't be removed: %s", file, error)

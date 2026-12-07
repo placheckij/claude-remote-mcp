@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from agent_bridge import state
+from agent_bridge.infra.file_lock import FileLock
 from agent_bridge.infra.json_file import JsonFile
 from agent_bridge.infra.paths import env_file, state_file
 from agent_bridge.state import Gateway, HostStateStore, State, StateError
@@ -145,19 +146,25 @@ def test_rename_reads_and_writes_under_the_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "state.json"
-    lock = path.with_name("state.json.lock")
     store = HostStateStore(path)
     gateway = Gateway(url="http://g", gateway_id="g", name="mac")
     store.save(State(bridge_id="1" * 32, gateway=gateway))
     held: list[bool] = []
     real_load, real_write = JsonFile.read, JsonFile.write
 
+    def is_held() -> bool:
+        try:
+            with FileLock(path, wait_s=0):
+                return False
+        except TimeoutError:
+            return True
+
     def load(self: JsonFile) -> object:
-        held.append(lock.exists())
+        held.append(is_held())
         return real_load(self)
 
     def write(self: JsonFile, value: State) -> None:
-        held.append(lock.exists())
+        held.append(is_held())
         real_write(self, value)
 
     monkeypatch.setattr(JsonFile, "read", load)
@@ -165,17 +172,19 @@ def test_rename_reads_and_writes_under_the_lock(
     store.rename(gateway, "studio")
 
     assert held == [True, True]
-    assert not lock.exists()
+    assert not is_held()
 
 
 def test_save_waits_for_the_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "state.json"
-    path.with_name("state.json.lock").touch()
     monkeypatch.setattr(state, "LOCK_WAIT_S", 0)
 
-    with pytest.raises(StateError, match="held by another process"):
+    with (
+        FileLock(path),
+        pytest.raises(StateError, match="held by another process"),
+    ):
         HostStateStore(path).save(State(bridge_id="1" * 32))
     assert not path.exists()
 
@@ -184,10 +193,12 @@ def test_state_is_created_under_the_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "state.json"
-    path.with_name("state.json.lock").touch()
     monkeypatch.setattr(state, "LOCK_WAIT_S", 0)
 
-    with pytest.raises(StateError, match="held by another process"):
+    with (
+        FileLock(path),
+        pytest.raises(StateError, match="held by another process"),
+    ):
         HostStateStore(path).load_or_create()
 
 

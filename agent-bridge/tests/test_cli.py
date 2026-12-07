@@ -21,6 +21,7 @@ from agent_bridge.cli import check, logs, platforms, services
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import HerdrPane, ServerStatus
 from agent_bridge.infra.exit_codes import ExitCode
+from agent_bridge.infra.file_lock import FileLock
 from agent_bridge.infra.paths import agents_file
 from agent_bridge.saved.models import SavedAgent, SavedAgents
 from agent_bridge.settings import Settings
@@ -657,10 +658,10 @@ def test_unenroll_says_the_gateway_left_when_the_state_cant_be_saved(
 ) -> None:
     enrolled()
     fake.answers[("DELETE", "bridges")] = httpx.Response(204)
-    state_path().with_name(f"{state_path().name}.lock").touch()
     monkeypatch.setattr("agent_bridge.state.LOCK_WAIT_S", 0)
 
-    code, _, err = run(capsys, "unenroll")
+    with FileLock(state_path()):
+        code, _, err = run(capsys, "unenroll")
 
     assert code == ExitCode.SAVE_FAILED
     assert "no longer has this host" in err
