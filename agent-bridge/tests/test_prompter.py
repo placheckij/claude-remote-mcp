@@ -282,3 +282,59 @@ def test_a_prompts_question_never_comes_from_an_earlier_turns_reply(
     assert result.output.source == "screen"
     # The screen asks nothing.
     assert result.agent.question is None
+
+
+def waited_on(root: Path) -> FakeRunner:
+    """herdr for a wait that sees the agent's turn over at once, with "on screen" shown."""
+    return FakeRunner(
+        {
+            ("agent", "wait"): ok({"agent": hooked(root)}),
+            ("agent", "read"): (0, "on screen\n", ""),
+        }
+    )
+
+
+def test_a_wait_returns_the_reply_that_lands_just_after_the_turn_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # herdr saw the turn end before the Stop hook saved it: the file still says working.
+    config = tmp_path / ".claude-agents"
+    hook.record(PROMPT, config, "w1:p1", 100.0)
+    FakeClock(
+        monkeypatch, then=lambda: hook.record(stop("Done."), config, "w1:p1", 200.0)
+    )
+    runner = waited_on(tmp_path)
+    prompter = prompter_for(tmp_path, runner, claude_config_dir=config)
+
+    result = asyncio.run(prompter.wait("w1:p1", 30, 40, False))
+
+    assert (result.output.text, result.output.source) == ("Done.", "reply")
+    assert runner.called("agent", "read") == []
+
+
+def test_a_wait_on_an_agent_without_a_turn_file_reads_the_screen_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = FakeClock(monkeypatch)
+    prompter = prompter_for(
+        tmp_path, waited_on(tmp_path), claude_config_dir=tmp_path / ".claude-agents"
+    )
+
+    result = asyncio.run(prompter.wait("w1:p1", 30, 40, False))
+
+    assert (result.output.text, result.output.source) == ("on screen", "screen")
+    assert clock.slept == []
+
+
+def test_a_wait_returns_an_earlier_reply_at_once_when_nothing_ran_since(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / ".claude-agents"
+    hook.record(stop("Done long ago."), config, "w1:p1", 100.0)
+    clock = FakeClock(monkeypatch)
+    prompter = prompter_for(tmp_path, waited_on(tmp_path), claude_config_dir=config)
+
+    result = asyncio.run(prompter.wait("w1:p1", 30, 40, False))
+
+    assert (result.output.text, result.output.source) == ("Done long ago.", "reply")
+    assert clock.slept == []

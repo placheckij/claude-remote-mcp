@@ -364,3 +364,16 @@ def test_a_listed_agent_without_a_reply_is_asked_on_screen(tmp_path: Path) -> No
 
     assert agents[0].question == "Do you want me to commit it?"
     assert len(runner.called("agent", "read")) == 1
+
+
+def test_a_turn_that_ended_without_a_reply_is_not_waited_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stopped(tmp_path, 300.0, last_assistant_message=None)
+    clock = FakeClock(monkeypatch)
+    roster = hooked_roster(tmp_path, on_screen())
+
+    output = asyncio.run(roster.output(found(tmp_path), 40, since=200.0))
+
+    assert (output.text, output.source) == ("on screen", "screen")
+    assert clock.slept == []

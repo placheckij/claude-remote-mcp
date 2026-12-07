@@ -31,17 +31,20 @@ from agent_bridge.turns.reader import Turn, read_turn
 QUESTION_LINES = 60
 
 # herdr can see a turn end before Claude Code's Stop hook has saved its reply: how long a
-# prompt's result waits for that reply, and how often it looks.
+# prompt's or a wait's result waits for that reply, and how often it looks.
 TURN_WAIT_S = 2.0
 TURN_POLL_S = 0.1
+
+
+def _ended(turn: Turn, since: float | None) -> bool:
+    """Whether `turn` ended at or after `since` (any time when None)."""
+    return turn.state == "ended" and (since is None or turn.at >= since)
 
 
 def _final_reply(turn: Turn | None, since: float | None) -> str | None:
     """The reply a turn ended with at or after `since` (any time when None); None while it
     runs, when it ended without one, or before `since`."""
-    if turn is None or turn.state != "ended":
-        return None
-    return turn.reply if since is None or turn.at >= since else None
+    return turn.reply if turn is not None and _ended(turn, since) else None
 
 
 class Roster:
@@ -193,15 +196,15 @@ class Roster:
         """The reply the conversation's last turn ended with, if it ended at or after
         `since`. With `since`, a turn not ended yet, or ended before it, is looked at again
         for up to TURN_WAIT_S, as the hook may save it after herdr saw the turn end. With no
-        turn saved at all (an agent without the hooks) there is nothing to wait for."""
+        turn saved at all (an agent without the hooks), or one that ended without a reply,
+        there is nothing to wait for."""
         deadline = monotonic() + TURN_WAIT_S
         while True:
             turn = await self._turn(session_id)
             if turn is None:
                 return None
-            reply = _final_reply(turn, since)
-            if reply is not None:
-                return reply
+            if _ended(turn, since):
+                return turn.reply
             left = deadline - monotonic()
             if since is None or left <= 0:
                 return None

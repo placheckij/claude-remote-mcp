@@ -33,6 +33,10 @@ OWNER = "owner"
 # `agent prompt --wait` uses the same window.
 STATE_CHANGE_WINDOW_MS = 5000
 
+# A `since` before every saved turn: any turn's reply counts, and one not saved yet is
+# waited for as a prompt's is.
+ANY_TURN = 0.0
+
 
 class Prompter:
     def __init__(self, settings: Settings, herdr: Herdr, roster: Roster):
@@ -184,8 +188,10 @@ class Prompter:
         self, agent_id: str, timeout_s: int | None, lines: int, expect_change: bool
     ) -> Prompted:
         waiting = self._wait(agent_id, self._timeout_ms(timeout_s), expect_change)
-        # Any turn's reply: the wait follows a turn this didn't start.
-        return await self._settle(agent_id, waiting, lines, None)
+        # Any turn's reply, as the wait follows a turn this didn't start; still waited for
+        # while the turn shows working, since herdr can see it end before the Stop hook
+        # saves it. The next end saved is that turn's, so it can't be an earlier reply.
+        return await self._settle(agent_id, waiting, lines, ANY_TURN)
 
     async def send_keys(self, agent_id: str, keys: list[str]) -> None:
         await self.roster.controllable(agent_id)
@@ -219,11 +225,10 @@ class Prompter:
         agent_id: str,
         waiting: Awaitable[HerdrAgent | None],
         lines: int,
-        since: float | None,
+        since: float,
     ) -> Prompted:
         """Await `waiting` (a herdr wait), then report status and the latest output: the
-        agent's saved reply when it ended a turn at or after `since` (any turn when None),
-        else its screen."""
+        agent's saved reply when it ended a turn at or after `since`, else its screen."""
         timed_out = unconfirmed = False
         try:
             agent = await waiting
