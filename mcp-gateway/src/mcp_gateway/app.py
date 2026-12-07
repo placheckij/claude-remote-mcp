@@ -8,7 +8,7 @@ bridges add themselves to it, and lan/ serves that to bridges on the LAN and let
 service register for events/, which tells it about tool calls (through mcp/'s CallEvents
 middleware). identity/ signs the connector in and keeps its tokens. edge/ stands in front
 of it all: it lets only the LAN reach lan/ and only loopback (the tunnel) the rest, checks
-the tokens and guards the MCP endpoint.
+the tokens, Host and Origin and guards the MCP endpoint.
 infra/ holds what they all build on: state files, the state folder's lock, secret
 hashing, LAN address rules, settings, logging, invalid input in words. This module locks
 the state folder, builds them from the settings, stacks them and starts and stops them;
@@ -18,15 +18,14 @@ server.py is uvicorn's entry point.
 import asyncio
 import logging
 import traceback
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from mcp.server.mcpserver import MCPServer
-from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from mcp_gateway.bridge import AgentBridge, BridgeError
-from mcp_gateway.edge import ALLOWED_ORIGINS, BearerAuth, McpGuard, ZoneGate
+from mcp_gateway.edge import MCP_PATH, TRANSPORT_SECURITY, McpFront, ZoneGate
 from mcp_gateway.enrollment.self_service import SelfService
 from mcp_gateway.enrollment.window import Enrollment
 from mcp_gateway.events import Deliverer, WebhookState
@@ -91,16 +90,14 @@ def _build(
     transport = mcp.streamable_http_app(
         stateless_http=True,
         json_response=True,
-        transport_security=TransportSecuritySettings(
-            allowed_hosts=[settings.public_host, "127.0.0.1:*", "localhost:*"],
-            allowed_origins=list(ALLOWED_ORIGINS),
-        ),
+        transport_security=TRANSPORT_SECURITY,
     )
     started = _Started(transport, _lifespan(mcp, fleet, deliverer, lock, check_hosts))
-    app = BearerAuth(
-        McpGuard(started, fleet.refresh),
+    app = McpFront(
+        _Refreshing(started, fleet.refresh),
         oauth.load_access_token,
         oauth.resource_metadata_url,
+        settings.public_host,
     )
     # In front of the token check: bridges have no OAuth token, and the routes check their own.
     enrollment = enrollment or Enrollment(settings.state_dir / "enrollment.json")
@@ -181,6 +178,20 @@ class _Started:
             )
             raise
         await send({"type": "lifespan.shutdown.complete"})
+
+
+class _Refreshing:
+    """`app`, bringing the agent hosts up to date with bridges.json before every MCP request
+    (McpFront let through): `mcp-gateway bridges` may have changed it."""
+
+    def __init__(self, app: ASGIApp, refresh: Callable[[], Awaitable[None]]):
+        self.app = app
+        self.refresh = refresh
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] == MCP_PATH:
+            await self.refresh()
+        await self.app(scope, receive, send)
 
 
 async def _check_hosts(fleet: Fleet) -> None:

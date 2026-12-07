@@ -3,8 +3,9 @@ agent-bridge, each with its own token.
 
 `mcp-gateway bridges` (cli/) changes the file while the gateway runs. So every change
 takes bridges.json.lock and starts from the file as it is on disk, and the gateway reloads
-the file when it sees it changed (reload()). Enrolled bridges (enrollment/self_service.py)
-change their own records by their bridge_id.
+the file when it sees it changed (reload()). Every change names the host by its
+bridge_id: enrolled bridges (enrollment/self_service.py) know their own, and the CLI looks
+it up by name (id_of).
 """
 
 import logging
@@ -15,7 +16,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
-import httpx
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -25,6 +25,7 @@ from pydantic import (
 )
 
 from mcp_gateway.fleet.ids import HOST_NAME
+from mcp_gateway.infra import network
 from mcp_gateway.infra.json_state import InvalidState, JsonState, Stamp
 from mcp_gateway.infra.secrets import check_token
 
@@ -44,16 +45,13 @@ class UnknownBridge(RegistryError):
 
 
 def check_url(value: str) -> str:
-    """An agent-bridge's address a client can be made for."""
+    """An agent-bridge's address a client can be made for (network.bridge_url)."""
     try:
-        url = httpx.URL(value)
-    except httpx.InvalidURL:
-        url = None
-    if url is None or url.scheme not in ("http", "https") or not url.host:
+        return network.bridge_url(value)
+    except network.BadUrl:
         raise ValueError(
-            "must be the agent-bridge's address, like http://192.168.1.20:8765"
-        )
-    return value
+            f"must be the agent-bridge's address, like {network.EXAMPLE_BRIDGE_URL}"
+        ) from None
 
 
 def check_info(value: dict | None) -> dict | None:
@@ -63,9 +61,16 @@ def check_info(value: dict | None) -> dict | None:
     return value
 
 
+# What a host name is made of, as the tools take it in agent ids.
+NAME_RULE = (
+    'a lowercase letter, then up to 31 lowercase letters, digits or "-", like "mac" or '
+    '"linux-box"'
+)
+
+
 def check_name_format(value: str) -> str:
     if not re.fullmatch(HOST_NAME, value):
-        raise ValueError("must be a host name, like mac or linux-box")
+        raise ValueError(f"must be a host name: {NAME_RULE}")
     return value
 
 
@@ -100,7 +105,44 @@ class _File(BaseModel):
         return self
 
 
+class _InfoOverlay:
+    """The /info update_info couldn't save, by bridge_id, with the file's /info it stands in
+    for: kept over the file's while the file still has that one, and saved with the next
+    answer."""
+
+    def __init__(self) -> None:
+        self._kept: dict[str, tuple[dict | None, dict]] = {}
+
+    def __contains__(self, bridge_id: str) -> bool:
+        return bridge_id in self._kept
+
+    def keep(self, bridge_id: str, on_disk: dict | None, info: dict) -> None:
+        self._kept[bridge_id] = (on_disk, info)
+
+    def drop(self, bridge_id: str) -> None:
+        self._kept.pop(bridge_id, None)
+
+    def over(self, bridges: list[Bridge]) -> list[Bridge]:
+        """The file's `bridges` with the /info kept over theirs, forgetting what the file
+        has replaced."""
+        on_disk = {b.bridge_id: b.info for b in bridges}
+        self._kept = {
+            bridge_id: (base, info)
+            for bridge_id, (base, info) in self._kept.items()
+            if bridge_id in on_disk and on_disk[bridge_id] == base
+        }
+        return [
+            b.model_copy(update={"info": self._kept[b.bridge_id][1]})
+            if b.bridge_id in self._kept
+            else b
+            for b in bridges
+        ]
+
+
 class Registry:
+    """bridges.json. A host is changed by its bridge_id: enrolled bridges know theirs, and
+    the CLI looks it up by name (id_of)."""
+
     def __init__(self, path: Path, clock: Callable[[], float] = time.time):
         self.path = path
         self.clock = clock
@@ -110,10 +152,7 @@ class Registry:
         self._on_disk = self.bridges
         # The last problem reload() logged, so it isn't logged on every call.
         self._problem: str | None = None
-        # The /info update_info couldn't save, by bridge_id, with the file's /info it stands
-        # in for: kept over the file's while the file still has that one, and saved with the
-        # next answer.
-        self._unsaved: dict[str, tuple[dict | None, dict]] = {}
+        self._unsaved = _InfoOverlay()
         # Counts every time `bridges` is taken from the file, which may bring in another
         # process's changes: by a reload, or by a change of this process's own.
         self.generation = 0
@@ -140,7 +179,20 @@ class Registry:
         self._problem = None
         return True
 
+    def find_id(self, bridge_id: str) -> Bridge | None:
+        return next((b for b in self.bridges if b.bridge_id == bridge_id), None)
+
+    def id_of(self, name: str) -> str:
+        """The bridge_id of the host named `name`, as the file has it now."""
+        self.reload()
+        for bridge in self.bridges:
+            if bridge.name == name:
+                return bridge.bridge_id
+        hosts = ", ".join(self.names()) or "none"
+        raise UnknownBridge(f"No host named {name}; hosts: {hosts}.")
+
     def add(self, name: str, url: str, token: str, info: dict | None) -> Bridge:
+        """Adds a host by hand (`mcp-gateway bridges add`), with a new bridge_id."""
         bridge = self._new(uuid.uuid4().hex, name, url, token, info)
 
         def add(bridges: list[Bridge]) -> list[Bridge]:
@@ -167,11 +219,7 @@ class Registry:
             stale = [
                 b for b in bridges if b.bridge_id != bridge_id and b.url == bridge.url
             ]
-            others = [b for b in bridges if b.bridge_id != bridge_id and b not in stale]
-            if any(other.name == name for other in others):
-                raise NameTaken(f"There is already a host named {name}.")
-            # Its /info has just answered, newer than one kept in memory.
-            self._unsaved.pop(bridge_id, None)
+            _check_free([b for b in bridges if b not in stale], name, bridge_id)
             for record in stale:
                 log.warning(
                     "Dropping %s: %s now answers as the agent host enrolling.",
@@ -186,7 +234,8 @@ class Registry:
             ]
             return kept if bridge in kept else [*kept, bridge]
 
-        self._change(enroll)
+        # Its /info has just answered, newer than one kept in memory.
+        self._change(enroll, fresh_info_of=bridge_id)
         return bridge
 
     def move(self, bridge_id: str, url: str) -> Bridge:
@@ -216,19 +265,61 @@ class Registry:
         self._change(move)
         return _find_id(self.bridges, bridge_id)
 
-    def forget(self, bridge_id: str) -> Bridge:
-        """Removes a bridge by its id, as it does itself when uninstalled."""
+    def rename(self, bridge_id: str, new_name: str) -> Bridge:
+        _check_name(new_name)
+
+        def rename(bridges: list[Bridge]) -> list[Bridge]:
+            _find_id(bridges, bridge_id)
+            _check_free(bridges, new_name, bridge_id)
+            return [
+                b.model_copy(update={"name": new_name})
+                if b.bridge_id == bridge_id
+                else b
+                for b in bridges
+            ]
+
+        self._change(rename)
+        return _find_id(self.bridges, bridge_id)
+
+    def remove(self, bridge_id: str) -> Bridge:
+        """Removes a host: by hand, or a bridge itself when uninstalled."""
         found: list[Bridge] = []
 
-        def forget(bridges: list[Bridge]) -> list[Bridge]:
+        def remove(bridges: list[Bridge]) -> list[Bridge]:
             found.append(_find_id(bridges, bridge_id))
             return [b for b in bridges if b.bridge_id != bridge_id]
 
-        self._change(forget)
+        self._change(remove)
         return found[0]
 
-    def find_id(self, bridge_id: str) -> Bridge | None:
-        return next((b for b in self.bridges if b.bridge_id == bridge_id), None)
+    def update_info(self, bridge_id: str, info: dict) -> None:
+        """Notes what a bridge answered /info. Saved only when it changed, i.e. after the
+        bridge was updated or set up anew, as the gateway's host may run from an SD card.
+        Kept in memory if it can't be saved: the gateway works on without it."""
+        current = self.find_id(bridge_id)
+        if current is None or (current.info == info and bridge_id not in self._unsaved):
+            return
+        update = {"info": info}
+        try:
+            self._change(
+                lambda bridges: [
+                    b.model_copy(update=update) if b.bridge_id == bridge_id else b
+                    for b in bridges
+                ],
+                fresh_info_of=bridge_id,
+            )
+        except (OSError, RegistryError) as error:
+            log.warning(
+                "Couldn't save what %s said about itself in %s (%s).",
+                current.name,
+                self.path,
+                error,
+            )
+            on_disk = next(
+                (b.info for b in self._on_disk if b.bridge_id == bridge_id), None
+            )
+            self._unsaved.keep(bridge_id, on_disk, info)
+            self.bridges = self._unsaved.over(self._on_disk)
 
     def _new(
         self, bridge_id: str, name: str, url: str, token: str, info: dict | None
@@ -252,114 +343,34 @@ class Registry:
             )
             raise RegistryError(f"The {field} {problem}.") from None
 
-    def rename(self, name: str, new_name: str) -> None:
-        _check_name(new_name)
-
-        def rename(bridges: list[Bridge]) -> list[Bridge]:
-            _find(bridges, name)
-            if new_name != name:
-                _check_free(bridges, new_name)
-            return [
-                b.model_copy(update={"name": new_name}) if b.name == name else b
-                for b in bridges
-            ]
-
-        self._change(rename)
-
-    def rename_id(self, bridge_id: str, new_name: str) -> Bridge:
-        """Renames a bridge by its id, as it does itself (`agent-bridge rename`)."""
-        _check_name(new_name)
-
-        def rename(bridges: list[Bridge]) -> list[Bridge]:
-            _find_id(bridges, bridge_id)
-            if any(b.name == new_name and b.bridge_id != bridge_id for b in bridges):
-                raise NameTaken(f"There is already a host named {new_name}.")
-            return [
-                b.model_copy(update={"name": new_name})
-                if b.bridge_id == bridge_id
-                else b
-                for b in bridges
-            ]
-
-        self._change(rename)
-        return _find_id(self.bridges, bridge_id)
-
-    def remove(self, name: str) -> None:
-        def remove(bridges: list[Bridge]) -> list[Bridge]:
-            _find(bridges, name)
-            return [bridge for bridge in bridges if bridge.name != name]
-
-        self._change(remove)
-
-    def update_info(self, bridge_id: str, info: dict) -> None:
-        """Notes what a bridge answered /info. Saved only when it changed, i.e. after the
-        bridge was updated or set up anew, as the gateway's host may run from an SD card.
-        Kept in memory if it can't be saved: the gateway works on without it."""
-        current = self.find_id(bridge_id)
-        if current is None or (current.info == info and bridge_id not in self._unsaved):
-            return
-        update = {"info": info}
-        # Out first, so memory takes in what is saved; back in if it can't be.
-        self._unsaved.pop(bridge_id, None)
-        try:
-            self._change(
-                lambda bridges: [
-                    b.model_copy(update=update) if b.bridge_id == bridge_id else b
-                    for b in bridges
-                ]
-            )
-        except (OSError, RegistryError) as error:
-            log.warning(
-                "Couldn't save what %s said about itself in %s (%s).",
-                current.name,
-                self.path,
-                error,
-            )
-            on_disk = next(
-                (b.info for b in self._on_disk if b.bridge_id == bridge_id), None
-            )
-            self._unsaved[bridge_id] = (on_disk, info)
-            self.bridges = [
-                b.model_copy(update=update) if b.bridge_id == bridge_id else b
-                for b in self.bridges
-            ]
-
     # --- The file ----------------------------------------------------------------------
 
-    def _change(self, change: Callable[[list[Bridge]], list[Bridge]]) -> None:
+    def _change(
+        self,
+        change: Callable[[list[Bridge]], list[Bridge]],
+        fresh_info_of: str | None = None,
+    ) -> None:
         """Applies `change` to the file as it is now, under the lock, then to memory. A change
         that leaves the records as they were isn't written. One that is refused or can't be
-        saved leaves the file as it was, and memory takes in that file with the /info it kept
-        over it before."""
+        saved leaves the file as it was, and memory takes in that file. `fresh_info_of`: the
+        bridge whose /info the change saves, so none kept in memory goes over it."""
         with self._file.locked():
             before, stamp = self._read()
-            unsaved = dict(self._unsaved)
             try:
                 bridges = change(before)
                 if bridges != before:
                     self._file.write(_File(bridges=bridges))
             except BaseException:
-                self._unsaved = unsaved
                 self._take(before, stamp)
                 raise
+            if fresh_info_of is not None:
+                self._unsaved.drop(fresh_info_of)
             # Also unwritten: `change` may have dropped /info kept in memory.
             self._take(bridges, self._file_stamp() if bridges != before else stamp)
 
     def _take(self, bridges: list[Bridge], stamp: Stamp | None) -> None:
-        """Memory takes in the file's bridges, with each /info update_info couldn't save on
-        top while the file still has the /info it stands in for."""
-        on_disk = {b.bridge_id: b.info for b in bridges}
-        self._unsaved = {
-            bridge_id: (base, info)
-            for bridge_id, (base, info) in self._unsaved.items()
-            if bridge_id in on_disk and on_disk[bridge_id] == base
-        }
-        self.bridges = [
-            b.model_copy(update={"info": self._unsaved[b.bridge_id][1]})
-            if b.bridge_id in self._unsaved
-            else b
-            for b in bridges
-        ]
+        """Memory takes in the file's bridges, under the /info kept in memory."""
+        self.bridges = self._unsaved.over(bridges)
         self._on_disk = bridges
         self._stamp = stamp
         self.generation += 1
@@ -391,16 +402,16 @@ class Registry:
 
 
 def _check_name(name: str) -> None:
-    if not re.fullmatch(HOST_NAME, name):
-        raise RegistryError(
-            f"{name!r} can't name a host: use a lowercase letter, then up to 31 lowercase "
-            'letters, digits or "-", like "mac" or "linux-box".'
-        )
+    try:
+        check_name_format(name)
+    except ValueError:
+        raise RegistryError(f"{name!r} can't name a host: use {NAME_RULE}.") from None
 
 
-def _check_free(bridges: list[Bridge], name: str) -> None:
-    if any(bridge.name == name for bridge in bridges):
-        raise RegistryError(f"There is already a host named {name}.")
+def _check_free(bridges: list[Bridge], name: str, bridge_id: str | None = None) -> None:
+    """Refuses `name` if a host other than `bridge_id` has it."""
+    if any(b.name == name and b.bridge_id != bridge_id for b in bridges):
+        raise NameTaken(f"There is already a host named {name}.")
 
 
 def _find_id(bridges: list[Bridge], bridge_id: str) -> Bridge:
@@ -408,11 +419,3 @@ def _find_id(bridges: list[Bridge], bridge_id: str) -> Bridge:
         if bridge.bridge_id == bridge_id:
             return bridge
     raise UnknownBridge("This agent host isn't enrolled.")
-
-
-def _find(bridges: list[Bridge], name: str) -> Bridge:
-    for bridge in bridges:
-        if bridge.name == name:
-            return bridge
-    hosts = ", ".join(bridge.name for bridge in bridges) or "none"
-    raise RegistryError(f"No host named {name}; hosts: {hosts}.")

@@ -6,18 +6,26 @@ from pydantic import Field
 
 from mcp_gateway.bridge import Info
 from mcp_gateway.fleet import Answered, Host
-from mcp_gateway.fleet.ids import HOST_NAME
+from mcp_gateway.infra import time_budget
+from mcp_gateway.operations.agent_filter import AgentFilter
 from mcp_gateway.operations.operation import Effect, Operation, Reply
-from mcp_gateway.operations.params import AnySender
-from mcp_gateway.operations.shared import LIST_TIMEOUT_S, Wanted
-from mcp_gateway.operations.speech import Listed, by_host, count, describe, notes
+from mcp_gateway.operations.params import AnySender, HostFilter, ProjectFilter
+from mcp_gateway.operations.speech import (
+    Listed,
+    by_host,
+    count,
+    describe,
+    filter_words,
+    no_agents,
+    notes,
+)
 
 
 class ListAgents(Operation):
     name = "list_agents"
     effect = Effect.READ_ONLY
 
-    def _agents_on(self, wanted: Wanted):
+    def _agents_on(self, wanted: AgentFilter):
         async def agents_on(host: Host, info: Info) -> Listed:
             """The host's wanted agents, one line each. Described here, inside ask_each,
             so one host's odd answer fails that host only, not the whole list."""
@@ -39,27 +47,12 @@ class ListAgents(Operation):
 
     async def run(
         self,
-        host: Annotated[
-            str | None,
-            Field(
-                pattern=f"^{HOST_NAME}$",
-                description="Only this agent host's agents, as list_agents names it.",
-            ),
-        ] = None,
+        host: HostFilter = None,
         platform: Annotated[
             Literal["macos", "linux", "windows"] | None,
             Field(description="Only agents on hosts running this operating system."),
         ] = None,
-        project: Annotated[
-            str | None,
-            # Not blank: a filter that strips to nothing would quietly list everything.
-            Field(
-                min_length=1,
-                max_length=200,
-                pattern=r"\S",
-                description='Only agents in this project folder, e.g. "webapp".',
-            ),
-        ] = None,
+        project: ProjectFilter = None,
         account: Annotated[
             str | None,
             Field(
@@ -91,9 +84,12 @@ class ListAgents(Operation):
             ]
             if not asked:
                 return Reply(runs_none)
-        wanted = Wanted(project, account)
+        wanted = AgentFilter(project, account)
+        words = filter_words(project, account)
         answers = await fleet.ask_each(
-            asked, self._agents_on(wanted), None if only_one else LIST_TIMEOUT_S
+            asked,
+            self._agents_on(wanted),
+            None if only_one else time_budget.LIST_TIMEOUT_S,
         )
         if platform is not None:
             # A host that answered has said its platform; one that never has is named as down.
@@ -111,16 +107,16 @@ class ListAgents(Operation):
             listed = one.result()
             # Picked by host or platform: say which, as other hosts may have agents.
             where = (
-                f"{wanted} on {one.host.name}"
+                f"{words} on {one.host.name}"
                 if host is not None or platform is not None
-                else str(wanted)
+                else words
             )
             if not listed.lines:
-                head = f"No agents{where}." if where else "No agents are running."
+                head = no_agents(where)
             else:
                 head = f"{count(len(listed.lines), 'agent')}{where}:"
             return Reply("\n".join([head, *listed.lines, *notes(answers)]))
-        return Reply(by_host(answers, str(wanted)))
+        return Reply(by_host(answers, words))
 
 
 # list_agents' platforms, as agent-bridge's /info names them and as they are read aloud.

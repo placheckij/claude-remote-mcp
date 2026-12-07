@@ -483,7 +483,8 @@ def test_the_token_is_checked_before_the_body(gateway: Gateway, path: str) -> No
 def test_a_host_removed_by_hand_is_refused_at_once(gateway: Gateway) -> None:
     gateway.enroll(gateway.open())
     # In another process, as `sudo mcp-gateway bridges remove mac` runs.
-    Registry(gateway.state_dir / "bridges.json").remove("mac")
+    cli = Registry(gateway.state_dir / "bridges.json")
+    cli.remove(cli.id_of("mac"))
     gateway.bridges["http://192.168.1.20:9999"] = httpx.Response(200, json=INFO)
     asked = len(gateway.asked)
 

@@ -1,14 +1,16 @@
-"""The sign-in page: the sign-ins in progress, the passphrase and its lockout, and the page
-itself."""
+"""The sign-in page: the sign-ins in progress, the passphrase and its lockout, the
+authorization codes it issues, and the page itself (pages/)."""
 
 import hmac
 import html
 import ipaddress
 import logging
 import secrets
-from collections import OrderedDict, deque
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from importlib.resources import files
+from string import Template
 from urllib.parse import urlsplit
 
 from mcp.server.auth.provider import (
@@ -21,6 +23,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from mcp_gateway.edge.caller import Caller
+from mcp_gateway.identity.pending import Pending
 from mcp_gateway.identity.rules import (
     CODE_TTL_S,
     FAILURE_WINDOW_S,
@@ -28,7 +31,6 @@ from mcp_gateway.identity.rules import (
     LOGIN_TTL_S,
     MAX_FAILURES,
     MAX_FAILURES_ALL,
-    MAX_PENDING,
     MAX_SOURCES,
     MAX_TRIES_PER_SIGN_IN,
     SCOPE,
@@ -39,7 +41,8 @@ log = logging.getLogger(__name__)
 
 class SignIn:
     """The sign-in page (GET) and its form (POST) at LOGIN_PATH, for the sign-ins
-    /authorize starts. The right passphrase puts an authorization code in `codes`."""
+    /authorize starts. The right passphrase puts an authorization code in `codes`, which
+    the token endpoint exchanges."""
 
     def __init__(
         self,
@@ -47,14 +50,13 @@ class SignIn:
         resource: str,
         clock: Callable[[], float],
         get_client: Callable[[str], Awaitable[OAuthClientInformationFull | None]],
-        codes: OrderedDict[str, AuthorizationCode],
     ):
         self.passphrase = passphrase.encode()
         self.resource = resource
         self.clock = clock
         self._get_client = get_client
-        self._codes = codes
-        self._logins: OrderedDict[str, _SignIn] = OrderedDict()
+        self.codes: Pending[AuthorizationCode] = Pending()
+        self._logins: Pending[_SignIn] = Pending()
         # Times of wrong passphrases: all of them, and per source address.
         self._all_failures: deque[float] = deque()
         self._failures: dict[str, deque[float]] = {}
@@ -62,10 +64,8 @@ class SignIn:
     def start(self, client_id: str, params: AuthorizationParams) -> str:
         """A new sign-in for `client_id`; returns its request id."""
         request_id = secrets.token_urlsafe(32)
-        remember(
-            self._logins,
-            request_id,
-            _SignIn(client_id, params, self.clock() + LOGIN_TTL_S),
+        self._logins.add(
+            request_id, _SignIn(client_id, params, self.clock() + LOGIN_TTL_S)
         )
         return request_id
 
@@ -82,7 +82,7 @@ class SignIn:
         sign_in = self._logins.get(request_id)
         client = await self._get_client(sign_in.client_id) if sign_in else None
         if not sign_in or not client or sign_in.expires_at < self.clock():
-            self._logins.pop(request_id, None)
+            self._logins.take(request_id)
             return _page(
                 "<p>This sign-in link has expired or was already used. Connect again from the "
                 "Claude app.</p>",
@@ -111,7 +111,7 @@ class SignIn:
                 client.client_name,
             )
             if sign_in.wrong_tries >= MAX_TRIES_PER_SIGN_IN:
-                del self._logins[request_id]
+                self._logins.take(request_id)
                 return _page(
                     "<p>Wrong passphrase too many times. Connect again from the Claude app.</p>",
                     status=403,
@@ -119,7 +119,7 @@ class SignIn:
             return _sign_in_form(
                 request_id, client, params, error="Wrong passphrase.", status=403
             )
-        del self._logins[request_id]
+        self._logins.take(request_id)
         code = AuthorizationCode(
             code=secrets.token_urlsafe(32),
             scopes=[SCOPE],
@@ -130,7 +130,7 @@ class SignIn:
             redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
             resource=self.resource,
         )
-        remember(self._codes, code.code, code)
+        self.codes.add(code.code, code)
         log.info("OAuth sign-in succeeded (client %r)", client.client_name)
         return RedirectResponse(
             construct_redirect_uri(
@@ -161,12 +161,6 @@ class SignIn:
         self._failures = {
             source: failures for source, failures in self._failures.items() if failures
         }
-
-
-def remember(entries: OrderedDict, key: str, value) -> None:
-    entries[key] = value
-    while len(entries) > MAX_PENDING:
-        entries.popitem(last=False)
 
 
 @dataclass
@@ -201,55 +195,22 @@ def _sign_in_form(
 ) -> Response:
     # The MCP spec asks the consent page to show where the user is sent back to.
     destination = urlsplit(str(params.redirect_uri)).hostname or "?"
-    name = html.escape(client.client_name or "An app")
-    body = f"""
-<p><strong>{name}</strong> wants to control the Claude Code agents on your agent host.
-After you sign in, you go back to <strong>{html.escape(destination)}</strong>.</p>
-{f'<p class="error" role="alert">{html.escape(error)}</p>' if error else ""}
-<form method="post" action="{LOGIN_PATH}">
-  <input type="hidden" name="request" value="{html.escape(request_id)}">
-  <label for="passphrase">Passphrase</label>
-  <input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required autofocus>
-  <button type="submit">Allow</button>
-</form>
-<p class="note">Only continue if you are connecting claude-remote in Claude right now.</p>"""
+    body = _FORM.substitute(
+        name=html.escape(client.client_name or "An app"),
+        destination=html.escape(destination),
+        error=f'<p class="error" role="alert">{html.escape(error)}</p>'
+        if error
+        else "",
+        action=LOGIN_PATH,
+        request_id=html.escape(request_id),
+    )
     # After the POST the browser follows a redirect to claude.ai; form-action must allow it.
     return _page(body, status, form_action=f"'self' https://{destination}")
 
 
 def _page(body: str, status: int, form_action: str = "'self'") -> Response:
-    document = f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>claude-remote sign-in</title>
-<style>
-  :root {{ color-scheme: light dark; --bg: #f6f5f2; --fg: #1d1c1a; --muted: #6b6862; --card: #fff;
-           --line: #d9d6cf; --accent: #c2410c; --error: #b91c1c; }}
-  @media (prefers-color-scheme: dark) {{
-    :root {{ --bg: #191816; --fg: #ecebe8; --muted: #a29f98; --card: #24221f; --line: #3a3833;
-             --accent: #f97316; --error: #f87171; }}
-  }}
-  body {{ margin: 0; background: var(--bg); color: var(--fg);
-         font: 16px/1.5 system-ui, -apple-system, sans-serif; }}
-  main {{ max-width: 26rem; margin: 12vh auto; padding: 1.5rem; background: var(--card);
-         border: 1px solid var(--line); border-radius: 12px; }}
-  h1 {{ font-size: 1.25rem; margin: 0 0 1rem; }}
-  label {{ display: block; font-weight: 600; margin: 1rem 0 .25rem; }}
-  input {{ box-sizing: border-box; width: 100%; padding: .65rem .75rem; font: inherit;
-          border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); }}
-  button {{ margin-top: 1rem; width: 100%; padding: .7rem; font: inherit; font-weight: 600;
-           border: 0; border-radius: 8px; background: var(--accent); color: #fff; }}
-  .error {{ color: var(--error); font-weight: 600; }}
-  .note {{ color: var(--muted); font-size: .875rem; margin-bottom: 0; }}
-  @media (max-width: 30rem) {{ main {{ margin: 0; border: 0; border-radius: 0; min-height: 100vh; }} }}
-</style>
-</head>
-<body><main><h1>Sign in to claude-remote</h1>{body}</main></body>
-</html>"""
     return HTMLResponse(
-        document,
+        _PAGE.substitute(body=body),
         status_code=status,
         headers={
             "Cache-Control": "no-store",
@@ -261,3 +222,13 @@ def _page(body: str, status: int, form_action: str = "'self'") -> Response:
             ),
         },
     )
+
+
+def _template(name: str) -> Template:
+    page = files("mcp_gateway") / "identity" / "pages" / name
+    return Template(page.read_text(encoding="utf-8"))
+
+
+# Every page, with its body in place of $body; the form is the body asking for the passphrase.
+_PAGE = _template("page.html")
+_FORM = _template("form.html")

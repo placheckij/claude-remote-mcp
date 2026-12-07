@@ -3,18 +3,17 @@
 
 import asyncio
 import os
-import re
 import sys
 from collections.abc import Callable
-from urllib.parse import urlsplit
 
 from mcp_gateway.bridge import AgentBridge, BridgeError, Info, ask_info
 from mcp_gateway.cli.common import Refused
 from mcp_gateway.fleet import Fleet, Host, version_problem
-from mcp_gateway.fleet.ids import HOST_NAME
-from mcp_gateway.state.registry import Registry
+from mcp_gateway.infra import network
+from mcp_gateway.infra.secrets import check_token
+from mcp_gateway.state.registry import Registry, check_name_format
 
-EXAMPLE_URL = "http://192.168.1.20:8765"
+EXAMPLE_URL = network.EXAMPLE_BRIDGE_URL
 
 
 def add(
@@ -24,20 +23,10 @@ def add(
     ask_token: Callable[[str], str],
     connect: Callable[[str, str], AgentBridge],
 ) -> None:
-    url = url.rstrip("/")
     try:
-        parts = urlsplit(url)
-        _ = parts.port  # parsed only when read; raises on e.g. ":87a5"
-    except ValueError:
-        parts = None
-    if (
-        not parts
-        or parts.scheme not in ("http", "https")
-        or not parts.hostname
-        or parts.path
-        or parts.query
-    ):
-        raise Refused(f"Give the agent-bridge's address, like {EXAMPLE_URL}.")
+        url = network.bridge_url(url)
+    except network.BadUrl as error:
+        raise Refused(str(error)) from None
     # From the environment for a run without a terminal, e.g. setup.sh with
     # sudo --preserve-env=AGENT_BRIDGE_TOKEN; never from the command line, where others see it.
     token = os.environ.get("AGENT_BRIDGE_TOKEN", "").strip()
@@ -53,20 +42,22 @@ def add(
         raise Refused(
             "The token is needed: AGENT_BRIDGE_TOKEN in the agent host's settings."
         )
-    # It goes in an HTTP header, which takes printable ASCII only; a typo shouldn't end in a traceback.
-    if not (token.isascii() and token.isprintable()):
-        raise Refused(
-            "That isn't an agent-bridge token: it has characters other than printable ASCII."
-        )
+    # A typo shouldn't end in a traceback.
+    try:
+        check_token(token)
+    except ValueError as error:
+        raise Refused(f"That isn't an agent-bridge token: it {error}.") from None
     info = asyncio.run(_info(connect, url, token))
     if name is None:
         name = info.name
         # The bridge names itself after its hostname, which may not fit a host name here.
-        if not re.fullmatch(HOST_NAME, name):
+        try:
+            check_name_format(name)
+        except ValueError:
             raise Refused(
                 f"The agent-bridge calls itself {name!r}, which can't name a host here. "
                 "Give it one with --name, like --name mac."
-            )
+            ) from None
     registry.add(name, url, token, info.answer)
     print(
         f"Added {name} ({info.platform}, agent-bridge {info.bridge_version}) at {url}."
@@ -120,10 +111,10 @@ async def _ask_all(fleet: Fleet) -> list[tuple[Host, Info | BridgeError]]:
 
 
 def rename(registry: Registry, name: str, new_name: str) -> None:
-    registry.rename(name, new_name)
+    registry.rename(registry.id_of(name), new_name)
     print(f"Renamed {name} to {new_name}.")
 
 
 def remove(registry: Registry, name: str) -> None:
-    registry.remove(name)
+    registry.remove(registry.id_of(name))
     print(f"Removed {name}.")

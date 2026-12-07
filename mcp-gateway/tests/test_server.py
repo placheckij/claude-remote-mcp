@@ -159,7 +159,7 @@ def test_logs_rejections_without_secrets(
         "CF-Access-Client-Secret": secret,
         "User-Agent": "Claude-User",
     }
-    with caplog.at_level("WARNING", logger="mcp_gateway.edge.bearer"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.edge.mcp_front"):
         assert rpc(client, "tools/list", headers=headers).status_code == 401
     (record,) = caplog.records
     line = record.getMessage()
@@ -187,7 +187,7 @@ def test_logs_why_a_request_was_refused(
     headers = {k: v for k, v in MCP_HEADERS.items() if k != "Authorization"}
     if authorization:
         headers["Authorization"] = authorization
-    with caplog.at_level("WARNING", logger="mcp_gateway.edge.bearer"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.edge.mcp_front"):
         rpc(client, "tools/list", headers=headers)
     assert f": {reason};" in caplog.records[0].getMessage()
     assert MCP_TOKEN not in caplog.records[0].getMessage()
@@ -199,7 +199,7 @@ def test_logs_why_a_request_was_refused(
 def test_never_logs_a_token_sent_without_a_known_scheme(
     client: TestClient, caplog: pytest.LogCaptureFixture, authorization: str
 ) -> None:
-    with caplog.at_level("WARNING", logger="mcp_gateway.edge.bearer"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.edge.mcp_front"):
         rpc(
             client,
             "tools/list",
@@ -219,7 +219,7 @@ def test_redacts_headers_not_known_to_be_safe(
         "Authorization": "Bearer wrong",
         "X-Some-Credential": secret,
     }
-    with caplog.at_level("WARNING", logger="mcp_gateway.edge.bearer"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.edge.mcp_front"):
         rpc(client, "tools/list", headers=headers)
     line = caplog.records[0].getMessage()
     assert "x-some-credential=<redacted, 24 chars>" in line and secret not in line
@@ -228,16 +228,24 @@ def test_redacts_headers_not_known_to_be_safe(
 def test_accepted_requests_are_not_logged(
     client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    with caplog.at_level("WARNING", logger="mcp_gateway.edge.bearer"):
+    with caplog.at_level("WARNING", logger="mcp_gateway.edge.mcp_front"):
         assert rpc(client, "tools/list").status_code == 200
     assert not caplog.records
 
 
-def test_rejects_unknown_host(client: TestClient) -> None:
-    response = rpc(
-        client, "tools/list", headers={**MCP_HEADERS, "Host": "evil.example.com"}
-    )
+@pytest.mark.parametrize(
+    "host", ["evil.example.com", f"{HOST}.evil.example", "127.0.0.1", "localhost:"]
+)
+def test_rejects_unknown_host(client: TestClient, host: str) -> None:
+    response = rpc(client, "tools/list", headers={**MCP_HEADERS, "Host": host})
     assert response.status_code == 421
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:8766", "localhost:8766"])
+def test_accepts_a_loopback_host_with_a_port(client: TestClient, host: str) -> None:
+    # Checks from the gateway's host itself.
+    response = rpc(client, "tools/list", headers={**MCP_HEADERS, "Host": host})
+    assert response.status_code == 200
 
 
 def test_health_check_is_open_and_says_nothing(client: TestClient) -> None:

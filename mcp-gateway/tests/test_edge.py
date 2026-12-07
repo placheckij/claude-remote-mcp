@@ -113,7 +113,7 @@ def routes(tmp_path: Path) -> tuple[list[str], list[str]]:
     gate = create_app(settings, check_hosts=False)
     assert isinstance(gate, ZoneGate)
     behind: Any = gate.app
-    # BearerAuth and McpGuard each keep the app behind them as `app`.
+    # McpFront and what it wraps each keep the app behind them as `app`.
     while not hasattr(behind, "routes"):
         behind = behind.app
 

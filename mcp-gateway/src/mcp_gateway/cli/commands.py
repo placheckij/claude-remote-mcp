@@ -9,25 +9,12 @@ from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
 
-from pydantic import ValidationError
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
 from mcp_gateway.bridge import AgentBridge
 from mcp_gateway.cli import bridges, enroll, setup, webhook
 from mcp_gateway.cli.common import Refused
 from mcp_gateway.enrollment.window import WINDOW_S, Enrollment
-from mcp_gateway.infra.settings import ENV_FILE
+from mcp_gateway.infra.settings import state_dir_from_env
 from mcp_gateway.state.registry import Registry, RegistryError
-
-
-class _StateDir(BaseSettings):
-    """Only the state folder, from where the gateway reads it."""
-
-    model_config = SettingsConfigDict(
-        env_prefix="MCP_GATEWAY_", extra="ignore", env_ignore_empty=True
-    )
-
-    state_dir: Path
 
 
 def main(
@@ -133,10 +120,10 @@ def _parser() -> argparse.ArgumentParser:
 def _state_dir(given: Path | None) -> Path:
     if given is not None:
         return given
-    try:
-        return _StateDir(_env_file=ENV_FILE).state_dir
-    except ValidationError:
-        raise Refused("Set MCP_GATEWAY_STATE_DIR or pass --state-dir.") from None
+    found = state_dir_from_env()
+    if found is None:
+        raise Refused("Set MCP_GATEWAY_STATE_DIR or pass --state-dir.")
+    return found
 
 
 def _become_owner_of(state_dir: Path) -> None:

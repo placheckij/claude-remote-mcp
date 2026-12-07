@@ -1,7 +1,6 @@
 """The SDK's authorization server provider: clients, codes and tokens."""
 
 import time
-from collections import OrderedDict
 from collections.abc import Callable
 
 from mcp.server.auth.provider import (
@@ -20,8 +19,9 @@ from mcp.server.auth.settings import (
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
+from mcp_gateway.identity.pending import Pending
 from mcp_gateway.identity.rules import LOGIN_PATH, REDIRECT_URIS, SCOPE
-from mcp_gateway.identity.sign_in import SignIn, remember
+from mcp_gateway.identity.sign_in import SignIn
 from mcp_gateway.identity.tokens import TokenStore
 from mcp_gateway.infra.json_state import Disk
 from mcp_gateway.infra.settings import Settings
@@ -48,14 +48,9 @@ class GatewayOAuth:
             settings.refresh_token_days * 24 * 3600,
             disk,
         )
-        self._new_clients: OrderedDict[str, OAuthClientInformationFull] = OrderedDict()
-        self._codes: OrderedDict[str, AuthorizationCode] = OrderedDict()
+        self._new_clients: Pending[OAuthClientInformationFull] = Pending()
         self.sign_in = SignIn(
-            settings.oauth_passphrase,
-            self.resource,
-            clock,
-            self.get_client,
-            self._codes,
+            settings.oauth_passphrase, self.resource, clock, self.get_client
         )
 
     def auth_settings(self) -> AuthSettings:
@@ -82,7 +77,7 @@ class GatewayOAuth:
                 "invalid_redirect_uri",
                 f"Only {', '.join(sorted(REDIRECT_URIS))} can be registered.",
             )
-        remember(self._new_clients, client_info.client_id, client_info)
+        self._new_clients.add(client_info.client_id, client_info)
 
     # --- Sign-in ----------------------------------------------------------------------
 
@@ -101,13 +96,13 @@ class GatewayOAuth:
     async def load_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: str
     ) -> AuthorizationCode | None:
-        return self._codes.get(authorization_code)
+        return self.sign_in.codes.get(authorization_code)
 
     async def exchange_authorization_code(
         self, client: OAuthClientInformationFull, authorization_code: AuthorizationCode
     ) -> OAuthToken:
         # Codes are good for one exchange.
-        if self._codes.pop(authorization_code.code, None) is None:
+        if self.sign_in.codes.take(authorization_code.code) is None:
             raise TokenError("invalid_grant", "authorization code was already used")
         return self.store.issue(client, authorization_code.scopes)
 

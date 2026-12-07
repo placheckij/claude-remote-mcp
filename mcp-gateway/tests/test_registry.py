@@ -95,7 +95,7 @@ def test_last_seen_is_kept_only_as_null(tmp_path: Path, clock: Clock) -> None:
     )
     registry = open_registry(tmp_path, clock)
     assert registry.bridges[0].last_seen is None
-    registry.rename("mac", "studio")
+    registry.rename(registry.id_of("mac"), "studio")
     assert saved(tmp_path)[0]["last_seen"] is None
 
 
@@ -122,16 +122,17 @@ def test_renames_and_removes(tmp_path: Path, clock: Clock) -> None:
     registry = open_registry(tmp_path, clock)
     registry.add("mac", "http://mac:8765", "t", INFO)
     registry.add("linux", "http://linux:8765", "t", INFO)
-    with pytest.raises(RegistryError, match="already a host named linux"):
-        registry.rename("mac", "linux")
+    # The same refusal whoever renames: the CLI, or a bridge itself.
+    with pytest.raises(NameTaken, match="already a host named linux"):
+        registry.rename(registry.id_of("mac"), "linux")
     with pytest.raises(RegistryError, match=r"No host named pi; hosts: mac, linux\."):
-        registry.rename("pi", "pc")
-    registry.rename("mac", "studio")
-    registry.remove("linux")
+        registry.rename(registry.id_of("pi"), "pc")
+    registry.rename(registry.id_of("mac"), "studio")
+    registry.remove(registry.id_of("linux"))
     assert [bridge.name for bridge in registry.bridges] == ["studio"]
     assert [bridge["name"] for bridge in saved(tmp_path)] == ["studio"]
     with pytest.raises(RegistryError, match="No host named linux"):
-        registry.remove("linux")
+        registry.remove(registry.id_of("linux"))
 
 
 def test_a_change_starts_from_the_file_as_it_is(tmp_path: Path, clock: Clock) -> None:
@@ -240,7 +241,13 @@ def test_a_record_whose_info_has_no_api_version_is_refused(
 
 
 @pytest.mark.parametrize(
-    ("field", "value"), [("url", "http://192.168.1.20:87a5"), ("token", "abcą")]
+    ("field", "value"),
+    [
+        ("url", "http://192.168.1.20:87a5"),
+        # The CLI and enrollment take none: the same rule (network.bridge_url) for all three.
+        ("url", "http://192.168.1.20:8765/api"),
+        ("token", "abcą"),
+    ],
 )
 def test_a_record_no_client_can_be_made_for_is_refused(
     tmp_path: Path, clock: Clock, field: str, value: str
@@ -292,7 +299,7 @@ def test_move_refuses_a_bridge_removed_meanwhile(tmp_path: Path, clock: Clock) -
     # E.g. `bridges remove` while the gateway asks the bridge's /info: it must enroll again.
     gateway, cli = open_registry(tmp_path, clock), open_registry(tmp_path, clock)
     bridge = gateway.add("mac", "http://mac:8765", "t", INFO)
-    cli.remove("mac")
+    cli.remove(cli.id_of("mac"))
     with pytest.raises(UnknownBridge):
         gateway.move(bridge.bridge_id, "http://mac:8765")
     assert saved(tmp_path) == [] and gateway.bridges == []
@@ -303,7 +310,7 @@ def test_update_info_ignores_a_bridge_removed_meanwhile(
 ) -> None:
     gateway, cli = open_registry(tmp_path, clock), open_registry(tmp_path, clock)
     bridge = gateway.add("mac", "http://mac:8765", "t", None)
-    cli.remove("mac")
+    cli.remove(cli.id_of("mac"))
     gateway.update_info(bridge.bridge_id, INFO)
     assert saved(tmp_path) == [] and gateway.bridges == []
 
@@ -344,9 +351,9 @@ def test_info_kept_in_memory_outlasts_other_changes(
         os.chmod(tmp_path, 0o700)
     assert gateway.bridges[0].info == newer
     # Nor another process's change, nor one of its own.
-    cli.rename("mac", "studio")
+    cli.rename(cli.id_of("mac"), "studio")
     assert gateway.reload() and gateway.bridges[0].info == newer
-    gateway.rename("studio", "mac")
+    gateway.rename(gateway.id_of("studio"), "mac")
     assert gateway.bridges[0].info == newer and saved(tmp_path)[0]["info"] == INFO
     gateway.update_info(bridge.bridge_id, newer)
     assert saved(tmp_path)[0]["info"] == newer
@@ -367,7 +374,7 @@ def test_info_another_process_saves_replaces_info_kept_in_memory(
     newest = {**INFO, "api_version": 4}
     open_registry(tmp_path, clock).update_info(bridge.bridge_id, newest)
     assert gateway.reload() and gateway.bridges[0].info == newest
-    gateway.rename("mac", "studio")
+    gateway.rename(gateway.id_of("mac"), "studio")
     assert gateway.bridges[0].info == newest
 
 
@@ -395,7 +402,7 @@ def test_re_enrolling_replaces_info_kept_in_memory(
     # and nothing is written.
     registry.enroll("1" * 32, "mac", "http://mac:8765", "t", answer)
     assert registry.bridges[0].info == answer
-    registry.rename("mac", "studio")
+    registry.rename(registry.id_of("mac"), "studio")
     assert registry.bridges[0].info == answer
 
 

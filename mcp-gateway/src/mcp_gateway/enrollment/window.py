@@ -2,9 +2,7 @@
 and any number of bridges, and the string `mcp-gateway enroll` prints for them. The file
 also keeps the gateway's id, told to every bridge that enrolls."""
 
-import hmac
 import logging
-import secrets
 import time
 import uuid
 from collections.abc import Callable
@@ -13,7 +11,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from mcp_gateway.infra.json_state import InvalidState, JsonState
-from mcp_gateway.infra.secrets import hash_secret
+from mcp_gateway.infra.secrets import new_secret, secret_matches
 
 log = logging.getLogger(__name__)
 
@@ -75,10 +73,10 @@ class Enrollment:
 
     def open(self) -> tuple[str, int]:
         """A new window, closing any open one; its secret and when it ends."""
-        secret = secrets.token_hex(SECRET_BYTES)
+        secret, secret_sha256 = new_secret(SECRET_BYTES)
         with self._file.locked():
             window, _ = self._read()
-            window.secret_sha256 = hash_secret(secret)
+            window.secret_sha256 = secret_sha256
             window.expires_at = int(self.clock()) + WINDOW_S
             window.failures = 0
             self._file.write(window)
@@ -97,7 +95,7 @@ class Enrollment:
                 raise TooManyAttempts(
                     "Too many wrong enrollment strings from this address."
                 )
-            if hmac.compare_digest(hash_secret(secret), window.secret_sha256):
+            if secret_matches(secret, window.secret_sha256):
                 return
             self._failures[key] = self._failures.get(key, 0) + 1
             window.failures += 1

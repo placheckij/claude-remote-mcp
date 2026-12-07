@@ -1,0 +1,11 @@
+
+<p><strong>$name</strong> wants to control the Claude Code agents on your agent host.
+After you sign in, you go back to <strong>$destination</strong>.</p>
+$error
+<form method="post" action="$action">
+  <input type="hidden" name="request" value="$request_id">
+  <label for="passphrase">Passphrase</label>
+  <input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required autofocus>
+  <button type="submit">Allow</button>
+</form>
+<p class="note">Only continue if you are connecting claude-remote in Claude right now.</p>

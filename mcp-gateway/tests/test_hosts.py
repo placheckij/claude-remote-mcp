@@ -37,8 +37,10 @@ from gateway_client import (
     tools,
 )
 from mcp_gateway.app import create_app
-from mcp_gateway.bridge import WAIT_MARGIN_S, AgentBridge, BridgeError
+from mcp_gateway.bridge import AgentBridge, BridgeError
 from mcp_gateway.fleet import Fleet
+from mcp_gateway.infra import time_budget
+from mcp_gateway.infra.time_budget import MAX_WAIT_SECONDS, WAIT_MARGIN_S
 from mcp_gateway.operations import (
     AgentDetails,
     EmergencyBroadcast,
@@ -47,8 +49,6 @@ from mcp_gateway.operations import (
     StartAgent,
     StopAgent,
     WaitForAgent,
-    list_agents as listing,
-    params,
 )
 from mcp_gateway.state.registry import Registry
 
@@ -83,7 +83,7 @@ async def too_slow(request: httpx.Request) -> httpx.Response:
 def test_list_agents_groups_by_host_and_names_the_ones_that_failed(
     fleet_of, hosts: Hosts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(listing, "LIST_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(time_budget, "LIST_TIMEOUT_S", 0.5)
     fleet = fleet_of("mac", "linux", "pc", "slow", "down", "broken")
     hosts.route("mac", "GET", "/agents", agents("w1:p1", "w2:p1"))
     hosts.route("linux", "GET", "/agents", agents("w1:p1"))
@@ -123,7 +123,7 @@ def test_list_agents_on_one_host_that_is_down_fails(
     fleet_of, hosts: Hosts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Named by the user: waited for past the several-host limit, and an error if it's down.
-    monkeypatch.setattr(listing, "LIST_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(time_budget, "LIST_TIMEOUT_S", 0.1)
 
     async def slow(request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0.3)
@@ -204,7 +204,7 @@ def test_list_agents_by_platform_names_the_one_host_left_when_it_is_down(
     fleet_of, hosts: Hosts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Not named by the user: it's waited for as among several, and named as down.
-    monkeypatch.setattr(listing, "LIST_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(time_budget, "LIST_TIMEOUT_S", 0.5)
     fleet = fleet_of("mac", "linux")
     says(hosts, "linux", info("linux", platform="linux"))
     hosts.route("linux", "GET", "/info", too_slow)
@@ -352,7 +352,7 @@ def test_list_agents_with_one_host_waits_past_the_several_host_limit(
     fleet: Fleet, hosts: Hosts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Nothing else to list, so it waits as long as before there were several hosts.
-    monkeypatch.setattr(listing, "LIST_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(time_budget, "LIST_TIMEOUT_S", 0.1)
 
     async def slow(request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0.3)
@@ -667,7 +667,7 @@ def test_an_agents_prompt_gets_the_longest_wait_whatever_it_asks(
     # until the agent starts on it.
     hosts.route("mac", "POST", "/agents/w1:p1/prompt", handed_over("queued"))
     run(SendPrompt(fleet).run("w1:p1", "hi", "w2:p1", wait_seconds=5))
-    assert prompt_bodies(hosts, "mac")[0]["timeout_s"] == params.MAX_WAIT_SECONDS
+    assert prompt_bodies(hosts, "mac")[0]["timeout_s"] == MAX_WAIT_SECONDS
 
 
 def test_send_prompt_tells_agents_how_to_name_themselves(hosts: Hosts) -> None:
@@ -831,14 +831,14 @@ def test_takes_in_hosts_added_renamed_and_removed_while_running(hosts: Hosts) ->
             False,
             "Stopped linux/w1:p1.",
         )
-        cli.rename("linux", "box")
+        cli.rename(cli.id_of("linux"), "box")
         assert call_tool(client, "stop_agent", agent_id="box/w1:p1") == (
             False,
             "Stopped box/w1:p1.",
         )
         # A rename keeps its client; only a new URL or token makes a new one.
         assert hosts.connected == [url("mac"), url("linux")]
-        cli.remove("box")
+        cli.remove(cli.id_of("box"))
         assert call_tool(client, "stop_agent", agent_id="w1:p1") == (
             False,
             "Stopped w1:p1.",
@@ -862,7 +862,7 @@ def test_the_instructions_name_the_hosts(hosts: Hosts) -> None:
             ]
 
         assert instructions().endswith("Agent hosts: mac.\n")
-        cli.remove("mac")
+        cli.remove(cli.id_of("mac"))
         assert instructions().endswith("No agent hosts are set up yet.\n")
         cli.add("mac", url("mac"), TOKEN, info("mac"))
         cli.add("linux", url("linux"), TOKEN, info("linux"))
@@ -1133,7 +1133,7 @@ def test_emergency_broadcast_reaches_every_agent(fleet_of, hosts: Hosts) -> None
         # Each request may take WAIT_MARGIN_S beyond it, all within the call's time.
         assert (
             body["timeout_s"] >= 1
-            and body["timeout_s"] + WAIT_MARGIN_S <= params.MAX_WAIT_SECONDS
+            and body["timeout_s"] + WAIT_MARGIN_S <= MAX_WAIT_SECONDS
         )
 
 

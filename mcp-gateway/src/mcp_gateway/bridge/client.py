@@ -17,6 +17,7 @@ from mcp_gateway.bridge.models import (
     PromptResult,
     StartedAgent,
 )
+from mcp_gateway.infra.time_budget import START_TIMEOUT_S, WAIT_MARGIN_S
 from mcp_gateway.infra.wording import invalid
 
 # A sleeping agent host drops packets instead of refusing them, so connecting gets its own
@@ -24,14 +25,6 @@ from mcp_gateway.infra.wording import invalid
 # claude.ai would give up before the user hears that the host is down.
 CONNECT_TIMEOUT_S = 5.0
 DEFAULT_TIMEOUT_S = 30.0
-# agent-bridge answers a wait right after its deadline; this covers reading the output.
-# It is kept small because claude.ai gives up on the whole tool call after about 30 s in
-# voice mode (see operations.params.MAX_WAIT_SECONDS).
-WAIT_MARGIN_S = 5
-# A start waits for the shell, for Claude Code and for 5 s of trust-dialog check, and can
-# take longer than claude.ai listens; past this the tool says the agent may still be starting.
-# It covers asking the host about itself first (operations.start_agent).
-START_TIMEOUT_S = 25
 # /info answers at once; it only runs `herdr --version`.
 INFO_TIMEOUT_S = 5
 
