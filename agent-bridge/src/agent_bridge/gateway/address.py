@@ -74,7 +74,8 @@ class AddressKeeper:
             )
             if self.store is not None:
                 try:
-                    self.store.rename(gateway, reply.name)
+                    # In a thread: it may wait for the state file's lock.
+                    await asyncio.to_thread(self.store.rename, gateway, reply.name)
                 except StateError as error:
                     log.warning("%s", error)
             return

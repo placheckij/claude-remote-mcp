@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from agent_bridge import state
+from agent_bridge.infra.json_file import JsonFile
 from agent_bridge.infra.paths import env_file, state_file
 from agent_bridge.state import Gateway, HostStateStore, State, StateError
 
@@ -137,3 +139,114 @@ def test_host_state_store_rename_leaves_another_gateways_file(tmp_path: Path) ->
     state = store.load()
     assert state is not None and state.gateway is not None
     assert state.gateway.name == "studio"
+
+
+def test_rename_reads_and_writes_under_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "state.json"
+    lock = path.with_name("state.json.lock")
+    store = HostStateStore(path)
+    gateway = Gateway(url="http://g", gateway_id="g", name="mac")
+    store.save(State(bridge_id="1" * 32, gateway=gateway))
+    held: list[bool] = []
+    real_load, real_write = JsonFile.read, JsonFile.write
+
+    def load(self: JsonFile) -> object:
+        held.append(lock.exists())
+        return real_load(self)
+
+    def write(self: JsonFile, value: State) -> None:
+        held.append(lock.exists())
+        real_write(self, value)
+
+    monkeypatch.setattr(JsonFile, "read", load)
+    monkeypatch.setattr(JsonFile, "write", write)
+    store.rename(gateway, "studio")
+
+    assert held == [True, True]
+    assert not lock.exists()
+
+
+def test_save_waits_for_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "state.json"
+    path.with_name("state.json.lock").touch()
+    monkeypatch.setattr(state, "LOCK_WAIT_S", 0)
+
+    with pytest.raises(StateError, match="held by another process"):
+        HostStateStore(path).save(State(bridge_id="1" * 32))
+    assert not path.exists()
+
+
+def test_state_is_created_under_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "state.json"
+    path.with_name("state.json.lock").touch()
+    monkeypatch.setattr(state, "LOCK_WAIT_S", 0)
+
+    with pytest.raises(StateError, match="held by another process"):
+        HostStateStore(path).load_or_create()
+
+
+def test_load_or_create_keeps_a_state_made_while_it_waited_for_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "state.json"
+    other = State(bridge_id="2" * 32)
+    real_read = JsonFile.read
+    reads = 0
+
+    def read(self: JsonFile) -> object:
+        nonlocal reads
+        reads += 1
+        if reads == 1:
+            # Another process makes the file between the first read and the lock.
+            path.write_text(other.model_dump_json())
+            return None
+        return real_read(self)
+
+    monkeypatch.setattr(JsonFile, "read", read)
+
+    assert HostStateStore(path).load_or_create() == other
+    assert State.model_validate_json(path.read_bytes()) == other
+
+
+def test_a_lock_that_cant_be_made_is_a_state_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object) -> int:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "open", refuse)
+
+    with pytest.raises(StateError, match="Permission denied"):
+        HostStateStore(tmp_path / "state.json").save(State(bridge_id="1" * 32))
+
+
+def test_leave_clears_the_gateway_it_left(tmp_path: Path) -> None:
+    store = HostStateStore(tmp_path / "state.json")
+    gateway = Gateway(url="http://g", gateway_id="g", name="mac")
+    # Renamed by the running bridge since it was read.
+    store.save(
+        State(bridge_id="1" * 32, gateway=gateway.model_copy(update={"name": "studio"}))
+    )
+
+    store.leave(gateway)
+
+    assert store.load() == State(bridge_id="1" * 32)
+
+
+def test_leave_keeps_a_gateway_enrolled_with_since(tmp_path: Path) -> None:
+    store = HostStateStore(tmp_path / "state.json")
+    since = State(
+        bridge_id="1" * 32,
+        gateway=Gateway(url="http://other", gateway_id="o", name="mac"),
+    )
+    store.save(since)
+
+    store.leave(Gateway(url="http://g", gateway_id="g", name="mac"))
+
+    assert store.load() == since
