@@ -188,7 +188,7 @@ class Lifecycle:
             found = await self.herdr.get_agent(agent_id)
             await self.roster.check_controllable(agent_id, found)
             terminal_id = found.terminal_id
-            session_id = found.session_id(kind_checked=False)
+            session_id = found.session_id()
             # Before the pane closes and before forget: the watcher may be midway through a
             # snapshot that still lists this agent, and it checks the ledger under the file's
             # lock, which forget takes too, so the agent can't be written back; and a restore

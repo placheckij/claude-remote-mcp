@@ -76,7 +76,7 @@ class Roster:
         agent = await self.detailed(self.summary(found))
         use = await asyncio.to_thread(
             read_context,
-            found.session_id(kind_checked=True),
+            found.session_id(),
             self.accounts.configs(),
         )
         context = (

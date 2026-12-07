@@ -1512,6 +1512,36 @@ def test_stop_agent_forgets_an_entry_a_restore_kept_for_its_conversation(
     assert [entry.terminal_id for entry in load(path).agents] == ["t3", "t2"]
 
 
+def test_stop_agent_ignores_a_hook_session_that_is_not_an_id(
+    root: Path, tmp_path: Path
+) -> None:
+    # Not a conversation's id: an entry whose id it happens to equal is another agent's.
+    session = "11111111-2222-3333-4444-555555555555"
+    found = {
+        **agent(cwd=str(root / "project")),
+        "terminal_id": "t1",
+        "agent_session": {"kind": "name", "value": session},
+    }
+    runner = FakeRunner(
+        {("agent", "get"): ok({"agent": found}), ("pane", "close"): ok({"type": "ok"})}
+    )
+    path = tmp_path / "agents.json"
+    other = saved("t-old").model_copy(
+        update={"session_id": session, "restore_failed": True}
+    )
+    save(path, SavedAgents(agents=[other, saved("t1")]))
+    service = build_services(
+        Settings(token=TOKEN, allowed_roots=(root.resolve(),)),
+        Herdr(runner=runner),
+        saved_path=path,
+    ).lifecycle
+
+    asyncio.run(service.stop_agent("w1:p1"))
+
+    assert [entry.terminal_id for entry in load(path).agents] == ["t-old"]
+    assert session not in service.ledger.stopped_sessions
+
+
 def test_stop_agent_succeeds_when_agents_json_cant_be_written(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

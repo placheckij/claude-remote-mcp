@@ -71,11 +71,11 @@ class HerdrPane(_Answer):
     agent_status: str | None = "unknown"
     agent_session: AgentSession | None = None
 
-    def session_id(self, *, kind_checked: bool) -> str | None:
-        """The conversation the hook says the pane runs. With `kind_checked`, only an id
-        counts (not, say, a conversation's name); without, whatever value it gives."""
+    def session_id(self) -> str | None:
+        """The conversation the hook says the pane runs. Only an id counts (not, say, a
+        conversation's name)."""
         session = self.agent_session
-        if session is None or (kind_checked and session.kind != "id"):
+        if session is None or session.kind != "id":
             return None
         return session.value
 

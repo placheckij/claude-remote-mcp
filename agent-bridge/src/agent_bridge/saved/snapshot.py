@@ -38,7 +38,7 @@ async def read_agent(
     argv = process.argv or []
     # Off the event loop: reading another process's memory may block, on Windows above all.
     environ = await asyncio.to_thread(claude_environ, info)
-    session_id = agent.session_id(kind_checked=True) or session_id_in(argv)
+    session_id = agent.session_id() or session_id_in(argv)
     return SavedAgent(
         name=name,
         cwd=agent.cwd,

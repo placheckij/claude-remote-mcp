@@ -38,33 +38,29 @@ def test_unknown_fields_are_ignored() -> None:
     assert "revision" not in agent.model_dump()
 
 
-# (kind, value) -> what each caller's rule reads from it: kind-checked, unchecked.
+# (kind, value) -> the session id read from it: only an id counts.
 SESSIONS = {
-    ("id", "abc"): ("abc", "abc"),
-    ("id", ""): ("", ""),
-    ("name", "abc"): (None, "abc"),
-    ("name", ""): (None, ""),
-    (None, "abc"): (None, "abc"),
-    (None, ""): (None, ""),
+    ("id", "abc"): "abc",
+    ("id", ""): "",
+    ("name", "abc"): None,
+    ("name", ""): None,
+    (None, "abc"): None,
+    (None, ""): None,
 }
 
 
-@pytest.mark.parametrize("kind_checked", [True, False])
 @pytest.mark.parametrize("kind, value", list(SESSIONS))
-def test_session_id_rules(kind: str | None, value: str, kind_checked: bool) -> None:
+def test_session_id_is_read_only_from_an_id(kind: str | None, value: str) -> None:
     session = {"value": value} if kind is None else {"kind": kind, "value": value}
     pane = HerdrPane.model_validate({"pane_id": "w1:p1", "agent_session": session})
 
-    checked, unchecked = SESSIONS[(kind, value)]
-    expected = checked if kind_checked else unchecked
-    assert pane.session_id(kind_checked=kind_checked) == expected
+    assert pane.session_id() == SESSIONS[(kind, value)]
 
 
 def test_session_id_without_a_session_is_none() -> None:
     pane = HerdrPane.model_validate({"pane_id": "w1:p1"})
 
-    assert pane.session_id(kind_checked=True) is None
-    assert pane.session_id(kind_checked=False) is None
+    assert pane.session_id() is None
 
 
 def test_no_process_info_reads_as_none_running() -> None:
