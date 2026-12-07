@@ -17,10 +17,10 @@ from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.claude_process import claude_environ
 from agent_bridge.context.reader import read_context
 from agent_bridge.herdr import Herdr, HerdrError
-from agent_bridge.herdr.models import FINISHED, HerdrAgent
+from agent_bridge.herdr.models import FINISHED, AgentStatus, HerdrAgent
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION, host_name, platform_name
 from agent_bridge.names import project_of
-from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question
+from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question, read_dialog
 from agent_bridge.settings import Settings
 
 # Enough for the last message and what follows it. Kept within a screen: herdr reads the
@@ -85,14 +85,16 @@ class Roster:
         return agent.model_copy(update={"context": context})
 
     async def detailed(self, agent: AgentSummary) -> AgentSummary:
-        question, account = await asyncio.gather(
-            self._question(agent), self.account_of(agent)
+        finished, account = await asyncio.gather(
+            self._finished(agent), self.account_of(agent)
         )
-        return agent.model_copy(update={"question": question, "account": account})
+        return agent.model_copy(update={**finished, "account": account})
 
-    async def _question(self, agent: AgentSummary) -> str | None:
+    async def _finished(self, agent: AgentSummary) -> dict[str, str | None]:
+        """For a finished agent, the question its turn ended with; or "blocked" when a
+        dialog Claude Code opened after the turn waits for an answer."""
         if agent.status not in FINISHED:
-            return None
+            return {"question": None}
         try:
             # Unwrapped, so a long question comes back whole.
             snapshot = await self.herdr.read(
@@ -100,8 +102,10 @@ class Roster:
             )
         except HerdrError:
             # The status is still right; only the question is missing.
-            return None
-        return last_question(snapshot)
+            return {"question": None}
+        if read_dialog(snapshot):
+            return {"status": AgentStatus.BLOCKED, "question": None}
+        return {"question": last_question(snapshot)}
 
     async def account_of(self, agent: AgentSummary) -> str | None:
         """The account whose config the agent's Claude Code runs on, from its

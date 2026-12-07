@@ -28,11 +28,22 @@ def last_lines(snapshot: str, count: int) -> str:
 
 def _content(snapshot: str) -> list[str]:
     lines = [line.rstrip() for line in snapshot.splitlines() if line.strip()]
-    # The input box is a rule followed by the `❯` line, which may hold draft text.
+    box = _input_box(lines)
+    return lines if box is None else lines[:box]
+
+
+def _input_box(lines: list[str]) -> int | None:
+    """Where the input box starts: a rule followed by the `❯` line, which may hold draft
+    text."""
     for i in range(len(lines) - 1, 0, -1):
-        if lines[i].lstrip().startswith("❯") and _RULE.match(lines[i - 1]):
-            return lines[: i - 1]
-    return lines
+        # A dialog's highlighted option starts with `❯` too.
+        if (
+            lines[i].lstrip().startswith("❯")
+            and not _OPTION.match(lines[i])
+            and _RULE.match(lines[i - 1])
+        ):
+            return i - 1
+    return None
 
 
 def last_question(snapshot: str) -> str | None:
@@ -93,6 +104,8 @@ _ANY_RULE = re.compile(r"^\s*[─╌━-]{10,}\s*$")
 APPROVAL_CONTEXT_LINES = 6
 # The screen's tail returned when no options can be read.
 APPROVAL_FALLBACK_LINES = 15
+# Lines a dialog may show under its options.
+DIALOG_FOOTER_LINES = 2
 
 
 @dataclass(frozen=True)
@@ -142,6 +155,24 @@ def read_approval(snapshot: str) -> ApprovalPrompt:
         question=text,
         options=[Option(key=key, label=label) for key, label in options],
     )
+
+
+def read_dialog(snapshot: str) -> ApprovalPrompt | None:
+    """A dialog Claude Code opened under a finished turn (e.g. "Teach auto mode about your
+    environment?"), read like an approval. Herdr calls such an agent done, but Enter would
+    pick the dialog's highlighted option. A dialog takes the input box's place, so a screen
+    still showing the box has none."""
+    lines = [line.rstrip() for line in snapshot.splitlines() if line.strip()]
+    if _input_box(lines) is not None:
+        return None
+    last = next(
+        (i for i in range(len(lines) - 1, -1, -1) if _OPTION.match(lines[i])), None
+    )
+    # Only a footer ("Enter to confirm · Esc to cancel") may follow the options.
+    if last is None or len(lines) - 1 - last > DIALOG_FOOTER_LINES:
+        return None
+    approval = read_approval(snapshot)
+    return approval if approval.options else None
 
 
 def _option_block(

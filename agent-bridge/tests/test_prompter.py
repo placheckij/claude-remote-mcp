@@ -86,6 +86,7 @@ def test_a_broadcast_without_sender_comes_from_the_owner(tmp_path: Path) -> None
             ("agent", "get"): ok({"agent": agent(cwd=str(tmp_path))}),
             ("agent", "prompt"): ok({}),
             ("agent", "wait"): ok({"agent": agent(status="working")}),
+            ("agent", "read"): (0, "", ""),
         }
     )
     prompter = prompter_for(tmp_path, runner)
@@ -175,9 +176,11 @@ def test_the_owners_prompt_reads_the_output_after_its_wait(tmp_path: Path) -> No
 
     assert result.output.text == "done"
     calls = runner.calls
-    # Checked, then typed and waited on, then read: never read before the turn settles.
+    # Checked (status, then the screen for a dialog), then typed and waited on, then read:
+    # never read for output before the turn settles.
     assert calls[0][:2] == ["agent", "get"]
-    assert calls[1] == [
+    assert calls[1][:2] == ["agent", "read"]
+    assert calls[2] == [
         "agent",
         "prompt",
         "w1:p1",
@@ -186,4 +189,4 @@ def test_the_owners_prompt_reads_the_output_after_its_wait(tmp_path: Path) -> No
         "--timeout",
         "30000",
     ]
-    assert calls[2:] and all(call[:2] == ["agent", "read"] for call in calls[2:])
+    assert calls[3:] and all(call[:2] == ["agent", "read"] for call in calls[3:])
