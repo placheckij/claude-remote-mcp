@@ -156,7 +156,9 @@ class Lifecycle:
             except HerdrError as error:
                 if error.code == HerdrErrorCode.FOLDER_NOT_TRUSTED:
                     raise FolderNotTrusted(
-                        self.trust.untrusted_message(folder, config_dir)
+                        await asyncio.to_thread(
+                            self.trust.untrusted_message, folder, config_dir
+                        )
                     ) from error
                 if not error.message.startswith("expected claude, detected"):
                     raise
