@@ -49,6 +49,27 @@ def test_a_stop_without_the_message_has_no_reply(tmp_path: Path) -> None:
     assert read_turn(SESSION, [tmp_path]) == Turn(state="ended", at=100.0, reply=None)
 
 
+def test_a_write_refused_for_a_moment_is_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As on Windows while the bridge has the file open to read it.
+    write, refused, slept = hook.atomic.write_atomic, [], []
+
+    def refuse_twice(path: Path, data: bytes, policy: object) -> None:
+        if len(refused) < 2:
+            refused.append(path)
+            raise PermissionError(13, "in use")
+        write(path, data, policy)
+
+    monkeypatch.setattr(hook.atomic, "write_atomic", refuse_twice)
+    monkeypatch.setattr(hook.time, "sleep", slept.append)
+
+    hook.record(STOP, tmp_path, PANE, 100.0)
+
+    assert read_turn(SESSION, [tmp_path]) == Turn(state="ended", at=100.0, reply=REPLY)
+    assert slept == [hook.WRITE_RETRY_S] * 2
+
+
 def test_other_events_write_nothing(tmp_path: Path) -> None:
     hook.record(hook_input(hook_event_name="PostToolUse"), tmp_path, PANE, 100.0)
     assert not (tmp_path / "agent-bridge").exists()

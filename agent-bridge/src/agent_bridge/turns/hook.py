@@ -24,6 +24,10 @@ from agent_bridge.turns.files import turn_file
 HOOK = "agent-bridge-hook"
 EVENTS = ("UserPromptSubmit", "Stop")
 
+# How often, and how far apart, a refused write is tried (_save).
+WRITE_TRIES = 10
+WRITE_RETRY_S = 0.02
+
 
 def record(data: bytes, config: Path, pane: str, now: float) -> None:
     """Save the turn state one hook input stands for; any other input writes nothing."""
@@ -47,7 +51,19 @@ def record(data: bytes, config: Path, pane: str, now: float) -> None:
         }
     else:
         return
-    atomic.write_atomic(path, json.dumps(saved).encode("utf-8"), atomic.RELAY)
+    _save(path, json.dumps(saved).encode("utf-8"))
+
+
+def _save(path: Path, data: bytes) -> None:
+    # On Windows the rename over the file is refused while the bridge has it open to read,
+    # which it does every 0.1 s while it waits for this very reply: so it is tried again.
+    for _ in range(WRITE_TRIES - 1):
+        try:
+            atomic.write_atomic(path, data, atomic.RELAY)
+            return
+        except PermissionError:
+            time.sleep(WRITE_RETRY_S)
+    atomic.write_atomic(path, data, atomic.RELAY)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
