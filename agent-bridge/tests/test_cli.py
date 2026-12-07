@@ -12,6 +12,7 @@ import sys
 import time
 import tomllib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
@@ -34,17 +35,25 @@ from stores import (
     save_state as save,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 TOKEN = "t" * 32
 STRING = "crm1@192.168.1.10:8766#" + "a" * 24
 GATEWAY = "http://192.168.1.10:8766"
 
 
 class FakeGateway:
-    """Answers the gateway's routes from a table, a list being answered in order; no
-    answer means unreachable."""
+    """Answers the gateway's routes from a table, a list being answered in order and a
+    function called with the request; no answer means unreachable."""
 
     def __init__(self) -> None:
-        self.answers: dict[tuple[str, str], httpx.Response | list[httpx.Response]] = {}
+        self.answers: dict[
+            tuple[str, str],
+            httpx.Response
+            | list[httpx.Response]
+            | Callable[[httpx.Request], httpx.Response],
+        ] = {}
         self.requests: list[httpx.Request] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -53,6 +62,8 @@ class FakeGateway:
         answer = self.answers.get(key)
         if isinstance(answer, list):
             answer = answer.pop(0)
+        elif callable(answer):
+            answer = answer(request)
         if answer is None:
             raise httpx.ConnectError("connection refused", request=request)
         return answer
@@ -464,6 +475,32 @@ def test_enroll_keeps_the_bridge_id_it_serves_with(
     assert fake.body()["bridge_id"] == "1" * 32
 
 
+def test_enroll_keeps_a_state_written_during_the_gateway_call(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
+    save(state_path(), State(bridge_id="1" * 32))
+    since = State(
+        version=2,
+        bridge_id="1" * 32,
+        gateway=Gateway(url="http://other", gateway_id="o", name="mac"),
+    )
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        save(state_path(), since)
+        return httpx.Response(
+            200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 2}
+        )
+
+    fake.answers[("POST", "enroll")] = answer
+
+    code, _, _ = run(capsys, "enroll", STRING)
+
+    assert code == 0
+    assert load(state_path()) == since.model_copy(
+        update={"gateway": Gateway(url=GATEWAY, gateway_id="g" * 32, name="mac")}
+    )
+
+
 def test_enroll_exits_3_when_the_name_is_taken(
     capsys, settings: Path, fake: FakeGateway
 ) -> None:
@@ -555,14 +592,10 @@ def test_enroll_exits_5_with_how_to_retry_when_the_state_cant_be_saved(
         200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 2}
     )
 
-    real_save = HostStateStore.save
+    def full(self: HostStateStore, enrolled: State, gateway: Gateway) -> None:
+        raise StateError(f"Can't write {self.path} (No space left on device).")
 
-    def full(self: HostStateStore, state: State) -> None:
-        if state.gateway is not None:
-            raise StateError(f"Can't write {self.path} (No space left on device).")
-        real_save(self, state)
-
-    monkeypatch.setattr(HostStateStore, "save", full)
+    monkeypatch.setattr(HostStateStore, "join", full)
 
     code, _, err = run(capsys, "enroll", STRING)
 

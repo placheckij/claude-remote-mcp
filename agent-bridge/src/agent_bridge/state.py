@@ -91,6 +91,18 @@ class HostStateStore:
         with self._locked():
             self._write(state)
 
+    def join(self, enrolled: State, gateway: Gateway) -> None:
+        """Saves `gateway` as the one `enrolled` joined, over the file as it is now, so a write
+        made during the gateway call is kept. Refused if the file has another bridge_id since,
+        as the gateway knows this host by `enrolled`'s."""
+        with self._locked():
+            state = self._read() or enrolled
+            if state.bridge_id != enrolled.bridge_id:
+                raise StateError(
+                    f"{self.path} has another bridge_id since enrolling began."
+                )
+            self._write(state.model_copy(update={"gateway": gateway}))
+
     def rename(self, gateway: Gateway, name: str) -> None:
         """Saves `name` as the one `gateway` has this host as now, e.g. after `bridges rename`
         there; left alone if the file has since enrolled elsewhere or left."""

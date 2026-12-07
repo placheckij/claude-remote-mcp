@@ -68,7 +68,7 @@ def enroll(args: argparse.Namespace, context: Context) -> int:
         )
     gateway = Gateway(url=gateway_url, gateway_id=reply.gateway_id, name=reply.name)
     try:
-        store.save(state.model_copy(update={"gateway": gateway}))
+        store.join(state, gateway)
     except StateError as error:
         # The gateway has it already; enrolling again replaces that record.
         print(
