@@ -145,21 +145,30 @@ def test_invalid_file_names_locations_not_values(tmp_path: Path) -> None:
     assert "not json" not in str(caught.value)
 
 
-def test_json_file_remove_leaves_nothing(tmp_path: Path) -> None:
+def test_json_file_remove_leaves_only_the_locks(tmp_path: Path) -> None:
     path = tmp_path / "item.json"
     JsonFile(path, Item).write(Item(name="a"))
-    (tmp_path / "item.json.lock").write_text("")
+    for name in ("item.json.tmp", "item.json.oslock", "item.json.lock"):
+        (tmp_path / name).write_text("")
 
     JsonFile(path, Item).remove()
 
-    assert list(tmp_path.iterdir()) == []
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "item.json.lock",
+        "item.json.oslock",
+    ]
 
 
 def test_remove_returns_what_it_couldnt_remove(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "agents.json"
-    for name in ("agents.json", "agents.json.tmp", "agents.json.lock"):
+    for name in (
+        "agents.json",
+        "agents.json.tmp",
+        "agents.json.oslock",
+        "agents.json.lock",
+    ):
         (tmp_path / name).write_text("x")
     held = tmp_path / "agents.json.tmp"
     unlink = Path.unlink
@@ -194,7 +203,7 @@ def test_a_live_holder_keeps_the_lock_however_old_until_it_dies(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "agents.json"
-    lock = tmp_path / "agents.json.lock"
+    lock = tmp_path / "agents.json.oslock"
     holder = subprocess.Popen(
         [sys.executable, "-c", HOLD_LOCK, str(path)], stdout=subprocess.PIPE, text=True
     )
@@ -203,6 +212,8 @@ def test_a_live_holder_keeps_the_lock_however_old_until_it_dies(
         assert holder.stdout.readline() == "held\n"
         old = time.time() - 3600
         os.utime(lock, (old, old))
+        # Past its takeover age, so only the OS lock keeps the holder's.
+        os.utime(tmp_path / "agents.json.lock", (old, old))
 
         started = time.monotonic()
         with (
@@ -216,15 +227,47 @@ def test_a_live_holder_keeps_the_lock_however_old_until_it_dies(
     finally:
         holder.kill()
         holder.wait()
+        if holder.stdout is not None:
+            holder.stdout.close()
 
-    with FileLock(path, wait_s=0):
+    # Windows may release a dead process's lock a moment after it has exited.
+    with FileLock(path, wait_s=2):
         pass
 
 
 def test_a_lock_file_with_no_holder_is_taken_at_once(tmp_path: Path) -> None:
     path = tmp_path / "agents.json"
-    (tmp_path / "agents.json.lock").write_text("")
+    (tmp_path / "agents.json.oslock").write_text("")
 
+    with FileLock(path, wait_s=0):
+        pass
+
+
+def test_the_previous_versions_lock_is_taken_too_until_313(tmp_path: Path) -> None:
+    path = tmp_path / "agents.json"
+    old_lock = tmp_path / "agents.json.lock"
+    with FileLock(path):
+        assert old_lock.exists()
+    assert not old_lock.exists()
+    assert (tmp_path / "agents.json.oslock").exists()
+
+
+def test_a_previous_version_holder_shuts_out_until_its_lock_is_stale(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "agents.json"
+    old_lock = tmp_path / "agents.json.lock"
+    old_lock.write_text("")
+
+    with (
+        pytest.raises(TimeoutError, match=r"agents\.json\.lock is held"),
+        FileLock(path, wait_s=0.1, retry_s=0.05),
+    ):
+        pass
+    # Once stale it's taken over; that it's taken at once shows the failed try let go of
+    # the OS lock.
+    old = time.time() - 60
+    os.utime(old_lock, (old, old))
     with FileLock(path, wait_s=0):
         pass
 

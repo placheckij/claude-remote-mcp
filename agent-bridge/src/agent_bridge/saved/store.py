@@ -21,7 +21,7 @@ class SavedAgentsStore:
         self.path = path
 
     def locked(self) -> FileLock:
-        """Holds `<path>.lock`, so the bridge and a restore from the command line don't write
+        """Holds `<path>.oslock`, so the bridge and a restore from the command line don't write
         the file over each other."""
         return FileLock(self.path)
 
@@ -184,6 +184,6 @@ class SavedAgentsStore:
             return merged
 
     def remove(self) -> list[tuple[Path, OSError]]:
-        """Removes agents.json and what a write or a lock left beside it; what couldn't be
-        removed is returned."""
+        """Removes agents.json and what a write left beside it; what couldn't be removed is
+        returned. The lock files stay: another process may be using them."""
         return JsonFile(self.path, SavedAgents).remove()

@@ -93,15 +93,18 @@ def native_newlines(text: str) -> bytes:
     return text.replace("\n", os.linesep).encode("utf-8")
 
 
-def remove_with_leftovers(path: Path) -> list[tuple[Path, OSError]]:
-    """Removes `path`, the temporary file `write_atomic` leaves beside it when interrupted, and
-    a lock left beside it (`FileLock`). Returns what couldn't be removed, with why."""
+def remove_with_leftovers(
+    path: Path, *, lock: bool = True
+) -> list[tuple[Path, OSError]]:
+    """Removes `path`, the temporary file `write_atomic` leaves beside it when interrupted, and,
+    with `lock`, its `FileLock` files: only when no process can be using that lock, as removing
+    the OS lock's file races one that has it open. Returns what couldn't be removed, with why."""
     failed: list[tuple[Path, OSError]] = []
-    for file in (
-        path,
-        path.with_name(f"{path.name}.tmp"),
-        path.with_name(f"{path.name}.lock"),
-    ):
+    files = [path, path.with_name(f"{path.name}.tmp")]
+    if lock:
+        # .lock: the previous version's lock, until #313.
+        files += [path.with_name(f"{path.name}.{ext}") for ext in ("oslock", "lock")]
+    for file in files:
         try:
             file.unlink(missing_ok=True)
         except OSError as error:
