@@ -1,4 +1,4 @@
-"""read_output: what an agent's terminal shows."""
+"""read_output: an agent's final reply, or what its terminal shows."""
 
 from typing import Annotated
 
@@ -17,11 +17,25 @@ class ReadOutput(Operation):
         self,
         agent_id: AgentId,
         lines: Annotated[
-            int, Field(ge=1, le=MAX_LINES, description="How many recent lines.")
+            int,
+            Field(
+                ge=1,
+                le=MAX_LINES,
+                description="How many recent lines (the terminal only).",
+            ),
         ] = 20,
+        terminal: Annotated[
+            bool,
+            Field(
+                description="Read the terminal instead of the agent's final reply: "
+                "earlier messages and tool output."
+            ),
+        ] = False,
         sender: AnySender = None,
     ) -> Reply:
-        """Read the latest lines of an agent's terminal (its recent answer or question)."""
+        """Read an agent's final reply once it has finished, or the latest lines of its
+        terminal while it works or with terminal=true."""
         agent = await self.fleet.route(agent_id)
-        output = await self._call(agent.read_output(lines))
+        source = "recent" if terminal else None
+        output = await self._call(agent.read_output(lines, source))
         return Reply(with_truncation_note(output))

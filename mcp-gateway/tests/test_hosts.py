@@ -555,7 +555,8 @@ def test_an_agents_prompt_not_seen_to_start_says_not_to_send_it_again(
     )
     text = run(SendPrompt(fleet).run("w1:p1", "go", "w2:p1"))
     assert text.startswith(
-        "Typed, but the agent hasn't started on it yet. Don't send it again: check later with wait_for_agent."
+        "Typed, but the agent hasn't started on it yet. Don't send it again: see whether "
+        "it arrived with read_output terminal=true, or check later with wait_for_agent."
     )
 
 

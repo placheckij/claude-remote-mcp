@@ -3,13 +3,14 @@ handed over without waiting, waits for a turn to settle, and key presses."""
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable
 
 from agent_bridge.agents.errors import AgentBlocked, AgentBusy
-from agent_bridge.agents.models import Delivery, MessageType, Output, Prompted, cap
+from agent_bridge.agents.models import Delivery, MessageType, Output, Prompted
 from agent_bridge.agents.roster import QUESTION_LINES, Roster
 from agent_bridge.herdr import Herdr, HerdrError
-from agent_bridge.herdr.models import AgentStatus, HerdrAgent, HerdrErrorCode
+from agent_bridge.herdr.models import FINISHED, AgentStatus, HerdrAgent, HerdrErrorCode
 from agent_bridge.names import project_of
 from agent_bridge.screen import read_approval
 from agent_bridge.settings import Settings
@@ -31,6 +32,10 @@ OWNER = "owner"
 # How long a wait with expect_change gives the agent to leave its old state; herdr's own
 # `agent prompt --wait` uses the same window.
 STATE_CHANGE_WINDOW_MS = 5000
+
+# A `since` before every saved turn: any turn's reply counts, and one not saved yet is
+# waited for as a prompt's is.
+ANY_TURN = 0.0
 
 
 class Prompter:
@@ -74,9 +79,11 @@ class Prompter:
             # running as this prompt's result.
             if status == AgentStatus.WORKING:
                 raise AgentBusy(BUSY_MESSAGE)
+            # Only a reply saved from now on is this prompt's.
+            since = time.time()
             waiting = self.herdr.prompt(agent_id, text, self._timeout_ms(timeout_s))
             try:
-                return await self._settle(agent_id, waiting, lines)
+                return await self._settle(agent_id, waiting, lines, since)
             except HerdrError as error:
                 # herdr checks again before typing; blocked since the check above.
                 if error.code == HerdrErrorCode.AGENT_BLOCKED:
@@ -180,8 +187,16 @@ class Prompter:
     async def wait(
         self, agent_id: str, timeout_s: int | None, lines: int, expect_change: bool
     ) -> Prompted:
+        # A turn under way ends from now on, so only a reply saved from now on is its own:
+        # the saved turn may still be an earlier one's end, when this one began without a
+        # UserPromptSubmit (woken by a background task, or with the hooks paused). With no
+        # turn under way, any turn's reply, as the wait follows one this didn't start.
+        now = time.time()
+        running = (await self.herdr.get_agent(agent_id)).agent_status not in FINISHED
         waiting = self._wait(agent_id, self._timeout_ms(timeout_s), expect_change)
-        return await self._settle(agent_id, waiting, lines)
+        return await self._settle(
+            agent_id, waiting, lines, now if running else ANY_TURN
+        )
 
     async def send_keys(self, agent_id: str, keys: list[str]) -> None:
         await self.roster.controllable(agent_id)
@@ -215,8 +230,10 @@ class Prompter:
         agent_id: str,
         waiting: Awaitable[HerdrAgent | None],
         lines: int,
+        since: float,
     ) -> Prompted:
-        """Await `waiting` (a herdr wait), then report status and the latest output."""
+        """Await `waiting` (a herdr wait), then report status and the latest output: the
+        agent's saved reply when it ended a turn at or after `since`, else its screen."""
         timed_out = unconfirmed = False
         try:
             agent = await waiting
@@ -229,14 +246,19 @@ class Prompter:
             timed_out = error.code == HerdrErrorCode.TIMEOUT
             unconfirmed = error.code == HerdrErrorCode.AGENT_PROMPT_STALLED
             agent = await self.herdr.get_agent(agent_id)
-        output = await self.roster.tail(agent_id, lines)
         if agent is None:
             # herdr's answer to the waited prompt named no agent: fails as it always did,
             # after the output was read.
+            await self.roster.tail(agent_id, lines)
             raise KeyError("pane_id")
+        # The output first: its wait for the reply lets the question come from it too.
+        output = await self.roster.output(agent, lines, since=since)
         return Prompted(
-            agent=await self.roster.detailed(self.roster.summary(agent)),
-            output=cap(output, self.settings.max_output_chars),
+            # The same `since`: an earlier turn's question isn't this prompt's.
+            agent=await self.roster.detailed(
+                self.roster.summary(agent), agent.session_id(), since
+            ),
+            output=output,
             timed_out=timed_out,
             unconfirmed=unconfirmed,
         )

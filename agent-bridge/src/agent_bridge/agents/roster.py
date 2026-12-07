@@ -1,8 +1,10 @@
 """The agents herdr lists, as the API shows them: each with its project, the question it
-ended its turn with and the account it runs on, and their terminal output.
+ended its turn with and the account it runs on, and their output: a finished agent's reply as
+its Stop hook saved it, else its terminal's last lines.
 """
 
 import asyncio
+from time import monotonic
 
 from agent_bridge.agents.models import (
     AgentSummary,
@@ -20,12 +22,29 @@ from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import FINISHED, HerdrAgent, ProcessInfo
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION, host_name, platform_name
 from agent_bridge.names import project_of
-from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question
+from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question, question_of
 from agent_bridge.settings import Settings
+from agent_bridge.turns.reader import Turn, read_turn
 
 # Enough for the last message and what follows it. Kept within a screen: herdr reads the
 # screen at once but takes ~37 ms per line of history above it, for every listed agent.
 QUESTION_LINES = 60
+
+# herdr can see a turn end before Claude Code's Stop hook has saved its reply: how long a
+# prompt's or a wait's result waits for that reply, and how often it looks.
+TURN_WAIT_S = 2.0
+TURN_POLL_S = 0.1
+
+
+def _ended(turn: Turn, since: float | None) -> bool:
+    """Whether `turn` ended at or after `since` (any time when None)."""
+    return turn.state == "ended" and (since is None or turn.at >= since)
+
+
+def _final_reply(turn: Turn | None, since: float | None) -> str | None:
+    """The reply a turn ended with at or after `since` (any time when None); None while it
+    runs, when it ended without one, or before `since`."""
+    return turn.reply if turn is not None and _ended(turn, since) else None
 
 
 class Roster:
@@ -68,12 +87,16 @@ class Roster:
         )
 
     async def list_agents(self) -> list[AgentSummary]:
-        agents = [self.summary(agent) for agent in await self.herdr.list_agents()]
-        return list(await asyncio.gather(*(self.detailed(agent) for agent in agents)))
+        found = await self.herdr.list_agents()
+        return list(
+            await asyncio.gather(
+                *(self.detailed(self.summary(one), one.session_id()) for one in found)
+            )
+        )
 
     async def get_agent(self, agent_id: str) -> AgentSummary:
         found = await self.herdr.get_agent(agent_id)
-        agent = await self.detailed(self.summary(found))
+        agent = await self.detailed(self.summary(found), found.session_id())
         use = await asyncio.to_thread(
             read_context,
             found.session_id(),
@@ -84,15 +107,29 @@ class Roster:
         )
         return agent.model_copy(update={"context": context})
 
-    async def detailed(self, agent: AgentSummary) -> AgentSummary:
+    async def detailed(
+        self,
+        agent: AgentSummary,
+        session_id: str | None = None,
+        since: float | None = None,
+    ) -> AgentSummary:
+        """`agent` with its question and account. A finished agent's question comes from the
+        reply saved for its conversation (`session_id`) when there is one (ended at or after
+        `since`, when given), else its screen."""
         question, account = await asyncio.gather(
-            self._question(agent), self.account_of(agent)
+            self._question(agent, session_id, since), self.account_of(agent)
         )
         return agent.model_copy(update={"question": question, "account": account})
 
-    async def _question(self, agent: AgentSummary) -> str | None:
+    async def _question(
+        self, agent: AgentSummary, session_id: str | None, since: float | None
+    ) -> str | None:
         if agent.status not in FINISHED:
             return None
+        turn = await self._turn(session_id) if session_id else None
+        reply = _final_reply(turn, since)
+        if reply is not None:
+            return question_of(reply)
         try:
             # Unwrapped, so a long question comes back whole.
             snapshot = await self.herdr.read(
@@ -121,10 +158,61 @@ class Roster:
         environ = claude_environ(info)
         return None if environ is None else self.accounts.of_environ(environ)
 
-    async def read_output(self, agent_id: str, lines: int, source: str) -> Output:
+    async def read_output(
+        self, agent_id: str, lines: int, source: str | None
+    ) -> Output:
+        """With no `source`, the agent's output as `output` gives it; with one, that part
+        of its screen, read as it always was (without asking herdr for the agent)."""
+        if source is not None:
+            return cap(
+                await self.tail(agent_id, lines, source),
+                self.settings.max_output_chars,
+            )
+        return await self.output(await self.herdr.get_agent(agent_id), lines)
+
+    async def output(
+        self,
+        found: HerdrAgent,
+        lines: int,
+        source: str | None = None,
+        since: float | None = None,
+    ) -> Output:
+        """A finished agent's reply, as its Stop hook saved it, when no `source` is named
+        and its conversation has one (ended at or after `since`, when given); otherwise its
+        last `lines` lines from the screen (`tail`)."""
+        session_id = found.session_id()
+        if source is None and found.agent_status in FINISHED and session_id:
+            reply = await self._reply(session_id, since)
+            if reply is not None:
+                return cap(reply, self.settings.max_output_chars).model_copy(
+                    update={"source": "reply"}
+                )
         return cap(
-            await self.tail(agent_id, lines, source), self.settings.max_output_chars
+            await self.tail(found.pane_id, lines, source or "recent"),
+            self.settings.max_output_chars,
         )
+
+    async def _reply(self, session_id: str, since: float | None) -> str | None:
+        """The reply the conversation's last turn ended with, if it ended at or after
+        `since`. With `since`, a turn not ended yet, or ended before it, is looked at again
+        for up to TURN_WAIT_S, as the hook may save it after herdr saw the turn end. With no
+        turn saved at all (an agent without the hooks), or one that ended without a reply,
+        there is nothing to wait for."""
+        deadline = monotonic() + TURN_WAIT_S
+        while True:
+            turn = await self._turn(session_id)
+            if turn is None:
+                return None
+            if _ended(turn, since):
+                return turn.reply
+            left = deadline - monotonic()
+            if since is None or left <= 0:
+                return None
+            await asyncio.sleep(min(TURN_POLL_S, left))
+
+    async def _turn(self, session_id: str) -> Turn | None:
+        # In a thread: a config on a slow or network mount would block every request.
+        return await asyncio.to_thread(read_turn, session_id, self.accounts.configs())
 
     async def tail(self, agent_id: str, lines: int, source: str = "recent") -> str:
         """The last `lines` meaningful lines. herdr reads the visible screen at once, but

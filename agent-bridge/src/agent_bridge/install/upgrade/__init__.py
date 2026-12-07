@@ -9,11 +9,12 @@ upgrade itself. It runs from uvx's copy instead, which stops the scheduled task 
 
 @latest matters: without it uvx runs the installed tool's own environment.
 
-Claude Code sessions run the status line relay (agent-bridge-statusline) on every render, and
-on Windows each one holds the install's files too. So before stopping the task, the upgrade
-takes the relay out of each Claude config whose statusLine runs it from this install (the
-agents' configs, and a default config it was put in by hand), waits for the renders under way
-to end, and puts back exactly what each config had before the new setup runs.
+Claude Code sessions run the status line relay (agent-bridge-statusline) on every render and
+agent-bridge's hooks (agent-bridge-hook) on every prompt and turn's end, and on Windows each
+one holds the install's files too. So before stopping the task, the upgrade takes the relay
+and the hooks out of each Claude config that runs them from this install (the agents'
+configs, and a default config they were put in by hand), waits for the renders and hooks
+under way to end, and puts back exactly what each config had before the new setup runs.
 """
 
 from agent_bridge.install.upgrade import discover, host, relays, steps, versions

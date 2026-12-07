@@ -1,4 +1,6 @@
 import asyncio
+import json
+import time
 from pathlib import Path
 
 import pytest
@@ -6,7 +8,7 @@ import pytest
 from agent_bridge.agents.errors import AgentError
 from agent_bridge.agents.policy.access import Access
 from agent_bridge.agents.policy.accounts import Accounts
-from agent_bridge.agents.roster import Roster
+from agent_bridge.agents.roster import TURN_POLL_S, TURN_WAIT_S, Roster
 from agent_bridge.api.errors import status_of
 from agent_bridge.app import build_services
 from agent_bridge.herdr import Herdr
@@ -14,7 +16,8 @@ from agent_bridge.herdr.models import HerdrAgent
 from agent_bridge.host import host_name
 from agent_bridge.screen import SNAPSHOT_LINES
 from agent_bridge.settings import Settings
-from fakes import FakeRunner, err, ok
+from agent_bridge.turns import hook
+from fakes import FakeClock, FakeRunner, err, ok
 
 TOKEN = "t" * 32
 
@@ -194,3 +197,183 @@ def test_build_services_shares_one_roster(tmp_path: Path) -> None:
 
     assert services.lifecycle.roster is services.roster
     assert services.roster.bridge_id == "b1"
+
+
+# --- Replies from the Stop hook ---------------------------------------------------------
+
+HOOKS = Path(__file__).parent / "hooks"
+STOP = (HOOKS / "stop.json").read_bytes()
+PROMPT = (HOOKS / "user_prompt_submit.json").read_bytes()
+SESSION = json.loads(STOP)["session_id"]
+REPLY = json.loads(STOP)["last_assistant_message"]
+ASKED = "⏺ The fix is ready.\n  Do you want me to commit it?\n✻ Baked for 3s\n"
+
+
+def hooked(cwd: Path, status: str = "idle") -> dict:
+    """An agent whose herdr hook names its conversation, as Claude Code's does."""
+    return {
+        **agent(str(cwd), status),
+        "agent_session": {"kind": "id", "value": SESSION},
+    }
+
+
+def found(cwd: Path, status: str = "idle") -> HerdrAgent:
+    return HerdrAgent.model_validate(hooked(cwd, status))
+
+
+def config(root: Path) -> Path:
+    return root / ".claude-agents"
+
+
+def hooked_roster(root: Path, runner: FakeRunner) -> Roster:
+    return roster_for(root, runner, claude_config_dir=config(root))
+
+
+def on_screen() -> FakeRunner:
+    return FakeRunner({("agent", "read"): (0, "on screen\n", "")})
+
+
+def stopped(root: Path, at: float, **fields: object) -> None:
+    """The Stop hook's save, at `at`, of the fixture's turn with `fields` changed."""
+    data = json.dumps({**json.loads(STOP), **fields}).encode()
+    hook.record(data, config(root), "w1:p1", at)
+
+
+def test_a_finished_agents_output_is_its_reply_with_no_screen_read(
+    tmp_path: Path,
+) -> None:
+    stopped(tmp_path, 100.0)
+    runner = FakeRunner({})
+
+    output = asyncio.run(hooked_roster(tmp_path, runner).output(found(tmp_path), 40))
+
+    assert (output.text, output.truncated, output.source) == (REPLY, False, "reply")
+    assert runner.called("agent", "read") == []
+
+
+def test_a_long_reply_keeps_its_end(tmp_path: Path) -> None:
+    stopped(tmp_path, 100.0, last_assistant_message="a" * 1000 + "b" * 8000)
+    roster = hooked_roster(tmp_path, FakeRunner({}))
+
+    output = asyncio.run(roster.output(found(tmp_path), 40))
+
+    assert (output.text, output.truncated, output.source) == ("b" * 8000, True, "reply")
+
+
+def test_a_named_source_reads_the_screen_as_before(tmp_path: Path) -> None:
+    stopped(tmp_path, 100.0)
+    runner = on_screen()
+
+    output = asyncio.run(
+        hooked_roster(tmp_path, runner).output(found(tmp_path), 40, source="recent")
+    )
+
+    assert (output.text, output.source) == ("on screen", "screen")
+    assert [call[6] for call in runner.called("agent", "read")] == ["visible", "recent"]
+
+
+def test_a_working_agents_output_is_the_screen(tmp_path: Path) -> None:
+    stopped(tmp_path, 100.0)
+    roster = hooked_roster(tmp_path, on_screen())
+
+    output = asyncio.run(roster.output(found(tmp_path, "working"), 40))
+
+    assert (output.text, output.source) == ("on screen", "screen")
+
+
+def test_without_a_turn_file_the_screen_is_read_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_sleep(seconds: float) -> None:
+        raise AssertionError("an agent without hooks waits for nothing")
+
+    monkeypatch.setattr(asyncio, "sleep", no_sleep)
+    roster = hooked_roster(tmp_path, on_screen())
+
+    output = asyncio.run(roster.output(found(tmp_path), 40, since=time.time()))
+
+    assert (output.text, output.source) == ("on screen", "screen")
+
+
+def test_a_pane_herdr_names_no_session_for_reads_the_screen(tmp_path: Path) -> None:
+    stopped(tmp_path, 100.0)
+    roster = hooked_roster(tmp_path, on_screen())
+    unnamed = HerdrAgent.model_validate(agent(str(tmp_path)))
+
+    output = asyncio.run(roster.output(unnamed, 40))
+
+    assert (output.text, output.source) == ("on screen", "screen")
+
+
+def test_a_reply_from_before_the_prompt_isnt_this_turns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stopped(tmp_path, 100.0)
+    clock = FakeClock(monkeypatch)
+    roster = hooked_roster(tmp_path, on_screen())
+
+    output = asyncio.run(roster.output(found(tmp_path), 40, since=200.0))
+
+    assert (output.text, output.source) == ("on screen", "screen")
+    # Looked again every TURN_POLL_S until TURN_WAIT_S was up.
+    assert sum(clock.slept) == pytest.approx(TURN_WAIT_S)
+    assert max(clock.slept) == TURN_POLL_S
+
+
+def test_a_reply_that_lands_during_the_wait_is_returned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stopped(tmp_path, 100.0)
+    clock = FakeClock(
+        monkeypatch,
+        then=lambda: stopped(tmp_path, 300.0, last_assistant_message="Second done."),
+    )
+    runner = FakeRunner({})
+
+    output = asyncio.run(
+        hooked_roster(tmp_path, runner).output(found(tmp_path), 40, since=200.0)
+    )
+
+    assert (output.text, output.source) == ("Second done.", "reply")
+    assert clock.slept == [TURN_POLL_S]
+    assert runner.called("agent", "read") == []
+
+
+def test_a_listed_agents_question_comes_from_its_reply(tmp_path: Path) -> None:
+    stopped(tmp_path, 100.0, last_assistant_message="Fixed it.\n\nShall I commit it?")
+    runner = FakeRunner({("agent", "list"): ok({"agents": [hooked(tmp_path)]})})
+
+    agents = asyncio.run(hooked_roster(tmp_path, runner).list_agents())
+
+    assert agents[0].question == "Shall I commit it?"
+    assert runner.called("agent", "read") == []
+
+
+def test_a_listed_agent_without_a_reply_is_asked_on_screen(tmp_path: Path) -> None:
+    # The prompt was taken in and no Stop came after it: the turn was interrupted.
+    stopped(tmp_path, 100.0, last_assistant_message="Shall I commit it?")
+    hook.record(PROMPT, config(tmp_path), "w1:p1", 200.0)
+    runner = FakeRunner(
+        {
+            ("agent", "list"): ok({"agents": [hooked(tmp_path)]}),
+            ("agent", "read"): (0, ASKED, ""),
+        }
+    )
+
+    agents = asyncio.run(hooked_roster(tmp_path, runner).list_agents())
+
+    assert agents[0].question == "Do you want me to commit it?"
+    assert len(runner.called("agent", "read")) == 1
+
+
+def test_a_turn_that_ended_without_a_reply_is_not_waited_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stopped(tmp_path, 300.0, last_assistant_message=None)
+    clock = FakeClock(monkeypatch)
+    roster = hooked_roster(tmp_path, on_screen())
+
+    output = asyncio.run(roster.output(found(tmp_path), 40, since=200.0))
+
+    assert (output.text, output.source) == ("on screen", "screen")
+    assert clock.slept == []

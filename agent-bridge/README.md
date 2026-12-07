@@ -26,6 +26,7 @@ whose folder is under the allowed roots.
   - [Claude accounts](#claude-accounts)
   - [Folder trust](#folder-trust)
   - [Context use](#context-use)
+  - [Replies from hooks](#replies-from-hooks)
 - [Configuration](#configuration)
 - [Run](#run)
   - [Commands](#commands)
@@ -202,11 +203,11 @@ All routes require `Authorization: Bearer $AGENT_BRIDGE_TOKEN`.
 |---|---|---|
 | `GET /info` | `--version` | the host: `api_version` (2), `bridge_id` (from the state file), `name` (`AGENT_BRIDGE_NAME`, or the hostname as a slug), `platform` (`darwin`, `linux` or `windows`), `bridge_version`, `herdr_version` (`null` if herdr can't be run), `roots`, the `accounts`' names and `max_agents` |
 | `GET /projects/{name}` | | `{"cwd": …}` of the folder `name` under the first allowed root that has one; `404 project_not_found` otherwise, also for anything but one folder name (`..`, `.`, `~`, `/`, `\`, `:`) |
-| `GET /agents` | `agent list` | every herdr agent, in any folder. `project` is the agent's folder under the closest allowed root, joined with `/` on every platform (`webapp/api` for `<root>/webapp/api`), `null` at a root or outside them. An `idle` or `done` agent whose last message ends with a question has it in `question` (read from its screen with `agent read`, so it is a guess; herdr itself can't tell that agent from one that simply finished). `account` is the account its Claude Code runs on (see [Claude accounts](#claude-accounts)) |
+| `GET /agents` | `agent list` | every herdr agent, in any folder. `project` is the agent's folder under the closest allowed root, joined with `/` on every platform (`webapp/api` for `<root>/webapp/api`), `null` at a root or outside them. An `idle` or `done` agent whose last message ends with a question has it in `question`: from the reply its Stop hook saved when agent-bridge's hooks run (see [Replies from hooks](#replies-from-hooks)), else read from its screen with `agent read`, so it is a guess (herdr itself can't tell that agent from one that simply finished). `account` is the account its Claude Code runs on (see [Claude accounts](#claude-accounts)) |
 | `GET /agents/{id}` | `agent get` | the same, including `question`, `account` and `context` (`{percent, tokens, window}` as Claude Code last gave its status line, or null; see [Context use](#context-use)) |
-| `GET /agents/{id}/output?lines=40&source=recent` | `agent read` | last N (1-500) meaningful lines: padding, input box (also when it shows the session's name) and status bar dropped; the visible screen only while the agent is working or blocked (herdr can't scroll its history then). `source=visible` reads only the screen; `recent-unwrapped` reads herdr's history of that name |
-| `POST /agents/{id}/prompt` `{text, timeout_s?, lines?, sender?, message_type?}` | `agent prompt --wait` | `sender` is optional, a missing one meaning the owner, and becomes required in the next agent-bridge release. Waits until idle/done/blocked (the agent includes `question`); on timeout returns `timed_out: true` with current status, and `unconfirmed: true` if the text was typed but the agent didn't react within 5 s (don't resend). Refused with `409 agent_blocked` while the agent is `blocked` (the Enter would answer its question; also when herdr refuses), its `error.approval` `{question, options: [{key, label}]}` read from the screen when it could be (no options: `question` is the screen's last lines), and with `409 agent_busy` while it is `working` or another prompt to it is running. With `sender` (the sending agent's id): `agent prompt` without waiting, the text prefixed `[from <sender>] `; returns without waiting for the turn, with `delivery: "queued"` if the agent was busy (Claude Code takes it in at its next step) or `"sent"`, the agent as it was before (`blocked` if it went straight to an approval, with `approval` as above), `unconfirmed: true` if it wasn't seen to start (don't resend), and no output. It returns once herdr sees the agent working after the text was typed (at once if it already was, else at most 5 s), and an owner's prompt is refused until then; agents' prompts to one agent are typed one at a time, so one may also wait behind another's; an error after the text was typed is logged, not returned, so it isn't sent twice; one sent while an owner's prompt is being typed waits for that to start first. Still refused while `blocked`. `message_type` is `message` (the default) or `emergency_broadcast`: a broadcast is handed over as an agent's prompt is, for the owner too, prefixed `[broadcast from <sender>] ` (`owner` without a sender) |
-| `POST /agents/{id}/wait` `{timeout_s?, lines?, expect_change?}` | `agent wait` | same result as `/prompt`, without sending anything; `expect_change` (after `/keys`) first gives the agent 5 s to leave its old `blocked` state |
+| `GET /agents/{id}/output?lines=40&source=…` | `agent get` + `agent read` | `{text, truncated, source}`. Without `source`, an `idle` or `done` agent's reply as its Stop hook saved it (`source: "reply"`; see [Replies from hooks](#replies-from-hooks)); otherwise, and with any `source` (then without `agent get`), last N (1-500) meaningful lines (`source: "screen"`): padding, input box (also when it shows the session's name) and status bar dropped; the visible screen only while the agent is working or blocked (herdr can't scroll its history then). `source=recent` reads the screen and herdr's history above it for what the screen lacks; `source=visible` reads only the screen; `recent-unwrapped` reads herdr's history of that name |
+| `POST /agents/{id}/prompt` `{text, timeout_s?, lines?, sender?, message_type?}` | `agent prompt --wait` | `sender` is optional, a missing one meaning the owner, and becomes required in the next agent-bridge release. Waits until idle/done/blocked (the agent includes `question`), then returns `output` as `/output` without `source` gives it, but a saved reply only from a turn that ended after the prompt was sent (see [Replies from hooks](#replies-from-hooks)); on timeout returns `timed_out: true` with current status, and `unconfirmed: true` if the text was typed but the agent didn't react within 5 s (don't resend). Refused with `409 agent_blocked` while the agent is `blocked` (the Enter would answer its question; also when herdr refuses), its `error.approval` `{question, options: [{key, label}]}` read from the screen when it could be (no options: `question` is the screen's last lines), and with `409 agent_busy` while it is `working` or another prompt to it is running. With `sender` (the sending agent's id): `agent prompt` without waiting, the text prefixed `[from <sender>] `; returns without waiting for the turn, with `delivery: "queued"` if the agent was busy (Claude Code takes it in at its next step) or `"sent"`, the agent as it was before (`blocked` if it went straight to an approval, with `approval` as above), `unconfirmed: true` if it wasn't seen to start (don't resend), and no output. It returns once herdr sees the agent working after the text was typed (at once if it already was, else at most 5 s), and an owner's prompt is refused until then; agents' prompts to one agent are typed one at a time, so one may also wait behind another's; an error after the text was typed is logged, not returned, so it isn't sent twice; one sent while an owner's prompt is being typed waits for that to start first. Still refused while `blocked`. `message_type` is `message` (the default) or `emergency_broadcast`: a broadcast is handed over as an agent's prompt is, for the owner too, prefixed `[broadcast from <sender>] ` (`owner` without a sender) |
+| `POST /agents/{id}/wait` `{timeout_s?, lines?, expect_change?}` | `agent wait` | same result as `/prompt`, without sending anything; a saved reply counts whichever turn it ended; `expect_change` (after `/keys`) first gives the agent 5 s to leave its old `blocked` state |
 | `POST /agents/{id}/keys` `{keys}` | `agent send-keys` | answer a `blocked` agent's question; `204` |
 | `POST /agents` `{project, name?, account?, remote_control?}` | `workspace create` + `agent start --kind claude` | start an agent in a project: a folder name, looked up as `GET /projects/{name}` does, or an absolute path; `201` with the agent. On the folder's Claude account or the one named (see below); the reply adds the `account` used. `remote_control` (default off) starts it with Remote Control (see below). `name` (by default the folder's) may be any words: it becomes a name herdr accepts (lower-case ASCII, starting with a letter, at most 32 characters, e.g. `Webapp fix!` → `webapp-fix`), with `-2`, `-3`, … if a live agent already has it |
 | `PATCH /agents/{id}` `{name}` | `agent rename` + `workspace rename` | give the agent and its workspace the same new name, made the way `POST /agents` makes one (`-2`, `-3`, … only if *another* live agent has it); returns the agent |
@@ -365,6 +366,32 @@ hand ([By hand](#by-hand), step 5) to get context use for agents on it.
 Claude Code can't measure the window (early in a session, right after `/compact`), and
 when herdr doesn't know the agent's conversation.
 
+### Replies from hooks
+
+Setup adds agent-bridge's hooks (`agent-bridge-hook` for `UserPromptSubmit` and `Stop`)
+to the `settings.json` of each non-default config the agents use
+(`AGENT_BRIDGE_CLAUDE_CONFIG_DIR`, each account's), beside any hooks already there, herdr's
+included; uninstall takes out only its own. The default config is never changed; register
+the hooks there by hand ([By hand](#by-hand), step 6) to get replies for agents on it.
+When the agent's Claude config runs them, each turn is saved to
+`<config dir>/agent-bridge/turns/<session id>.json`: working when Claude Code takes a
+prompt in, ended with its final message when the turn stops. The hook writes only inside a
+herdr pane. For an `idle` or `done` agent whose saved turn ended with a message:
+
+- `GET /agents/{id}/output` without `source`, `/prompt` and `/wait` return that message
+  whole as `output` (`source: "reply"`), cut from the front past
+  `AGENT_BRIDGE_MAX_OUTPUT_CHARS`, without reading the screen.
+- `question` (in the list, the details and a prompt's or wait's agent) is the question
+  its last paragraph asks, by the rule the screen is read with.
+
+A prompt's result takes only a message saved after the prompt was sent; a wait's takes
+the last one saved. herdr can see the turn end just before the hook saves it, so while
+the saved turn is still working, or ended before the prompt was sent, the bridge looks
+again every 0.1 s for up to 2 s. Everything else comes from the screen as it does
+without hooks (`source: "screen"`): a `working` or `blocked` agent, a turn interrupted
+before it ended, a prompt or wait whose message didn't come in those 2 s, an agent whose
+conversation herdr doesn't know, and an agent with no saved turn, which is read at once.
+
 ## Configuration
 
 Read from the environment, or from the env file (the environment wins), one
@@ -395,7 +422,7 @@ you (`chmod 600`):
 | `AGENT_BRIDGE_TRUST_ROOT` | unset | auto-trust folders under it; needs `AGENT_BRIDGE_CLAUDE_CONFIG_DIR`; absolute, and like the allowed roots never `/` or the home folder |
 | `AGENT_BRIDGE_RESTORE_AGENTS` | `true` | bring the saved Claude agents back after herdr's server restarts ([After a restart](#after-a-restart)) |
 | `AGENT_BRIDGE_MAX_AGENTS` | `10` | no new agents while this many or more exist (all herdr agents count) |
-| `AGENT_BRIDGE_MAX_OUTPUT_CHARS` | `8000` | terminal output beyond this is cut from the front (`truncated: true`) |
+| `AGENT_BRIDGE_MAX_OUTPUT_CHARS` | `8000` | output beyond this is cut from the front (`truncated: true`) |
 | `AGENT_BRIDGE_PROMPT_TIMEOUT_MS` | `600000` | how long prompt and wait block when the request gives no `timeout_s` |
 
 ## Run
@@ -620,7 +647,11 @@ What setup does, step by step:
 5. For [context use](#context-use), set each non-default config's `statusLine.command`
    in `settings.json` to the full path of `agent-bridge-statusline`, followed by
    `--then <base64 of the old command>` if there was one.
-6. Run `agent-bridge check`, then [enroll](#enroll-with-the-gateway) it.
+6. For [replies from hooks](#replies-from-hooks), add to each non-default config's
+   `settings.json`, under `"hooks": {"UserPromptSubmit": [...], "Stop": [...]}`, this
+   entry in both lists, beside any already there:
+   `{"hooks": [{"type": "command", "command": "<full path of agent-bridge-hook>", "timeout": 10}]}`.
+7. Run `agent-bridge check`, then [enroll](#enroll-with-the-gateway) it.
 
 This leaves starting herdr's server at login to you (setup's second launch agent does
 it). If the macOS firewall is on, allow incoming connections for Python when asked.
@@ -668,7 +699,8 @@ agent-bridge uninstall
 
 By hand, uninstalling is `agent-bridge unenroll`, `launchctl bootout` as above for each
 label you loaded, then removing their plists, `~/Library/Application Support/agent-bridge`
-and the logs, and the `resume_agents_on_restore` line if you added it.
+and the logs, the `resume_agents_on_restore` line if you added it, and the
+`agent-bridge-statusline` and `agent-bridge-hook` entries you added to the agents' `settings.json`.
 
 ### As a service on Linux (systemd user unit)
 
@@ -841,12 +873,14 @@ uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade
 It stops the task, upgrades the package (`uv tool upgrade`, else a reinstall) and runs the
 new `agent-bridge setup`, which starts it again; the agents keep running in herdr, but the
 gateway can't reach them until then. Claude Code sessions run the status line relay
-(`agent-bridge-statusline`) from the install on every render, so first it takes the relay
-out of each Claude config whose status line runs it (the agents' configs, and the default
-one if you put it there by hand), waits up to 5 minutes for the status lines being shown to
-finish, and puts back exactly what each config had before setup runs, or when anything
-stops the upgrade. It refuses, with agent-bridge started again, while
-another program still runs from the install (an `agent-bridge check` in another terminal).
+(`agent-bridge-statusline`) from the install on every render, and agent-bridge's hooks
+(`agent-bridge-hook`) on every prompt and at every turn's end, so first it takes the relay
+and the hooks out of each Claude config that runs them (the agents' configs, and the
+default one if you put them there by hand), waits up to 5 minutes for the status lines
+being shown and the hooks under way to finish, and puts back exactly what each config had
+before setup runs, or when anything stops the upgrade. It refuses, with agent-bridge
+started again, while another program still runs from the install (an `agent-bridge check`
+in another terminal).
 If the upgrade fails and the old version is still there, it sets that one up again. Keep
 `@latest`: without it uvx runs the installed copy, which can't replace itself. To let an
 agent upgrade the host, allow it exactly that command.
@@ -917,10 +951,10 @@ uv tool uninstall claude-remote-mcp-agent-bridge
 ### When it's stopped or removed
 
 While agent-bridge is stopped, mcp-gateway answers every tool call with "The agent host
-is not reachable", and the agents in herdr keep running untouched. Uninstalling leaves
-behind any folder-trust entries agent-bridge added to the agents' Claude configs
-(`<config dir>/.claude.json`) and herdr's Claude hook in their `settings.json`; both can
-stay. To retire the whole setup, also
+is not reachable", and the agents in herdr keep running untouched. Uninstalling takes
+agent-bridge's own hooks out of the agents' `settings.json` and leaves behind any
+folder-trust entries it added to their Claude configs (`<config dir>/.claude.json`) and
+herdr's Claude hook; both can stay. To retire the whole setup, also
 [uninstall mcp-gateway](https://github.com/placheckij/claude-remote-mcp/blob/main/mcp-gateway/README.md#stop-restart-uninstall) and remove the
 connector in claude.ai.
 

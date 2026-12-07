@@ -58,6 +58,47 @@ def test_an_operation_runs_on_a_fleet_alone(fleet: Fleet, hosts: Hosts) -> None:
     assert hosts.fakes["mac"].requests[-1].url.params["lines"] == "5"
 
 
+def test_read_output_asks_for_no_source_by_default(fleet: Fleet, hosts: Hosts) -> None:
+    hosts.route(
+        "mac",
+        "GET",
+        "/agents/w1:p1/output",
+        httpx.Response(200, json={"text": "Done.", "truncated": False}),
+    )
+    run(ReadOutput(fleet).run("w1:p1", 20))
+    assert dict(hosts.fakes["mac"].requests[-1].url.params) == {"lines": "20"}
+
+
+def test_read_output_with_terminal_asks_for_the_recent_screen(
+    fleet: Fleet, hosts: Hosts
+) -> None:
+    hosts.route(
+        "mac",
+        "GET",
+        "/agents/w1:p1/output",
+        httpx.Response(
+            200, json={"text": "Done.", "truncated": False, "source": "screen"}
+        ),
+    )
+    reply = run(ReadOutput(fleet).run("w1:p1", 20, terminal=True))
+    assert reply == "Done."
+    assert dict(hosts.fakes["mac"].requests[-1].url.params) == {
+        "lines": "20",
+        "source": "recent",
+    }
+
+
+def test_an_output_without_a_source_is_still_read(fleet: Fleet, hosts: Hosts) -> None:
+    # An older agent-bridge sends no source field.
+    hosts.route(
+        "mac",
+        "GET",
+        "/agents/w1:p1/output",
+        httpx.Response(200, json={"text": "Done.", "truncated": False}),
+    )
+    assert run(ReadOutput(fleet).run("w1:p1")) == "Done."
+
+
 def test_a_bridge_error_is_a_refusal_with_its_text(fleet: Fleet, hosts: Hosts) -> None:
     hosts.route(
         "mac",

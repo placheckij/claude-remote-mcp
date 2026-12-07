@@ -1914,6 +1914,28 @@ def test_upgrade_finds_the_status_line_relays_running_from_the_install(
     ]
 
 
+def test_a_running_hook_counts_as_a_relay(host: FakeWindows) -> None:
+    environment, programs = upgrade_paths(host)
+    hook = str(host.bin / "agent-bridge-hook.exe")
+    python = str(environment / "Scripts" / "python.exe")
+    host.processes_ += [
+        (Listener(6000, "agent-bridge-hook.exe", hook, hook), 0),
+        (Listener(6001, "python.exe", f'"{python}" "{hook}"', python), 0),
+        # Not ours: another install's hook.
+        (
+            Listener(
+                6002, "agent-bridge-hook.exe", "x", r"C:\other\agent-bridge-hook.exe"
+            ),
+            0,
+        ),
+    ]
+
+    assert windows.relays(host, environment, [*programs, hook]) == [
+        "agent-bridge-hook.exe (PID 6000)",
+        "python.exe (PID 6001)",
+    ]
+
+
 def test_upgrade_stops_the_task_and_its_bridge_and_leaves_it_disabled(
     host: FakeWindows, capsys
 ) -> None:

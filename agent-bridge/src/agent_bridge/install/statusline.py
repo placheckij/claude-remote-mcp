@@ -67,7 +67,7 @@ def install(config_dir: Path, relay: PurePath) -> str:
     if is_default_config(config_dir):
         raise ValueError(f"refusing to edit the default Claude config in {config_dir}")
     word = relay_word(relay)
-    path, settings = _load(config_dir)
+    path, settings = load(config_dir)
     status = settings.get("statusLine")
     if status is None:
         status = {"type": "command"}
@@ -81,14 +81,14 @@ def install(config_dir: Path, relay: PurePath) -> str:
     if command == current:
         return "already"
     settings["statusLine"] = {**status, "type": "command", "command": command}
-    _write(path, settings)
+    write(path, settings)
     return "written"
 
 
 def remove(config_dir: Path) -> bool:
     """Put back the statusLine the relay wraps (none, if there wasn't one). Returns True if it
     wrote. Raises OSError, or ValueError for a settings.json that isn't JSON."""
-    path, settings = _load(config_dir)
+    path, settings = load(config_dir)
     status = settings.get("statusLine")
     if not isinstance(status, dict):
         return False
@@ -100,7 +100,7 @@ def remove(config_dir: Path) -> bool:
         settings["statusLine"] = {**status, "command": inner}
     else:
         del settings["statusLine"]
-    _write(path, settings)
+    write(path, settings)
     return True
 
 
@@ -120,7 +120,7 @@ def pause(config_dir: Path, ours: Callable[[str], bool]) -> Paused | None:
     install's (given its path as the command has it). The default config too, where the relay
     may have been put by hand: `resume` puts back exactly what was there. None when there is no
     such relay. Raises OSError, or ValueError for a settings.json that isn't JSON."""
-    path, settings = _load(config_dir)
+    path, settings = load(config_dir)
     status = settings.get("statusLine")
     if not isinstance(status, dict) or not isinstance(
         command := status.get("command"), str
@@ -135,7 +135,7 @@ def pause(config_dir: Path, ours: Callable[[str], bool]) -> Paused | None:
         del settings["statusLine"]
     else:
         settings["statusLine"] = instead
-    _write(path, settings)
+    write(path, settings)
     return Paused(path, status, instead)
 
 
@@ -143,14 +143,14 @@ def resume(paused: Paused) -> bool:
     """Put back the statusLine `pause` took the relay out of. False, leaving it, when it was
     changed since; True when it is back, also when something else put it back. Raises OSError,
     or ValueError for a settings.json that isn't JSON."""
-    path, settings = _load(paused.path.parent)
+    path, settings = load_file(paused.path)
     current = settings.get("statusLine")
     if current == paused.status:
         return True
     if current != paused.instead:
         return False
     settings["statusLine"] = paused.status
-    _write(path, settings)
+    write(path, settings)
     return True
 
 
@@ -158,9 +158,13 @@ def _unquoted(word: str) -> str:
     return shlex.split(word)[0] if word.startswith("'") else word
 
 
-def _load(config_dir: Path) -> tuple[Path, dict]:
+def load(config_dir: Path) -> tuple[Path, dict]:
     # Resolved, so a symlinked file is updated where it lives instead of being replaced by a copy.
-    path = (config_dir / SETTINGS).resolve()
+    return load_file((config_dir / SETTINGS).resolve())
+
+
+def load_file(path: Path) -> tuple[Path, dict]:
+    """The settings in `path`, a file `load` resolved (its name may differ from SETTINGS)."""
     try:
         # UTF-8 as Claude Code writes it, whatever the system's code page.
         settings = json.loads(path.read_text(encoding="utf-8"))
@@ -173,7 +177,7 @@ def _load(config_dir: Path) -> tuple[Path, dict]:
     return path, settings
 
 
-def _write(path: Path, settings: dict) -> None:
+def write(path: Path, settings: dict) -> None:
     # Running Claude sessions read this file; write a sibling and rename so a reader never sees
     # a half-written one.
     write_atomic(

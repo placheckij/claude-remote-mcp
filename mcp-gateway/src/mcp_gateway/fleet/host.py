@@ -156,8 +156,8 @@ class AgentHandle:
     async def send_keys(self, keys: list[str]) -> None:
         await self._bridge.send_keys(self.bare, keys)
 
-    async def read_output(self, lines: int) -> Output:
-        return await self._bridge.read_output(self.bare, lines)
+    async def read_output(self, lines: int, source: str | None = None) -> Output:
+        return await self._bridge.read_output(self.bare, lines, source)
 
     async def details(self) -> AgentDetails:
         return _shown(self.host, await self._bridge.get_agent(self.bare))

@@ -1,0 +1,10 @@
+{
+  "session_id": "f9e48fa6-b185-40ed-80b1-12be9db6643d",
+  "transcript_path": "/home/me/.claude-agents/projects/-home-me-projects-webapp/f9e48fa6-b185-40ed-80b1-12be9db6643d.jsonl",
+  "cwd": "/home/me/projects/webapp",
+  "scratchpad_dir": "/tmp/claude/scratchpad",
+  "prompt_id": "89937973-794f-42d9-ba8f-bb6fd323b017",
+  "permission_mode": "auto",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "Run the shell command `sleep 12`, then reply with exactly: First done. Which one next?"
+}

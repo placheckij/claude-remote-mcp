@@ -126,10 +126,13 @@ class AgentBridge:
         agent = await self._request("GET", f"/agents/{agent_id}")
         return _parsed(AgentDetails, agent)
 
-    async def read_output(self, agent_id: str, lines: int) -> Output:
-        output = await self._request(
-            "GET", f"/agents/{agent_id}/output", params={"lines": lines}
-        )
+    async def read_output(
+        self, agent_id: str, lines: int, source: str | None = None
+    ) -> Output:
+        params: dict[str, str | int] = {"lines": lines}
+        if source is not None:
+            params["source"] = source
+        output = await self._request("GET", f"/agents/{agent_id}/output", params=params)
         return _parsed(Output, output)
 
     async def prompt(

@@ -10,6 +10,7 @@ from agent_bridge.install.common import Refused
 from agent_bridge.install.windows.model import Listener, System
 from agent_bridge.install.windows.service import WindowsService
 from agent_bridge.install.windows.tasks import TASK, Task
+from agent_bridge.turns.hook import HOOK
 
 
 def stop_for_upgrade(
@@ -57,8 +58,8 @@ def stop_for_upgrade(
 def relays(
     system: System, environment: Path | None, programs: Iterable[str]
 ) -> list[str]:
-    """The status line relays running from the install, "name (PID n)" each: the relay's own
-    program, and the Python it runs in."""
+    """The status line relays and agent-bridge-hook programs running from the install, "name
+    (PID n)" each: the program itself, and the Python it runs in."""
     resolved = (
         None if environment is None else os.path.normcase(os.path.realpath(environment))
     )
@@ -67,9 +68,10 @@ def relays(
         f"{process.name} (PID {process.pid})"
         for process in system.processes()
         if _runs_from(process, resolved, programs)
-        and (
-            PureWindowsPath(process.path).stem.lower() == RELAY
-            or RELAY in process.command_line.lower()
+        and any(
+            PureWindowsPath(process.path).stem.lower() == name
+            or name in process.command_line.lower()
+            for name in (RELAY, HOOK)
         )
     ]
 

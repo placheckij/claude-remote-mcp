@@ -77,10 +77,12 @@ class StartedAgent(Agent):
 
 
 class Output(_Answer):
-    """GET /agents/{id}/output: the terminal's last lines."""
+    """GET /agents/{id}/output: an agent's reply or its terminal's last lines."""
 
     text: str
     truncated: bool
+    # "reply" or "screen"; an older agent-bridge sends none.
+    source: str | None = None
 
 
 class ApprovalOption(_Answer):

@@ -1,7 +1,10 @@
-"""The API layer: each domain error's HTTP status, code and text, and the prompt result."""
+"""The API layer: each domain error's HTTP status, code and text, the prompt result, and
+where output comes from."""
 
+import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -31,8 +34,12 @@ from agent_bridge.api.errors import (
     status_of,
 )
 from agent_bridge.api.schemas import Approval, ApprovalOption, PromptResult
-from agent_bridge.herdr import HerdrError
+from agent_bridge.app import create_app
+from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.screen import ApprovalPrompt, Option
+from agent_bridge.settings import Settings
+from agent_bridge.turns import hook
+from fakes import FakeRunner, ok
 
 PROMPT = ApprovalPrompt(
     question="Bash\nls\nDo you want to proceed?",
@@ -243,3 +250,72 @@ def test_the_domain_imports_no_web_framework() -> None:
     )
 
     subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
+
+
+# --- Where output comes from ------------------------------------------------------------
+
+TOKEN = "t" * 32
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+STOP = (Path(__file__).parent / "hooks" / "stop.json").read_bytes()
+REPLY = json.loads(STOP)["last_assistant_message"]
+
+
+def stopped_agent(root: Path, status: str) -> dict:
+    """An agent whose Stop hook saved a reply."""
+    hook.record(STOP, root / ".claude-agents", "w1:p1", 100.0)
+    return {
+        "agent": "claude",
+        "agent_status": status,
+        "cwd": str(root),
+        "pane_id": "w1:p1",
+        "workspace_id": "w1",
+        "agent_session": {"kind": "id", "value": json.loads(STOP)["session_id"]},
+    }
+
+
+def output_client(root: Path, runner: FakeRunner) -> TestClient:
+    settings = Settings(
+        token=TOKEN,
+        allowed_roots=(root.resolve(),),
+        claude_config_dir=root / ".claude-agents",
+    )
+    return TestClient(create_app(settings, Herdr(runner=runner)))
+
+
+@pytest.mark.parametrize(
+    ("status", "text", "source"),
+    [("idle", REPLY, "reply"), ("working", "on screen", "screen")],
+)
+def test_output_says_where_it_came_from(
+    tmp_path: Path, status: str, text: str, source: str
+) -> None:
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": stopped_agent(tmp_path, status)}),
+            ("agent", "read"): (0, "on screen\n", ""),
+        }
+    )
+
+    response = output_client(tmp_path, runner).get("/agents/w1:p1/output", headers=AUTH)
+
+    assert response.json() == {"text": text, "truncated": False, "source": source}
+
+
+@pytest.mark.parametrize("source", ["visible", "recent", "recent-unwrapped"])
+def test_output_with_a_source_never_returns_the_reply(
+    tmp_path: Path, source: str
+) -> None:
+    stopped_agent(tmp_path, "idle")
+    runner = FakeRunner({("agent", "read"): (0, "on screen\n", "")})
+
+    response = output_client(tmp_path, runner).get(
+        f"/agents/w1:p1/output?source={source}", headers=AUTH
+    )
+
+    assert response.json() == {
+        "text": "on screen",
+        "truncated": False,
+        "source": "screen",
+    }
+    # Exactly the calls made before replies: herdr isn't asked for the agent.
+    assert runner.called("agent", "get") == []

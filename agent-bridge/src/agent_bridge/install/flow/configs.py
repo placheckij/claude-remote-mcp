@@ -1,5 +1,5 @@
 """What setup changes in herdr's and Claude's configs: herdr's own resume, herdr's
-Claude hook, and the status line relay."""
+Claude hook, the status line relay and agent-bridge's own hooks."""
 
 import shlex
 import sys
@@ -10,7 +10,7 @@ from agent_bridge.context.relay import RELAY
 from agent_bridge.infra.exit_codes import ExitCode
 from agent_bridge.infra.paths import Paths
 from agent_bridge.infra.platform import Os, current
-from agent_bridge.install import statusline
+from agent_bridge.install import claude_hooks, statusline
 from agent_bridge.install.flow.config import InstallConfig
 from agent_bridge.install.flow.model import System
 from agent_bridge.install.herdr_config import (
@@ -19,6 +19,7 @@ from agent_bridge.install.herdr_config import (
     turn_off_resume,
     undo_resume,
 )
+from agent_bridge.turns.hook import HOOK
 
 HOOK_MISSING = (
     "warning: herdr's Claude hook isn't in the default Claude config, so agents started there by hand come "
@@ -130,6 +131,51 @@ def remove_context_relay(configs: Iterable[Path]) -> None:
             print(
                 f"warning: couldn't take agent-bridge's status line relay out of {config_dir} ({_reason(error)}); "
                 f"put your statusLine command back in {config_dir / statusline.SETTINGS}",
+                file=sys.stderr,
+            )
+
+
+def hook_program(command: str) -> Path:
+    """agent-bridge-hook, installed beside the agent-bridge that was run."""
+    name = HOOK + (".exe" if current() is Os.WINDOWS else "")
+    return Path(command).with_name(name)
+
+
+def turn_hooks(config: InstallConfig, system: System) -> None:
+    """The agents' configs run agent-bridge-hook on each prompt and each stop, so a finished
+    agent's reply and question come from Claude Code itself. Only warns: agents' replies are
+    read from the screen without."""
+    program = hook_program(system.command())
+    if not program.is_file():
+        print(
+            f"warning: {program} is missing, so agent-bridge reads agents' replies from the screen; "
+            "reinstall agent-bridge",
+            file=sys.stderr,
+        )
+        return
+    for config_dir in hook_config_dirs(config.values()):
+        try:
+            if claude_hooks.install(config_dir, program) == "written":
+                print(
+                    f"{HOOK} is registered in {config_dir / statusline.SETTINGS} for agents' turns"
+                )
+        except (OSError, ValueError) as error:
+            print(
+                f"warning: couldn't register {HOOK} in {config_dir} ({_reason(error)}), so agent-bridge "
+                "reads replies of agents started there from the screen",
+                file=sys.stderr,
+            )
+
+
+def remove_turn_hooks(configs: Iterable[Path]) -> None:
+    for config_dir in configs:
+        try:
+            if claude_hooks.remove(config_dir):
+                print(f"Took {HOOK} out of {config_dir / statusline.SETTINGS}")
+        except (OSError, ValueError) as error:
+            print(
+                f"warning: couldn't take {HOOK} out of {config_dir} ({_reason(error)}); remove its "
+                f"entries from the hooks in {config_dir / statusline.SETTINGS}",
                 file=sys.stderr,
             )
 

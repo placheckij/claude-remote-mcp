@@ -8,6 +8,7 @@ from agent_bridge.screen import (
     Option as ApprovalOption,
     last_lines,
     last_question,
+    question_of,
     read_approval,
 )
 
@@ -401,3 +402,53 @@ def test_approval_from_prompt() -> None:
         "question": "Do you want to proceed?",
         "options": [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}],
     }
+
+
+def test_a_reply_ending_in_a_question_asks_it():
+    assert (
+        question_of("Done with the first part.\n\nWhich one do you want?")
+        == "Which one do you want?"
+    )
+
+
+def test_a_reply_ending_in_a_statement_asks_nothing():
+    assert question_of("Which one?\n\nI picked the first.") is None
+
+
+def test_a_question_mark_inside_a_url_is_no_question():
+    assert question_of("See https://example.com/?q=1 for more") is None
+
+
+def test_a_long_closing_paragraph_is_cut_to_its_last_question():
+    reply = (
+        "Intro.\n\n"
+        + "It builds fine and the tests pass. " * 12
+        + "Which one first? Or shall I stop?"
+    )
+    assert question_of(reply) == "Or shall I stop?"
+
+
+def test_a_list_item_question_loses_its_dash():
+    assert question_of("Options:\n\n- Shall I go on?") == "Shall I go on?"
+
+
+@pytest.mark.parametrize(
+    ("line", "asked"),
+    [
+        ("**Deploy now?**", "Deploy now?"),
+        ("__Should I deploy now?__", "Should I deploy now?"),
+        ("_Proceed?_", "Proceed?"),
+        ("* Shall I go on?", "Shall I go on?"),
+        ("2. Shall I **really** go on?", "Shall I really go on?"),
+        ("> Shall I go on?", "Shall I go on?"),
+        ("## Next: shall I go on?", "Next: shall I go on?"),
+        ("Rename snake_case_name to `a_b`?", "Rename snake_case_name to `a_b`?"),
+        ("Is 2 * 3 * 4 right?", "Is 2 * 3 * 4 right?"),
+    ],
+)
+def test_a_replys_question_loses_its_markdown(line: str, asked: str):
+    assert question_of(f"Done.\n\n{line}") == asked
+
+
+def test_an_empty_reply_asks_nothing():
+    assert question_of("") is None

@@ -562,7 +562,7 @@ def test_resume_of_a_status_line_already_back_writes_nothing(
     assert paused is not None
     write_settings(config, before)
     written = []
-    monkeypatch.setattr(statusline, "_write", lambda path, value: written.append(path))
+    monkeypatch.setattr(statusline, "write", lambda path, value: written.append(path))
 
     assert statusline.resume(paused)
     assert written == []

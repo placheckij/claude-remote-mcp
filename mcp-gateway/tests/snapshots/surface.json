@@ -1,5 +1,5 @@
 {
-  "instructions": "Controls the user's Claude Code agents running on their agent hosts (via herdr). The user is\noften driving and talking by voice: keep replies short and speakable, never read out\nlong code or logs, and summarize what an agent did instead.\n\nTypical flow: list_agents \u2192 send_prompt to an agent (waits for it to finish) \u2192\nread_output for more detail. If the agent is still working when the wait ends, call\nwait_for_agent to keep waiting instead of re-reading its output. If an agent's status is\n\"waiting for an answer\", it ended its turn with the question shown after \"Asked:\": tell\nthe user, and send their answer with send_prompt. If an agent's status is\n\"blocked\" it is waiting for an approval: read the question with read_output, tell the\nuser, and answer with answer_agent (with wait_seconds to wait for the result) only after\nthe user decides. Each wait lasts at most 20 seconds; for longer work call\nwait_for_agent again. If a call fails without saying why, it may still have gone through:\ncheck with read_output before sending the same prompt again. Agent ids look like \"w1:p1\",\nor \"mac/w1:p1\" with the host in front when several hosts are set up. send_prompt needs a\nsender: \"owner\" for the user in the Claude app; a Claude Code agent gives its own agent id,\nand its prompt is not waited for but queued if the other agent is busy.\nemergency_broadcast only when one prompt must reach a whole group of agents at once (all,\na project's or a host's); never to message one agent. Pass sender on every other call too,\nin the same form: it only records who asked.\nAgent hosts: mac.\n",
+  "instructions": "Controls the user's Claude Code agents running on their agent hosts (via herdr). The user is\noften driving and talking by voice: keep replies short and speakable, never read out\nlong code or logs, and summarize what an agent did instead.\n\nTypical flow: list_agents \u2192 send_prompt to an agent (waits for it to finish) \u2192\nread_output with terminal=true for more detail (earlier messages, tool output). If the\nagent is still working when the wait ends, call wait_for_agent to keep waiting instead of\nre-reading its output. If an agent's status is \"waiting for an answer\", it ended its turn\nwith the question shown after \"Asked:\": tell the user, and send their answer with\nsend_prompt. If an agent's status is \"blocked\" it is waiting for an approval: read the\nquestion with read_output, tell the user, and answer with answer_agent (with wait_seconds\nto wait for the result) only after the user decides. Each wait lasts at most\n20 seconds; for longer work call wait_for_agent again. If a call fails\nwithout saying why, it may still have gone through: check with read_output terminal=true\nbefore sending the same prompt again. Agent ids look like \"w1:p1\",\nor \"mac/w1:p1\" with the host in front when several hosts are set up. send_prompt needs a\nsender: \"owner\" for the user in the Claude app; a Claude Code agent gives its own agent id,\nand its prompt is not waited for but queued if the other agent is busy.\nemergency_broadcast only when one prompt must reach a whole group of agents at once (all,\na project's or a host's); never to message one agent. Pass sender on every other call too,\nin the same form: it only records who asked.\nAgent hosts: mac.\n",
   "tools": [
     {
       "annotations": {
@@ -149,7 +149,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read the latest lines of an agent's terminal (its recent answer or question).",
+      "description": "Read an agent's final reply once it has finished, or the latest lines of its\nterminal while it works or with terminal=true.",
       "inputSchema": {
         "properties": {
           "agent_id": {
@@ -160,7 +160,7 @@
           },
           "lines": {
             "default": 20,
-            "description": "How many recent lines.",
+            "description": "How many recent lines (the terminal only).",
             "maximum": 60,
             "minimum": 1,
             "title": "Lines",
@@ -170,6 +170,12 @@
             "default": null,
             "description": "\"owner\" when a person asked for this in the Claude app, or your own agent id if you are a Claude Code agent, as for send_prompt. It only records who asked.",
             "title": "Sender"
+          },
+          "terminal": {
+            "default": false,
+            "description": "Read the terminal instead of the agent's final reply: earlier messages and tool output.",
+            "title": "Terminal",
+            "type": "boolean"
           }
         },
         "required": [
@@ -211,7 +217,7 @@
           },
           "lines": {
             "default": 20,
-            "description": "Output lines to return.",
+            "description": "Output lines to return (the terminal only).",
             "maximum": 60,
             "minimum": 1,
             "title": "Lines",
@@ -345,7 +351,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Wait until an agent finishes its current work or needs an approval, then return\nits status and latest output. Returns at once if it is already idle or done.",
+      "description": "Wait until an agent finishes its current work or needs an approval, then return\nits status and its reply (its latest output if it is still working). Returns at\nonce if it is already idle or done.",
       "inputSchema": {
         "properties": {
           "agent_id": {
@@ -356,7 +362,7 @@
           },
           "lines": {
             "default": 20,
-            "description": "Output lines to return.",
+            "description": "Output lines to return (the terminal only).",
             "maximum": 60,
             "minimum": 1,
             "title": "Lines",
@@ -425,7 +431,7 @@
           },
           "lines": {
             "default": 20,
-            "description": "Output lines to return.",
+            "description": "Output lines to return (the terminal only).",
             "maximum": 60,
             "minimum": 1,
             "title": "Lines",
