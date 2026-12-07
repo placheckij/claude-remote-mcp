@@ -6,7 +6,7 @@ from pathlib import Path
 
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import FINISHED, HerdrPane, ProcessInfo
-from agent_bridge.restore.plan import hook_session, session_in
+from agent_bridge.restore.plan import hook_names_session, session_in
 from agent_bridge.restore.probe import (
     names_conversation,
     runs_by_command_line,
@@ -46,7 +46,7 @@ async def unclassified(
         unread_agent = (
             pane.agent == "claude"
             and pane_id not in state.live
-            and session_in(pane, state) is None
+            and not hook_names_session(pane)
         )
         if pane.agent and not unread_agent:
             continue
@@ -116,7 +116,7 @@ async def resumed_since(
             # restore, it would be gone: that close failed, and something new runs in it.
             state.changed_pane(index, pane)
             fresh.add(pane.terminal_id)
-        elif pane.agent and hook_session(pane) is not None:
+        elif pane.agent and hook_names_session(pane):
             # herdr's hook says which conversation it runs, and that hasn't changed. Not a
             # restored shell's: it keeps the session it last ran.
             continue
@@ -163,7 +163,7 @@ async def resumed_since(
             return pane, None
         if (
             unread(info)
-            and hook_session(pane) is None
+            and not hook_names_session(pane)
             and unsure is None
             and Path(pane.cwd) == Path(entry.cwd)
         ):

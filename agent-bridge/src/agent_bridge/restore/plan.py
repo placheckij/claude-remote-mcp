@@ -110,9 +110,9 @@ def label(entry: SavedAgent) -> str:
     return entry.name or entry.cwd
 
 
-def hook_session(pane: HerdrPane) -> str | None:
-    """The conversation herdr's hook gives for the pane, if any."""
-    return pane.session_id()
+def hook_names_session(pane: HerdrPane) -> bool:
+    """Whether herdr's hook says which conversation the pane runs, by id or otherwise."""
+    return pane.agent_session is not None and pane.agent_session.value is not None
 
 
 def session_in(pane: HerdrPane, view: RunView) -> str | None:
@@ -121,7 +121,7 @@ def session_in(pane: HerdrPane, view: RunView) -> str | None:
     running = view.live.get(pane.pane_id)
     if running is not None:
         return running.session_id
-    return hook_session(pane)
+    return pane.session_id()
 
 
 def _conversation_stopped(
