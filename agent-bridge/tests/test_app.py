@@ -2064,7 +2064,11 @@ def test_a_prompt_from_an_agent_to_a_working_agent_is_queued(root: Path) -> None
         ["agent", "prompt", "w1:p1", "[from mac/w2:p1] status?"]
     ]
     assert runner.called("agent", "read") == []
-    assert [call[:2] for call in runner.calls if call[:2] != ["agent", "get"]] == [
+    assert [
+        call[:2]
+        for call in runner.calls
+        if call[:2] not in (["agent", "get"], ["agent", "read"])
+    ] == [
         ["agent", "prompt"],
         ["agent", "wait"],
     ]
@@ -2168,6 +2172,7 @@ def test_an_agents_prompt_typed_is_reported_delivered_even_if_herdr_then_fails(
                 {"agent": agent(status=status, cwd=str(root / "project"))}
             ),
             ("agent", "prompt"): ok({}),
+            ("agent", "read"): (0, "", ""),
             ("agent", "wait"): err("cli_failed"),
         }
     )
@@ -2200,6 +2205,9 @@ def test_two_agents_prompts_to_one_agent_are_typed_one_after_the_other(
             return ok({})
         if args[:2] == ["agent", "wait"]:
             return ok({"agent": agent(status="working")})
+        # Checked for a dialog while idle.
+        if args[:2] == ["agent", "read"]:
+            return (0, "", "")
         raise AssertionError(f"unexpected herdr call: {args}")
 
     settings = Settings(
@@ -2238,6 +2246,7 @@ def test_a_prompt_from_an_agent_to_an_idle_agent_returns_once_it_starts(
                 {"agent": agent(status="idle", cwd=str(root / "project"))}
             ),
             ("agent", "prompt"): ok({}),
+            ("agent", "read"): (0, "", ""),
             ("agent", "wait"): ok({"agent": agent(status="working")}),
         }
     )
@@ -2263,7 +2272,11 @@ def test_a_prompt_from_an_agent_to_an_idle_agent_returns_once_it_starts(
             "5000",
         ]
     ]
-    assert [call[:2] for call in runner.calls if call[:2] != ["agent", "get"]] == [
+    assert [
+        call[:2]
+        for call in runner.calls
+        if call[:2] not in (["agent", "get"], ["agent", "read"])
+    ] == [
         ["agent", "prompt"],
         ["agent", "wait"],
     ]
@@ -2279,6 +2292,7 @@ def test_an_idle_agent_that_doesnt_start_on_an_agents_prompt_is_reported_unconfi
                 {"agent": agent(status="idle", cwd=str(root / "project"))}
             ),
             ("agent", "prompt"): ok({}),
+            ("agent", "read"): (0, "", ""),
             ("agent", "wait"): err("timeout"),
         }
     )
@@ -2300,7 +2314,7 @@ def test_an_agent_that_goes_straight_to_an_approval_on_an_agents_prompt_says_so(
             ),
             ("agent", "prompt"): ok({}),
             ("agent", "wait"): ok({"agent": agent(status="blocked")}),
-            ("agent", "read"): (0, PERMISSION, ""),
+            ("agent", "read"): [(0, "", ""), (0, PERMISSION, "")],
         }
     )
     body = (
@@ -2331,6 +2345,9 @@ def test_an_owners_prompt_while_an_agents_prompt_is_typed_is_refused(
             return ok({})
         if args[:2] == ["agent", "wait"]:
             return ok({"agent": agent(status="working")})
+        # Checked for a dialog while idle.
+        if args[:2] == ["agent", "read"]:
+            return (0, "", "")
         raise AssertionError(f"unexpected herdr call: {args}")
 
     settings = Settings(
@@ -2370,6 +2387,9 @@ def test_an_agents_prompt_after_the_owners_turn_ended_is_sent_not_queued(
             return ok({"agent": agent(status="done", cwd=str(root / "project"))})
         if args[:2] == ["agent", "prompt"] and "--wait" in args:
             return ok({"agent": agent(status="done")})
+        # Checked for a dialog before typing: answered at once, unlike the output read.
+        if args[:2] == ["agent", "read"] and args[4] == "60" and args[6] == "visible":
+            return 0, "", ""
         if args[:2] == ["agent", "read"]:
             turn_over.set()
             await release.wait()
@@ -2639,6 +2659,9 @@ def test_cancelling_a_start_still_closes_its_workspace(root: Path) -> None:
         if args[:2] == ["workspace", "close"]:
             closed.append(args[2])
             return ok({"type": "ok"})
+        # Checked for a dialog while idle.
+        if args[:2] == ["agent", "read"]:
+            return (0, "", "")
         raise AssertionError(f"unexpected herdr call: {args}")
 
     settings = Settings(
@@ -3167,3 +3190,62 @@ def test_a_refusal_whose_screen_cant_be_read_has_no_approval(root: Path) -> None
     assert response.status_code == 409
     error = response.json()["error"]
     assert error["code"] == "agent_blocked" and "approval" not in error
+
+
+# Claude Code's own dialog under a finished turn (issue 141); herdr calls the agent done.
+DIALOG = (Path(__file__).parent / "screens" / "linux-dialog.txt").read_text(
+    encoding="utf-8"
+)
+
+
+def test_a_dialog_under_a_finished_turn_shows_the_agent_blocked(root: Path) -> None:
+    runner = FakeRunner(
+        {
+            ("agent", "list"): ok({"agents": [agent(status="done")]}),
+            ("agent", "read"): (0, DIALOG, ""),
+        }
+    )
+    listed = client(runner, root).get("/agents", headers=AUTH).json()
+    assert (listed[0]["status"], listed[0]["question"]) == ("blocked", None)
+
+
+def test_a_prompt_to_an_agent_showing_a_dialog_is_refused_without_typing(
+    root: Path,
+) -> None:
+    # Enter would pick the dialog's highlighted option, and the text would be lost.
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok(
+                {"agent": agent(status="done", cwd=str(root / "project"))}
+            ),
+            ("agent", "read"): (0, DIALOG, ""),
+        }
+    )
+    c = client(runner, root)
+    response = c.post("/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi"})
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "agent_blocked"
+    assert error["approval"]["options"][1] == {"key": "2", "label": "Not now"}
+    sent = c.post(
+        "/agents/w1:p1/prompt", headers=AUTH, json={"text": "hi", "sender": "w2:p1"}
+    )
+    assert sent.json()["error"]["code"] == "agent_blocked"
+    assert runner.called("agent", "prompt") == []
+
+
+def test_a_wait_that_ends_on_a_dialog_reports_the_agent_blocked(root: Path) -> None:
+    runner = FakeRunner(
+        {
+            ("agent", "wait"): ok({"agent": agent(status="done")}),
+            ("agent", "read"): (0, DIALOG, ""),
+        }
+    )
+    body = (
+        client(runner, root)
+        .post("/agents/w1:p1/wait", headers=AUTH, json={"timeout_s": 5})
+        .json()
+    )
+    assert body["agent"]["status"] == "blocked"
+    # The dialog stays in the output: it is where the caller reads it.
+    assert "2. Not now" in body["output"]["text"]

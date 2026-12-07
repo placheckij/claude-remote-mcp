@@ -9,6 +9,7 @@ from agent_bridge.screen import (
     last_lines,
     last_question,
     read_approval,
+    read_dialog,
 )
 
 RULE = "─" * 40
@@ -401,3 +402,33 @@ def test_approval_from_prompt() -> None:
         "question": "Do you want to proceed?",
         "options": [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}],
     }
+
+
+# Rebuilt from issue 141's report, not read from a screen: drawn like a permission prompt.
+DIALOG = screen("linux-dialog")
+
+
+def test_reads_a_dialog_under_a_finished_turn() -> None:
+    dialog = read_dialog(DIALOG)
+    assert dialog is not None
+    assert dialog.question.startswith("Teach auto mode about your environment?")
+    assert [(option.key, option.label) for option in dialog.options] == [
+        ("1", "Yes"),
+        ("2", "Not now"),
+        ("3", "Don't show again"),
+    ]
+
+
+def test_a_dialog_with_a_footer_is_read() -> None:
+    assert read_dialog(DIALOG + " Enter to confirm · Esc to cancel\n") is not None
+
+
+def test_no_dialog_above_the_input_box() -> None:
+    assert read_dialog(SNAPSHOT) is None
+    # A numbered list in the reply, with the input box under it.
+    listed = SNAPSHOT.replace("⏺ 1\n  2   \n  3", "⏺ Pick one:\n  1. Red\n  2. Blue")
+    assert read_dialog(listed) is None
+
+
+def test_a_numbered_list_ending_a_message_is_not_a_dialog() -> None:
+    assert read_dialog("⏺ Pick one:\n  1. Red\n  2. Blue\n") is None

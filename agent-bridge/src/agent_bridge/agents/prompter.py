@@ -9,9 +9,9 @@ from agent_bridge.agents.errors import AgentBlocked, AgentBusy
 from agent_bridge.agents.models import Delivery, MessageType, Output, Prompted, cap
 from agent_bridge.agents.roster import QUESTION_LINES, Roster
 from agent_bridge.herdr import Herdr, HerdrError
-from agent_bridge.herdr.models import AgentStatus, HerdrAgent, HerdrErrorCode
+from agent_bridge.herdr.models import FINISHED, AgentStatus, HerdrAgent, HerdrErrorCode
 from agent_bridge.names import project_of
-from agent_bridge.screen import read_approval
+from agent_bridge.screen import read_approval, read_dialog
 from agent_bridge.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -70,6 +70,8 @@ class Prompter:
             # change state between this check and the prompt; that window is accepted.
             if status == AgentStatus.BLOCKED:
                 raise await self._blocked(agent_id)
+            if status in FINISHED and (dialog := await self._dialog(agent_id)):
+                raise dialog
             # herdr's --wait can't tell turns apart, so it would report the turn already
             # running as this prompt's result.
             if status == AgentStatus.WORKING:
@@ -91,6 +93,8 @@ class Prompter:
             agent = await self.roster.controllable(agent_id)
             if agent.status == AgentStatus.BLOCKED:
                 raise await self._blocked(agent_id)
+            if agent.status in FINISHED and (dialog := await self._dialog(agent_id)):
+                raise dialog
             busy = agent.status == AgentStatus.WORKING
             if not busy and self._locked(self._prompt_locks, agent_id):
                 # The owner's prompt may still be being typed: typing now would interleave
@@ -154,6 +158,19 @@ class Prompter:
             )
             approval = None
         return AgentBlocked(BLOCKED_MESSAGE, approval)
+
+    async def _dialog(self, agent_id: str) -> AgentBlocked | None:
+        """The refusal for a finished agent showing a dialog (screen.read_dialog), which
+        herdr's Enter would answer; None without one, or when the screen can't be read."""
+        try:
+            screen = await self.herdr.read(agent_id, QUESTION_LINES, "visible")
+        except HerdrError:
+            log.warning(
+                "Couldn't read %s's screen for a dialog", agent_id, exc_info=True
+            )
+            return None
+        dialog = read_dialog(screen)
+        return AgentBlocked(BLOCKED_MESSAGE, dialog) if dialog else None
 
     async def _until_started(self, agent_id: str) -> AgentStatus | None:
         """Wait up to herdr's own 5 s window for the agent to start on a prompt: "working",

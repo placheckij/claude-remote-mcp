@@ -125,7 +125,13 @@ async def test_a_command_line_windows_refuses_is_not_reported_as_herdr_missing()
 def test_a_prompt_too_long_for_windows_is_the_callers_to_shorten(
     on_windows: None, tmp_path: Path
 ) -> None:
-    runner = Recorder({("agent", "get"): ok({"agent": idle(str(tmp_path))})})
+    runner = Recorder(
+        {
+            ("agent", "get"): ok({"agent": idle(str(tmp_path))}),
+            # Checked for a dialog before typing: none.
+            ("agent", "read"): (0, "", ""),
+        }
+    )
     settings = Settings(
         token=TOKEN, allowed_roots=(tmp_path.resolve(),), herdr_bin=HERDR_EXE
     )
