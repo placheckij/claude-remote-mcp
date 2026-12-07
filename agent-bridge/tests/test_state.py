@@ -202,27 +202,34 @@ def test_state_is_created_under_the_lock(
         HostStateStore(path).load_or_create()
 
 
-def test_load_or_create_keeps_a_state_made_while_it_waited_for_the_lock(
+def test_load_waits_for_the_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A reader holding the file open makes a locked writer's rename fail on Windows.
     path = tmp_path / "state.json"
-    other = State(bridge_id="2" * 32)
-    real_read = JsonFile.read
-    reads = 0
+    HostStateStore(path).save(State(bridge_id="1" * 32))
+    monkeypatch.setattr(state, "LOCK_WAIT_S", 0)
 
-    def read(self: JsonFile) -> object:
-        nonlocal reads
-        reads += 1
-        if reads == 1:
-            # Another process makes the file between the first read and the lock.
-            path.write_text(other.model_dump_json())
-            return None
-        return real_read(self)
+    with (
+        FileLock(path),
+        pytest.raises(StateError, match=r"Can't read .*held by another process"),
+    ):
+        HostStateStore(path).load()
 
-    monkeypatch.setattr(JsonFile, "read", read)
 
-    assert HostStateStore(path).load_or_create() == other
-    assert State.model_validate_json(path.read_bytes()) == other
+def test_load_without_a_state_folder_makes_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "missing" / "state.json"
+
+    assert HostStateStore(path).load() is None
+    assert not path.parent.exists()
+
+
+def test_load_or_create_keeps_an_existing_state(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    existing = State(bridge_id="2" * 32)
+    HostStateStore(path).save(existing)
+
+    assert HostStateStore(path).load_or_create() == existing
 
 
 def test_a_lock_that_cant_be_made_is_a_state_error(

@@ -657,11 +657,22 @@ def test_unenroll_says_the_gateway_left_when_the_state_cant_be_saved(
     capsys, settings: Path, fake: FakeGateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     enrolled()
+    lock = FileLock(state_path())
+    answer = FakeGateway.__call__
+
+    def left(self: FakeGateway, request: httpx.Request) -> httpx.Response:
+        # Another process takes the lock once the gateway has answered.
+        lock.__enter__()
+        return answer(self, request)
+
     fake.answers[("DELETE", "bridges")] = httpx.Response(204)
+    monkeypatch.setattr(FakeGateway, "__call__", left)
     monkeypatch.setattr("agent_bridge.state.LOCK_WAIT_S", 0)
 
-    with FileLock(state_path()):
+    try:
         code, _, err = run(capsys, "unenroll")
+    finally:
+        lock.__exit__(None, None, None)
 
     assert code == ExitCode.SAVE_FAILED
     assert "no longer has this host" in err

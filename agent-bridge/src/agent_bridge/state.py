@@ -32,7 +32,7 @@ class State(BaseModel):
     gateway: Gateway | None = None
 
 
-# Seconds a write waits for another process's lock on the file.
+# Seconds a read or write waits for another process's lock on the file.
 LOCK_WAIT_S = 10
 
 
@@ -41,16 +41,18 @@ class HostStateStore:
         self.path = path
 
     @contextmanager
-    def _locked(self) -> Iterator[None]:
+    def _locked(self, doing: str = "write") -> Iterator[None]:
         """Holds `<path>.oslock`, so the running bridge and the command line don't write the
-        file over each other."""
+        file over each other, and no reader holds it open while a write renames over it
+        (which fails on Windows)."""
         lock = FileLock(self.path, wait_s=LOCK_WAIT_S)
         try:
             lock.__enter__()
         except OSError as error:
             # A TimeoutError has no strerror; its message names the lock.
             raise StateError(
-                f"Can't write {self.path} ({error.strerror or str(error).rstrip('.')})."
+                f"Can't {doing} {self.path} "
+                f"({error.strerror or str(error).rstrip('.')})."
             ) from None
         try:
             yield
@@ -58,7 +60,14 @@ class HostStateStore:
             lock.__exit__(None, None, None)
 
     def load(self) -> State | None:
-        """The state, or None before there is any."""
+        """The state, or None before there is any. Read under the lock, unless its folder
+        isn't there: then neither is the file, and a read doesn't make the folder."""
+        if not self.path.parent.is_dir():
+            return None
+        with self._locked("read"):
+            return self._read()
+
+    def _read(self) -> State | None:
         try:
             return JsonFile(self.path, State).read()
         except OSError as error:
@@ -70,13 +79,11 @@ class HostStateStore:
 
     def load_or_create(self) -> State:
         """The state, made with a new bridge_id the first time."""
-        state = self.load()
-        if state is None:
-            with self._locked():
-                state = self.load()
-                if state is None:
-                    state = State(bridge_id=uuid.uuid4().hex)
-                    self._write(state)
+        with self._locked():
+            state = self._read()
+            if state is None:
+                state = State(bridge_id=uuid.uuid4().hex)
+                self._write(state)
         return state
 
     def save(self, state: State) -> None:
@@ -90,7 +97,7 @@ class HostStateStore:
         if name == gateway.name:
             return
         with self._locked():
-            state = self.load()
+            state = self._read()
             if state is not None and state.gateway == gateway:
                 self._write(
                     state.model_copy(
@@ -102,7 +109,7 @@ class HostStateStore:
         """Forgets `gateway` after leaving it; left alone if the file has since enrolled
         elsewhere. Matched by address and id, as the running bridge may have renamed it."""
         with self._locked():
-            state = self.load()
+            state = self._read()
             current = state.gateway if state is not None else None
             if (
                 state is not None
