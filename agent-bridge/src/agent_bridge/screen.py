@@ -177,6 +177,11 @@ def _read(
     return lines, _option_block(lines, max(rules, default=None))
 
 
+def is_rule(line: str) -> bool:
+    """Whether a line is a rule of dashes, solid or dotted."""
+    return bool(_ANY_RULE.match(line))
+
+
 def dialog(snapshot: str) -> str:
     """The prompt on screen: the lines under the rule closest above the options. The whole
     snapshot when no options are read or no rule is above them."""

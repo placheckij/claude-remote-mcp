@@ -1,19 +1,20 @@
 """A blocked agent's approval: the screen's, with the question the hook saved in its place
 when the screen shows the same dialog (the hook's file may be from an earlier one).
 
-The dialog shows the same one when its lines, whitespace aside, make up the hook's whole
-command or question (wrapped over lines or not), the file tool's file name at the end of a
-line, or the first string of another tool's input. A prefix or a part of it is another
-dialog: the hook's text would name the wrong command or hide the rest of one."""
+The dialog shows the same one when, whitespace aside, its command between its two rules is
+the hook's whole command; its lines make up the whole question (wrapped over lines or not)
+or the first string of another tool's input; or a line of its own is the file tool's path
+or its end from a folder on. A prefix or a part of it is another dialog: the hook's text would name the wrong
+command or hide the rest of one."""
 
 import json
-import re
 
 from agent_bridge.screen import (
     MAX_QUESTION_CHARS,
     ApprovalPrompt,
     Option,
     dialog,
+    is_rule,
     read_approval,
 )
 from agent_bridge.turns.reader import Turn
@@ -45,10 +46,28 @@ def _run_end(text: str, lines: list[str]) -> int | None:
     return None
 
 
-def _file_shown(name: str, lines: list[str]) -> bool:
-    name = _squeezed(name)
-    return bool(name) and any(
-        line == name or re.search(r"[/\\]" + re.escape(name) + "$", line)
+def _command_shown(command: str, snapshot: str) -> bool:
+    """Some block between two rules of the dialog is the whole command: a block with more
+    lines is another command, and the dialog's start and end are not rules."""
+    target = _squeezed(command)
+    if not target:
+        return False
+    blocks: list[str] | None = None
+    for line in dialog(snapshot).splitlines():
+        if is_rule(line):
+            if blocks is not None and "".join(blocks) == target:
+                return True
+            blocks = []
+        elif blocks is not None:
+            blocks.append(_squeezed(line))
+    return False
+
+
+def _file_shown(path: str, lines: list[str]) -> bool:
+    """Some line is the whole path or its end from a path part on."""
+    path = _squeezed(path)
+    return any(
+        line and (line == path or path.endswith(("/" + line, "\\" + line)))
         for line in lines
     )
 
@@ -69,11 +88,11 @@ def _blocked(turn: Turn, screen: ApprovalPrompt, snapshot: str) -> ApprovalPromp
     )
     if tool == "Bash" and isinstance(command, str):
         detail = command
-        shown = _run_end(command, lines) is not None
+        shown = _command_shown(command, snapshot)
     elif path:
         # The dialog may show the path relative to the folder.
         detail = path
-        shown = _file_shown(re.split(r"[/\\]", path)[-1], lines)
+        shown = _file_shown(path, lines)
     else:
         detail = json.dumps(tool_input, separators=(",", ":"), ensure_ascii=False)
         first = next((v for v in tool_input.values() if isinstance(v, str)), "")

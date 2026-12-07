@@ -404,9 +404,10 @@ file tool's path; any other tool's input as compact JSON. Text over 600 characte
 its start and says how many characters were left out. For a picker with one question, it is
 that question. The options stay the screen's; a picker whose options can't be read from the
 screen gets the file's labels numbered from 1. The hook's text is used only when the dialog
-on screen shows the whole command (or question), whitespace aside, wrapped over lines or
-not; for a file tool, the file's name at the end of a line; for other tools, the input's
-first string. A picker whose options come from the file also needs every label on screen
+on screen shows it, whitespace aside: for Bash, the dialog's command between its two rules
+is the hook's whole command; for a picker, its lines make up the whole question; for a file
+tool, the path, or its end from a folder on, on a line of its own; for
+other tools, the input's first string. A picker whose options come from the file also needs every label on screen
 under the question, in order. Otherwise, and for an agent without hooks, the
 approval is read from the screen. `GET /agents/{id}/output` of a blocked agent stays the
 screen.
