@@ -73,7 +73,20 @@ def last_question(snapshot: str) -> str | None:
         else:
             message.append(line.strip())
         previous = line
-    paragraph = message[-1].removeprefix("- ").strip()
+    return _asked(message[-1])
+
+
+def question_of(reply: str) -> str | None:
+    """The question an agent's final reply ends with, by the rule `last_question`
+    applies to the last paragraph of a screen. The reply is the agent's own message,
+    so its lines are not wrapped by the terminal."""
+    lines = [line.strip() for line in reply.splitlines() if line.strip()]
+    return _asked(lines[-1]) if lines else None
+
+
+def _asked(paragraph: str) -> str | None:
+    """The question the paragraph asks, cut to its last sentence when long."""
+    paragraph = paragraph.removeprefix("- ").strip()
     # "?" ending a sentence, not one inside a URL.
     if not re.search(r"\?[\"')*`]*(\s|$)", paragraph):
         return None
