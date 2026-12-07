@@ -112,7 +112,7 @@ def label(entry: SavedAgent) -> str:
 
 def hook_session(pane: HerdrPane) -> str | None:
     """The conversation herdr's hook gives for the pane, if any."""
-    return pane.session_id(kind_checked=False)
+    return pane.session_id()
 
 
 def session_in(pane: HerdrPane, view: RunView) -> str | None:
