@@ -30,7 +30,7 @@ from agent_bridge.infra.exit_codes import ExitCode, Refused
 from agent_bridge.infra.paths import Paths
 from agent_bridge.install.herdr_config import has_claude_hook
 from agent_bridge.settings import check_name_format, check_token_format
-from agent_bridge.state import HostStateStore
+from agent_bridge.state import HostStateStore, StateError
 
 
 def register(commands: argparse._SubParsersAction) -> None:
@@ -137,7 +137,10 @@ def probe(paths: Paths) -> Iterator[CheckLine]:
     yield CheckLine(
         Mark.OK, f"{GATEWAY_AT} {state.gateway.url} {HAS_THIS_HOST} as {name}"
     )
-    HostStateStore(paths.state_file).rename(state.gateway, name)
+    try:
+        HostStateStore(paths.state_file).rename(state.gateway, name)
+    except StateError as error:
+        yield CheckLine(Mark.NOTE, f"the new name {name} isn't saved", str(error))
 
 
 def _herdr_server(server: ServerStatus, version: str) -> CheckLine:
