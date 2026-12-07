@@ -151,6 +151,10 @@ class Prompter:
         """The refusal for a blocked agent, with what it asks when its screen can be read."""
         try:
             session_id = (await self.herdr.get_agent(agent_id)).session_id()
+        except HerdrError:
+            # The screen's approval doesn't need it.
+            session_id = None
+        try:
             approval = await self.roster.approval(agent_id, session_id)
         except HerdrError:
             log.warning(

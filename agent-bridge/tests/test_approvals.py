@@ -99,7 +99,7 @@ def test_a_picker_asks_its_question_with_the_screens_options() -> None:
 
 
 def test_a_picker_whose_options_cant_be_read_numbers_the_files_labels() -> None:
-    approval = approval_of(asking(colour()), f"{RULE}\n{QUESTION}")
+    approval = approval_of(asking(colour()), f"{RULE}\n{QUESTION}\nRed\nBlue")
     assert approval.question == QUESTION
     assert approval.options == [Option("1", "Red"), Option("2", "Blue")]
 
@@ -172,3 +172,80 @@ def test_json_whose_first_string_is_not_in_the_dialog_is_left_to_the_screen() ->
 def test_a_picker_question_that_is_not_on_screen_is_left_to_the_screen() -> None:
     screen = dialog(" Another question?")
     assert approval_of(asking(colour()), screen) == read_approval(screen)
+
+
+def test_a_command_inside_a_longer_word_on_screen_is_left_to_the_screen() -> None:
+    screen = dialog(" Bash command", " rm -rf tools")
+    assert approval_of(bash("ls"), screen) == read_approval(screen)
+
+
+def test_a_command_that_is_part_of_a_longer_one_is_left_to_the_screen() -> None:
+    screen = dialog(" Bash command", " npm run update")
+    assert approval_of(bash("date"), screen) == read_approval(screen)
+
+
+def test_a_command_the_dialog_shows_with_more_is_left_to_the_screen() -> None:
+    screen = dialog(" Bash command", " git push origin main --force")
+    assert approval_of(bash("git push origin main"), screen) == read_approval(screen)
+
+
+def test_two_commands_with_one_long_start_are_told_apart() -> None:
+    start = "cd /home/me/projects/acme/webapp-backend && "
+    screen = dialog(" Bash command", f" {start}rm -rf .git")
+    assert approval_of(bash(f"{start}git log -5"), screen) == read_approval(screen)
+
+
+def test_a_file_tools_dialog_for_a_bash_command_is_left_to_the_screen() -> None:
+    turn = Turn("blocked", 1.0, tool="Edit", input={"file_path": "/r/src/app.py"})
+    screen = dialog(" Bash command", " python myapp.py --reset-db")
+    assert approval_of(turn, screen) == read_approval(screen)
+
+
+def test_a_stale_picker_over_a_screen_without_options_is_left_to_the_screen() -> None:
+    screen = "\n".join(
+        [
+            f"⎿ · {QUESTION} → Red",
+            RULE,
+            " Bash command",
+            " date",
+            " Do you want to proceed?",
+        ]
+    )
+    assert approval_of(asking(colour()), screen) == read_approval(screen)
+
+
+def test_a_multi_line_command_shown_over_two_lines_is_the_one_shown() -> None:
+    screen = dialog(" Bash command", " echo a", " echo b")
+    approval = approval_of(bash("echo a\necho b"), screen)
+    assert approval.question == "Bash\necho a\necho b"
+
+
+def test_a_path_is_shown_by_its_relative_path_or_its_bare_name() -> None:
+    turn = Turn("blocked", 1.0, tool="Edit", input={"file_path": "/r/src/app.py"})
+    for shown in (" src/app.py", " app.py", " src\\app.py"):
+        approval = approval_of(turn, dialog(" Edit file", shown))
+        assert approval.question == "Edit\n/r/src/app.py"
+
+
+def test_a_file_name_that_only_ends_another_name_is_left_to_the_screen() -> None:
+    turn = Turn("blocked", 1.0, tool="Edit", input={"file_path": "/r/src/app.py"})
+    screen = dialog(" Edit file", " myapp.py")
+    assert approval_of(turn, screen) == read_approval(screen)
+
+
+def test_a_picker_whose_labels_are_not_on_screen_is_left_to_the_screen() -> None:
+    screen = f"{RULE}\n{QUESTION}\nRed"
+    assert approval_of(asking(colour()), screen) == read_approval(screen)
+
+
+def test_a_picker_whose_labels_are_only_above_the_question_is_left_to_the_screen() -> (
+    None
+):
+    screen = f"Red\nBlue\n{RULE}\n{QUESTION}"
+    assert approval_of(asking(colour()), screen) == read_approval(screen)
+
+
+def test_a_picker_with_an_empty_label_is_left_to_the_screen() -> None:
+    screen = f"{RULE}\n{QUESTION}\nRed\nBlue"
+    turn = asking(colour([{"label": ""}, {"label": "Blue"}]))
+    assert approval_of(turn, screen) == read_approval(screen)

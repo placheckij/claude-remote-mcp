@@ -462,6 +462,23 @@ def test_a_blocked_agent_without_a_turn_file_shows_its_screen(tmp_path: Path) ->
     assert result.approval == read_approval(BASH_SCREEN)
 
 
+def test_a_prompt_refused_at_a_blocked_agent_still_carries_the_screens_approval_without_agent_get(
+    tmp_path: Path,
+) -> None:
+    runner = blocked_runner(tmp_path, "blocked")
+    # The roster's status check comes first; only the approval's own lookup fails.
+    runner.responses[("agent", "get")] = [
+        ok({"agent": hooked(tmp_path, "blocked")}),
+        err("pane_not_found"),
+    ]
+    prompter = settled(tmp_path, runner)
+
+    with pytest.raises(AgentBlocked) as refused:
+        asyncio.run(prompter.prompt("w1:p1", "hi", 30, 5))
+
+    assert refused.value.approval == read_approval(BASH_SCREEN)
+
+
 def test_a_prompt_that_ends_idle_has_no_approval(tmp_path: Path) -> None:
     prompter = settled(tmp_path, blocked_runner(tmp_path, "idle", after="idle"))
 

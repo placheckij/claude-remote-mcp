@@ -377,8 +377,7 @@ When the agent's Claude config runs them, each turn is saved to
 `<config dir>/agent-bridge/turns/<session id>.json`: working when Claude Code takes a
 prompt in, ended with its final message when the turn stops. The hook writes only inside a
 herdr pane. A `PermissionRequest` saves `blocked` with the tool and its input, or `asking`
-with the questions for the `AskUserQuestion` picker. Hosts set up before the third event
-need `agent-bridge setup` run again to register it. For an `idle` or `done` agent whose
+with the questions for the `AskUserQuestion` picker. For an `idle` or `done` agent whose
 saved turn ended with a message:
 
 - `GET /agents/{id}/output` without `source`, `/prompt` and `/wait` return that message
@@ -395,6 +394,9 @@ without hooks (`source: "screen"`): a `working` or `blocked` agent, a turn inter
 before it ended, a prompt or wait whose message didn't come in those 2 s, an agent whose
 conversation herdr doesn't know, and an agent with no saved turn, which is read at once.
 
+`agent-bridge setup` adds any of the three hooks a config lacks, so running it again brings
+a config up to date.
+
 A blocked agent's approval (`approval`: in `/prompt`'s `agent_blocked` refusal, and in a
 `/prompt` or `/wait` result that ends `blocked`) is built from the saved turn and the screen.
 Its question is the tool's name and, on the next line, what it would do: Bash's command; a
@@ -402,8 +404,10 @@ file tool's path; any other tool's input as compact JSON. Text over 600 characte
 its start and says how many characters were left out. For a picker with one question, it is
 that question. The options stay the screen's; a picker whose options can't be read from the
 screen gets the file's labels numbered from 1. The hook's text is used only when the dialog
-on screen shows it (its first 40 characters, whitespace aside; for a path, the file's name;
-for other tools, the input's first string). Otherwise, and for an agent without hooks, the
+on screen shows the whole command (or question), whitespace aside, wrapped over lines or
+not; for a file tool, the file's name at the end of a line; for other tools, the input's
+first string. A picker whose options come from the file also needs every label on screen
+under the question, in order. Otherwise, and for an agent without hooks, the
 approval is read from the screen. `GET /agents/{id}/output` of a blocked agent stays the
 screen.
 
@@ -566,7 +570,7 @@ whichever install there is (Homebrew's with `brew upgrade placheckij/tap/agent-b
 uv's with `uv tool upgrade`) and runs setup again, which restarts the service (or run it as `uvx --from
 claude-remote-mcp-agent-bridge@latest agent-bridge upgrade`, which also works from a
 version without `upgrade`). By hand, re-run `agent-bridge setup` after upgrading; it registers the
-`PermissionRequest` hook of [replies from hooks](#replies-from-hooks) in configs set up before it.
+hooks of [replies from hooks](#replies-from-hooks) a config lacks.
 Re-running asks nothing on an installed Mac, and keeps the token and the enrollment. If
 setup stops partway, run it again: it picks up from there.
 
