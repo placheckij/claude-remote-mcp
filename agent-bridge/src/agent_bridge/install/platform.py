@@ -44,7 +44,8 @@ class Platform(Protocol[SystemT]):
     def stop_for_upgrade(
         self, environment: Path | None, programs: Iterable[str]
     ) -> None: ...
-    # The status line relays running from the install, "name (PID n)" each.
+    # The status line relays and agent-bridge-hook programs running from the install, "name
+    # (PID n)" each.
     def relays(
         self, environment: Path | None, programs: Iterable[str]
     ) -> list[str]: ...

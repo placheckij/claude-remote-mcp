@@ -46,9 +46,9 @@ class FakeHost:
     # Raised by run_installed / run, as a setup that can't start or Ctrl+C does.
     setup_error: BaseException | None = None
     run_error: BaseException | None = None
-    # Windows: the Claude configs whose status line may run the relay.
+    # Windows: the Claude configs whose status line or hooks may run the install's programs.
     configs: list[Path] = field(default_factory=list)
-    # The relays running from the install, as each look finds them; the last stays.
+    # The relays and hooks running from the install, as each look finds them; the last stays.
     relay_polls: list[list[str]] = field(default_factory=lambda: [[]])
     # Raised by sleep, as Ctrl+C while waiting for the relays does.
     sleep_error: BaseException | None = None
@@ -56,6 +56,8 @@ class FakeHost:
     calls: list[tuple[str, ...]] = field(default_factory=list)
     # The status line command of configs[0] as uv and setup found it.
     status_lines: list[tuple[str, str | None]] = field(default_factory=list)
+    # The hooks of configs[0] as uv and setup found them.
+    hooks: list[tuple[str, object]] = field(default_factory=list)
 
     @property
     def os(self) -> Os | None:
@@ -136,12 +138,12 @@ class FakeHost:
     def _see(self, when: str) -> None:
         if self.configs:
             path = self.configs[0] / "settings.json"
-            status = (
-                json.loads(path.read_text(encoding="utf-8")).get("statusLine")
-                if path.exists()
-                else None
+            settings = (
+                json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
             )
+            status = settings.get("statusLine")
             self.status_lines.append((when, status and status.get("command")))
+            self.hooks.append((when, settings.get("hooks")))
 
     def ran(self, kind: str) -> list[tuple[str, ...]]:
         return [call[1:] for call in self.calls if call[0] == kind]
@@ -608,7 +610,7 @@ def test_on_windows_a_removed_package_stays_stopped_with_how_to_recover(
     assert "agent-bridge setup" in err
 
 
-# --- Windows: the status line relay ----------------------------------------------------
+# --- Windows: the status line relay and the hooks --------------------------------------
 
 STATUS_LINE = "bash ~/sl.sh"
 
@@ -847,6 +849,92 @@ def test_on_windows_a_status_line_that_cant_be_put_back_says_what_it_was(
     err = capsys.readouterr().err
     assert "Permission denied" in err
     assert before["statusLine"]["command"] in err
+
+
+HERDR_HOOK = {"hooks": [{"type": "command", "command": "bash ~/herdr-state.sh"}]}
+
+
+def hooked_config(tmp_path: Path) -> tuple[Path, dict]:
+    """An agents' Claude config whose hooks run the install's agent-bridge-hook beside another
+    hook, as it was."""
+    config = tmp_path / "home" / ".claude-agents"
+    config.mkdir(parents=True)
+    program = (tmp_path / "bin" / "agent-bridge-hook").as_posix()
+    ours = {"hooks": [{"type": "command", "command": program, "timeout": 10}]}
+    value = {
+        "hooks": {"UserPromptSubmit": [ours], "Stop": [HERDR_HOOK, ours]},
+        "model": "opus",
+    }
+    (config / "settings.json").write_text(json.dumps(value, indent=4), encoding="utf-8")
+    return config, value
+
+
+def test_the_upgrade_takes_the_hooks_out_and_puts_them_back(
+    host: FakeHost, tmp_path: Path, capsys
+) -> None:
+    host.platform = "win32"
+    config, before = hooked_config(tmp_path)
+    host.configs = [config]
+    host.relay_polls = [["agent-bridge-hook.exe (PID 8)"], []]
+
+    assert upgrade.run(host) == 0
+
+    assert host.hooks == [
+        ("run", {"Stop": [HERDR_HOOK]}),
+        ("installed", before["hooks"]),
+    ]
+    assert settings_of(config) == before
+    out = capsys.readouterr().out
+    assert f"Took agent-bridge's hooks out of {config / 'settings.json'}" in out
+    assert "agent-bridge-hook.exe (PID 8)" in out
+    assert f"Put agent-bridge's hooks back in {config / 'settings.json'}" in out
+
+
+def test_a_refused_pause_puts_both_back(
+    host: FakeHost, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    host.platform = "win32"
+    config, before = wrapped_config(tmp_path)
+    program = (tmp_path / "bin" / "agent-bridge-hook").as_posix()
+    before["hooks"] = {"Stop": [{"hooks": [{"type": "command", "command": program}]}]}
+    (config / "settings.json").write_text(json.dumps(before), encoding="utf-8")
+    agents, _ = hooked_config(tmp_path)
+    host.configs = [config, agents]
+    pause = upgrade.relays.claude_hooks.pause
+
+    def failing(config_dir: Path, ours):
+        if config_dir == agents:
+            raise PermissionError(13, "Permission denied")
+        return pause(config_dir, ours)
+
+    monkeypatch.setattr(upgrade.relays.claude_hooks, "pause", failing)
+
+    assert upgrade.run(host) == 1
+
+    assert host.ran("stop") == host.ran("run") == []
+    assert settings_of(config) == before
+    err = capsys.readouterr().err
+    assert "agent-bridge's hooks" in err
+    assert "Permission denied" in err
+
+
+def test_on_windows_hooks_that_cant_be_put_back_say_what_they_were(
+    host: FakeHost, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    host.platform = "win32"
+    config, before = hooked_config(tmp_path)
+    host.configs = [config]
+
+    def failing(paused):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(upgrade.relays.claude_hooks, "resume", failing)
+
+    assert upgrade.run(host) == 0
+
+    err = capsys.readouterr().err
+    assert "Permission denied" in err
+    assert json.dumps(before["hooks"]) in err
 
 
 def test_on_posix_status_lines_are_left_alone(host: FakeHost, tmp_path: Path) -> None:

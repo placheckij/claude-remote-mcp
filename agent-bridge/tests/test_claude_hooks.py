@@ -184,3 +184,124 @@ def test_commands_that_only_mention_the_hook_arent_its(
     assert claude_hooks.remove(config) is False
 
     assert settings(config) == value
+
+
+# --- Out of the way of an upgrade (Windows) ---------------------------------------------
+
+
+def ours(word: str) -> bool:
+    return word == str(PROGRAM)
+
+
+def test_pause_takes_ours_out_and_resume_puts_back_exactly_what_was_there(
+    set_home: Callable[[Path], None], tmp_path: Path
+) -> None:
+    # Also the default config, where the hooks were put by hand: what was there goes back as it was.
+    set_home(tmp_path)
+    config = tmp_path / ".claude"
+    mixed = {"hooks": [OURS["hooks"][0], *THEIRS["hooks"]]}
+    before = {
+        "hooks": {
+            "SessionStart": [HERDR],
+            "Stop": [THEIRS, OURS],
+            "UserPromptSubmit": [mixed],
+        },
+        "model": "opus",
+    }
+    write_settings(config, before)
+
+    paused = claude_hooks.pause(config, ours)
+
+    assert paused is not None
+    assert settings(config) == {
+        "hooks": {
+            "SessionStart": [HERDR],
+            "Stop": [THEIRS],
+            "UserPromptSubmit": [THEIRS],
+        },
+        "model": "opus",
+    }
+    assert claude_hooks.resume(paused)
+    assert settings(config) == before
+
+
+def test_pause_of_only_our_hooks_leaves_no_hooks_until_resume(tmp_path: Path) -> None:
+    config = tmp_path / ".claude-agents"
+    before = {"hooks": {"UserPromptSubmit": [OURS], "Stop": [OURS]}, "model": "opus"}
+    write_settings(config, before)
+
+    paused = claude_hooks.pause(config, ours)
+
+    assert paused is not None
+    assert settings(config) == {"model": "opus"}
+    assert claude_hooks.resume(paused)
+    assert settings(config) == before
+
+
+ANOTHER_INSTALLS = {
+    "hooks": [{"type": "command", "command": "/other/install/agent-bridge-hook"}]
+}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"hooks": {"Stop": [THEIRS], "SessionStart": [HERDR]}},
+        {"hooks": {"Stop": [ANOTHER_INSTALLS]}},
+        {"hooks": "text"},
+        {"model": "opus"},
+    ],
+)
+def test_pause_leaves_hooks_that_dont_run_this_install_alone(
+    tmp_path: Path, value: dict
+) -> None:
+    config = tmp_path / ".claude-agents"
+    write_settings(config, value)
+    written = (config / "settings.json").read_text(encoding="utf-8")
+
+    assert claude_hooks.pause(config, ours) is None
+    assert (config / "settings.json").read_text(encoding="utf-8") == written
+
+
+def test_pause_without_settings_changes_nothing(tmp_path: Path) -> None:
+    assert claude_hooks.pause(tmp_path / ".claude-agents", ours) is None
+    assert not (tmp_path / ".claude-agents").exists()
+
+
+def test_pause_asks_about_the_program_path_without_its_quotes(tmp_path: Path) -> None:
+    config = tmp_path / ".claude-agents"
+    command = {"type": "command", "command": "'/new place/agent-bridge-hook'"}
+    write_settings(config, {"hooks": {"Stop": [{"hooks": [command]}]}})
+    asked = []
+
+    claude_hooks.pause(config, lambda word: asked.append(word) or False)
+
+    assert asked == ["/new place/agent-bridge-hook"]
+
+
+def test_resume_leaves_hooks_changed_meanwhile_alone(tmp_path: Path) -> None:
+    config = tmp_path / ".claude-agents"
+    write_settings(config, {"hooks": {"Stop": [THEIRS, OURS]}})
+    paused = claude_hooks.pause(config, ours)
+    assert paused is not None
+    write_settings(config, {"hooks": {"Stop": [HERDR]}})
+
+    assert not claude_hooks.resume(paused)
+    assert settings(config) == {"hooks": {"Stop": [HERDR]}}
+
+
+def test_resume_of_hooks_already_back_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Setup gives the agents' configs their hooks again, as they were.
+    config = tmp_path / ".claude-agents"
+    before = {"hooks": {"UserPromptSubmit": [OURS], "Stop": [OURS]}}
+    write_settings(config, before)
+    paused = claude_hooks.pause(config, ours)
+    assert paused is not None
+    write_settings(config, before)
+    written = []
+    monkeypatch.setattr(claude_hooks, "write", lambda path, value: written.append(path))
+
+    assert claude_hooks.resume(paused)
+    assert written == []
