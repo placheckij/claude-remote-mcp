@@ -149,7 +149,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read the latest lines of an agent's terminal (its recent answer or question).",
+      "description": "Read an agent's final reply once it has finished, or the latest lines of its\nterminal while it works or with terminal=true.",
       "inputSchema": {
         "properties": {
           "agent_id": {
@@ -170,6 +170,12 @@
             "default": null,
             "description": "\"owner\" when a person asked for this in the Claude app, or your own agent id if you are a Claude Code agent, as for send_prompt. It only records who asked.",
             "title": "Sender"
+          },
+          "terminal": {
+            "default": false,
+            "description": "Read the terminal instead of the agent's final reply: earlier messages and tool output.",
+            "title": "Terminal",
+            "type": "boolean"
           }
         },
         "required": [
@@ -345,7 +351,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Wait until an agent finishes its current work or needs an approval, then return\nits status and latest output. Returns at once if it is already idle or done.",
+      "description": "Wait until an agent finishes its current work or needs an approval, then return\nits status and its reply (its latest output if it is still working). Returns at once if it is already idle or done.",
       "inputSchema": {
         "properties": {
           "agent_id": {
