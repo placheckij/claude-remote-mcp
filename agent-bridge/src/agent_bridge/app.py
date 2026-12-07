@@ -124,9 +124,11 @@ def create_app(
             # Also when restore was turned off in the env file rather than by setup.
             await asyncio.to_thread(_drop_saved_agents, saved_path)
         yield
-        for task in (report, keep_saved):
-            if task is not None:
-                task.cancel()
+        tasks = [task for task in (report, keep_saved) if task is not None]
+        for task in tasks:
+            task.cancel()
+        # Wait for their cleanup, so none is cut off when the loop closes.
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     # No doc routes: FastAPI serves them outside app-level dependencies, i.e. without the token.
     app = FastAPI(

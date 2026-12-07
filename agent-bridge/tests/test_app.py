@@ -18,13 +18,15 @@ from agent_bridge import host
 from agent_bridge.agents.errors import AgentError
 from agent_bridge.agents.policy.accounts import Accounts
 from agent_bridge.app import build_services, create_app
+from agent_bridge.gateway import AddressKeeper
 from agent_bridge.herdr import Herdr, HerdrError, subprocess_runner
 from agent_bridge.host import host_name, platform_name
 from agent_bridge.infra.paths import agents_file
+from agent_bridge.restore import Watcher
 from agent_bridge.saved.models import SavedAgent, SavedAgents
 from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.settings import Settings
-from agent_bridge.state import State, StateError
+from agent_bridge.state import Gateway, State, StateError
 from fakes import FakeRunner, err, ok
 from stores import load_agents as load, save_agents as save
 
@@ -3167,3 +3169,46 @@ def test_a_refusal_whose_screen_cant_be_read_has_no_approval(root: Path) -> None
     assert response.status_code == 409
     error = response.json()["error"]
     assert error["code"] == "agent_blocked" and "approval" not in error
+
+
+def test_shutdown_waits_for_the_background_tasks_to_finish_cleaning_up(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cleaned: list[str] = []
+
+    def runs_until_cancelled(name: str):
+        async def run(self) -> None:
+            try:
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                # Cleanup that yields, as a write does.
+                await asyncio.sleep(0.05)
+                cleaned.append(name)
+                raise
+
+        return run
+
+    monkeypatch.setattr(AddressKeeper, "run", runs_until_cancelled("keeper"))
+    monkeypatch.setattr(Watcher, "run", runs_until_cancelled("watcher"))
+    state = State(
+        bridge_id="1" * 32,
+        gateway=Gateway(url="https://gw.example", gateway_id="g", name="mac"),
+    )
+    settings = Settings(
+        token=TOKEN,
+        allowed_roots=(tmp_path.resolve(),),
+        host="192.168.1.20",
+        restore_agents=True,
+    )
+
+    with TestClient(
+        create_app(
+            settings,
+            Herdr(runner=FakeRunner({})),
+            state,
+            agents_path=tmp_path / "agents.json",
+        )
+    ):
+        pass
+
+    assert sorted(cleaned) == ["keeper", "watcher"]
