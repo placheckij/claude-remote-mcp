@@ -206,8 +206,8 @@ All routes require `Authorization: Bearer $AGENT_BRIDGE_TOKEN`.
 | `GET /agents` | `agent list` | every herdr agent, in any folder. `project` is the agent's folder under the closest allowed root, joined with `/` on every platform (`webapp/api` for `<root>/webapp/api`), `null` at a root or outside them. An `idle` or `done` agent whose last message ends with a question has it in `question`: from the reply its Stop hook saved when agent-bridge's hooks run (see [Replies from hooks](#replies-from-hooks)), else read from its screen with `agent read`, so it is a guess (herdr itself can't tell that agent from one that simply finished). `account` is the account its Claude Code runs on (see [Claude accounts](#claude-accounts)) |
 | `GET /agents/{id}` | `agent get` | the same, including `question`, `account` and `context` (`{percent, tokens, window}` as Claude Code last gave its status line, or null; see [Context use](#context-use)) |
 | `GET /agents/{id}/output?lines=40&source=…` | `agent get` + `agent read` | `{text, truncated, source}`. Without `source`, an `idle` or `done` agent's reply as its Stop hook saved it (`source: "reply"`; see [Replies from hooks](#replies-from-hooks)); otherwise, and with any `source` (then without `agent get`), last N (1-500) meaningful lines (`source: "screen"`): padding, input box (also when it shows the session's name) and status bar dropped; the visible screen only while the agent is working or blocked (herdr can't scroll its history then). `source=recent` reads the screen and herdr's history above it for what the screen lacks; `source=visible` reads only the screen; `recent-unwrapped` reads herdr's history of that name |
-| `POST /agents/{id}/prompt` `{text, timeout_s?, lines?, sender?, message_type?}` | `agent prompt --wait` | `sender` is optional, a missing one meaning the owner, and becomes required in the next agent-bridge release. Waits until idle/done/blocked (the agent includes `question`), then returns `output` as `/output` without `source` gives it, but a saved reply only from a turn that ended after the prompt was sent (see [Replies from hooks](#replies-from-hooks)); on timeout returns `timed_out: true` with current status, and `unconfirmed: true` if the text was typed but the agent didn't react within 5 s (don't resend). Refused with `409 agent_blocked` while the agent is `blocked` (the Enter would answer its question; also when herdr refuses), its `error.approval` `{question, options: [{key, label}]}` read from the screen when it could be (no options: `question` is the screen's last lines), and with `409 agent_busy` while it is `working` or another prompt to it is running. With `sender` (the sending agent's id): `agent prompt` without waiting, the text prefixed `[from <sender>] `; returns without waiting for the turn, with `delivery: "queued"` if the agent was busy (Claude Code takes it in at its next step) or `"sent"`, the agent as it was before (`blocked` if it went straight to an approval, with `approval` as above), `unconfirmed: true` if it wasn't seen to start (don't resend), and no output. It returns once herdr sees the agent working after the text was typed (at once if it already was, else at most 5 s), and an owner's prompt is refused until then; agents' prompts to one agent are typed one at a time, so one may also wait behind another's; an error after the text was typed is logged, not returned, so it isn't sent twice; one sent while an owner's prompt is being typed waits for that to start first. Still refused while `blocked`. `message_type` is `message` (the default) or `emergency_broadcast`: a broadcast is handed over as an agent's prompt is, for the owner too, prefixed `[broadcast from <sender>] ` (`owner` without a sender) |
-| `POST /agents/{id}/wait` `{timeout_s?, lines?, expect_change?}` | `agent wait` | same result as `/prompt`, without sending anything; a saved reply counts whichever turn it ended; `expect_change` (after `/keys`) first gives the agent 5 s to leave its old `blocked` state |
+| `POST /agents/{id}/prompt` `{text, timeout_s?, lines?, sender?, message_type?}` | `agent prompt --wait` | `sender` is optional, a missing one meaning the owner, and becomes required in the next agent-bridge release. Waits until idle/done/blocked (the agent includes `question`; a blocked one has `approval`, built as in [Replies from hooks](#replies-from-hooks), `null` if the screen can't be read), then returns `output` as `/output` without `source` gives it, but a saved reply only from a turn that ended after the prompt was sent (see [Replies from hooks](#replies-from-hooks)); on timeout returns `timed_out: true` with current status, and `unconfirmed: true` if the text was typed but the agent didn't react within 5 s (don't resend). Refused with `409 agent_blocked` while the agent is `blocked` (the Enter would answer its question; also when herdr refuses), its `error.approval` `{question, options: [{key, label}]}` built as in [Replies from hooks](#replies-from-hooks) when the screen could be read (no options: `question` is the screen's last lines), and with `409 agent_busy` while it is `working` or another prompt to it is running. With `sender` (the sending agent's id): `agent prompt` without waiting, the text prefixed `[from <sender>] `; returns without waiting for the turn, with `delivery: "queued"` if the agent was busy (Claude Code takes it in at its next step) or `"sent"`, the agent as it was before (`blocked` if it went straight to an approval, with `approval` as above), `unconfirmed: true` if it wasn't seen to start (don't resend), and no output. It returns once herdr sees the agent working after the text was typed (at once if it already was, else at most 5 s), and an owner's prompt is refused until then; agents' prompts to one agent are typed one at a time, so one may also wait behind another's; an error after the text was typed is logged, not returned, so it isn't sent twice; one sent while an owner's prompt is being typed waits for that to start first. Still refused while `blocked`. `message_type` is `message` (the default) or `emergency_broadcast`: a broadcast is handed over as an agent's prompt is, for the owner too, prefixed `[broadcast from <sender>] ` (`owner` without a sender) |
+| `POST /agents/{id}/wait` `{timeout_s?, lines?, expect_change?}` | `agent wait` | same result as `/prompt` (a `blocked` agent has `approval` too), without sending anything; a saved reply counts whichever turn it ended; `expect_change` (after `/keys`) first gives the agent 5 s to leave its old `blocked` state |
 | `POST /agents/{id}/keys` `{keys}` | `agent send-keys` | answer a `blocked` agent's question; `204` |
 | `POST /agents` `{project, name?, account?, remote_control?}` | `workspace create` + `agent start --kind claude` | start an agent in a project: a folder name, looked up as `GET /projects/{name}` does, or an absolute path; `201` with the agent. On the folder's Claude account or the one named (see below); the reply adds the `account` used. `remote_control` (default off) starts it with Remote Control (see below). `name` (by default the folder's) may be any words: it becomes a name herdr accepts (lower-case ASCII, starting with a letter, at most 32 characters, e.g. `Webapp fix!` → `webapp-fix`), with `-2`, `-3`, … if a live agent already has it |
 | `PATCH /agents/{id}` `{name}` | `agent rename` + `workspace rename` | give the agent and its workspace the same new name, made the way `POST /agents` makes one (`-2`, `-3`, … only if *another* live agent has it); returns the agent |
@@ -368,7 +368,7 @@ when herdr doesn't know the agent's conversation.
 
 ### Replies from hooks
 
-Setup adds agent-bridge's hooks (`agent-bridge-hook` for `UserPromptSubmit` and `Stop`)
+Setup adds agent-bridge's hooks (`agent-bridge-hook` for `UserPromptSubmit`, `Stop` and `PermissionRequest`)
 to the `settings.json` of each non-default config the agents use
 (`AGENT_BRIDGE_CLAUDE_CONFIG_DIR`, each account's), beside any hooks already there, herdr's
 included; uninstall takes out only its own. The default config is never changed; register
@@ -376,7 +376,10 @@ the hooks there by hand ([By hand](#by-hand), step 6) to get replies for agents 
 When the agent's Claude config runs them, each turn is saved to
 `<config dir>/agent-bridge/turns/<session id>.json`: working when Claude Code takes a
 prompt in, ended with its final message when the turn stops. The hook writes only inside a
-herdr pane. For an `idle` or `done` agent whose saved turn ended with a message:
+herdr pane. A `PermissionRequest` saves `blocked` with the tool and its input, or `asking`
+with the questions for the `AskUserQuestion` picker. Hosts set up before the third event
+need `agent-bridge setup` run again to register it. For an `idle` or `done` agent whose
+saved turn ended with a message:
 
 - `GET /agents/{id}/output` without `source`, `/prompt` and `/wait` return that message
   whole as `output` (`source: "reply"`), cut from the front past
@@ -391,6 +394,18 @@ again every 0.1 s for up to 2 s. Everything else comes from the screen as it doe
 without hooks (`source: "screen"`): a `working` or `blocked` agent, a turn interrupted
 before it ended, a prompt or wait whose message didn't come in those 2 s, an agent whose
 conversation herdr doesn't know, and an agent with no saved turn, which is read at once.
+
+A blocked agent's approval (`approval`: in `/prompt`'s `agent_blocked` refusal, and in a
+`/prompt` or `/wait` result that ends `blocked`) is built from the saved turn and the screen.
+Its question is the tool's name and, on the next line, what it would do: Bash's command; a
+file tool's path; any other tool's input as compact JSON. Text over 600 characters is cut to
+its start and says how many characters were left out. For a picker with one question, it is
+that question. The options stay the screen's; a picker whose options can't be read from the
+screen gets the file's labels numbered from 1. The hook's text is used only when the dialog
+on screen shows it (its first 40 characters, whitespace aside; for a path, the file's name;
+for other tools, the input's first string). Otherwise, and for an agent without hooks, the
+approval is read from the screen. `GET /agents/{id}/output` of a blocked agent stays the
+screen.
 
 ## Configuration
 
@@ -550,7 +565,8 @@ Intel; `brew upgrade placheckij/tap/agent-bridge`), `~/.local/bin/agent-bridge` 
 whichever install there is (Homebrew's with `brew upgrade placheckij/tap/agent-bridge`,
 uv's with `uv tool upgrade`) and runs setup again, which restarts the service (or run it as `uvx --from
 claude-remote-mcp-agent-bridge@latest agent-bridge upgrade`, which also works from a
-version without `upgrade`). By hand, re-run `agent-bridge setup` after upgrading.
+version without `upgrade`). By hand, re-run `agent-bridge setup` after upgrading; it registers the
+`PermissionRequest` hook of [replies from hooks](#replies-from-hooks) in configs set up before it.
 Re-running asks nothing on an installed Mac, and keeps the token and the enrollment. If
 setup stops partway, run it again: it picks up from there.
 
@@ -648,8 +664,8 @@ What setup does, step by step:
    in `settings.json` to the full path of `agent-bridge-statusline`, followed by
    `--then <base64 of the old command>` if there was one.
 6. For [replies from hooks](#replies-from-hooks), add to each non-default config's
-   `settings.json`, under `"hooks": {"UserPromptSubmit": [...], "Stop": [...]}`, this
-   entry in both lists, beside any already there:
+   `settings.json`, under `"hooks": {"UserPromptSubmit": [...], "Stop": [...], "PermissionRequest": [...]}`,
+   this entry in all three lists, beside any already there:
    `{"hooks": [{"type": "command", "command": "<full path of agent-bridge-hook>", "timeout": 10}]}`.
 7. Run `agent-bridge check`, then [enroll](#enroll-with-the-gateway) it.
 

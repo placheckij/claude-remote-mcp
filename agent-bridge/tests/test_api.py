@@ -319,3 +319,29 @@ def test_output_with_a_source_never_returns_the_reply(
     }
     # Exactly the calls made before replies: herdr isn't asked for the agent.
     assert runner.called("agent", "get") == []
+
+
+def test_a_wait_that_ends_blocked_returns_the_approval(tmp_path: Path) -> None:
+    request = Path(__file__).parent / "hooks" / "permission_request_bash.json"
+    screen = Path(__file__).parent / "screens" / "macos-bash-permission.txt"
+    blocked = stopped_agent(tmp_path, "blocked")
+    saved = request.read_text(encoding="utf-8").replace(
+        "a204d5d6-0613-46aa-a5a3-1eabfcb0dcd7", json.loads(STOP)["session_id"]
+    )
+    hook.record(saved.encode(), tmp_path / ".claude-agents", "w1:p1", 200.0)
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": blocked}),
+            ("agent", "wait"): ok({"agent": blocked}),
+            ("agent", "read"): (0, screen.read_text(encoding="utf-8"), ""),
+        }
+    )
+
+    response = output_client(tmp_path, runner).post(
+        "/agents/w1:p1/wait", json={"timeout_s": 5}, headers=AUTH
+    )
+
+    assert response.json()["approval"] == {
+        "question": "Bash\ndate",
+        "options": [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}],
+    }

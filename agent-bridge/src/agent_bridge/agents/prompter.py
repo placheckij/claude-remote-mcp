@@ -8,11 +8,10 @@ from collections.abc import Awaitable
 
 from agent_bridge.agents.errors import AgentBlocked, AgentBusy
 from agent_bridge.agents.models import Delivery, MessageType, Output, Prompted
-from agent_bridge.agents.roster import QUESTION_LINES, Roster
+from agent_bridge.agents.roster import Roster
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import FINISHED, AgentStatus, HerdrAgent, HerdrErrorCode
 from agent_bridge.names import project_of
-from agent_bridge.screen import read_approval
 from agent_bridge.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -151,10 +150,8 @@ class Prompter:
     async def _blocked(self, agent_id: str) -> AgentBlocked:
         """The refusal for a blocked agent, with what it asks when its screen can be read."""
         try:
-            # Only the visible screen can be read while blocked; it holds the prompt.
-            approval = read_approval(
-                await self.herdr.read(agent_id, QUESTION_LINES, "visible")
-            )
+            session_id = (await self.herdr.get_agent(agent_id)).session_id()
+            approval = await self.roster.approval(agent_id, session_id)
         except HerdrError:
             log.warning(
                 "Couldn't read what blocked agent %s asks", agent_id, exc_info=True
@@ -253,6 +250,16 @@ class Prompter:
             raise KeyError("pane_id")
         # The output first: its wait for the reply lets the question come from it too.
         output = await self.roster.output(agent, lines, since=since)
+        approval = None
+        if agent.agent_status == AgentStatus.BLOCKED:
+            try:
+                approval = await self.roster.approval(agent.pane_id, agent.session_id())
+            except HerdrError:
+                log.warning(
+                    "Couldn't read what blocked agent %s asks",
+                    agent.pane_id,
+                    exc_info=True,
+                )
         return Prompted(
             # The same `since`: an earlier turn's question isn't this prompt's.
             agent=await self.roster.detailed(
@@ -261,4 +268,5 @@ class Prompter:
             output=output,
             timed_out=timed_out,
             unconfirmed=unconfirmed,
+            approval=approval,
         )
