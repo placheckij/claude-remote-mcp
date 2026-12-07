@@ -38,6 +38,9 @@ from agent_bridge.state import HostStateStore, State
 
 log = logging.getLogger(__name__)
 
+# How long shutdown waits for the background tasks' cleanup.
+SHUTDOWN_WAIT_SECONDS = 10.0
+
 
 @dataclass(frozen=True)
 class Services:
@@ -117,16 +120,28 @@ def create_app(
                     HostStateStore(state_path) if state_path is not None else None,
                 ).run()
             )
+            report.add_done_callback(_log_failure)
         keep_saved = None
         if watcher is not None:
             keep_saved = asyncio.create_task(watcher.run())
+            keep_saved.add_done_callback(_log_failure)
         else:
             # Also when restore was turned off in the env file rather than by setup.
             await asyncio.to_thread(_drop_saved_agents, saved_path)
         yield
-        for task in (report, keep_saved):
-            if task is not None:
-                task.cancel()
+        tasks = [task for task in (report, keep_saved) if task is not None]
+        for task in tasks:
+            task.cancel()
+        # Wait for their cleanup, but not forever: a hung herdr call must not stop the exit.
+        # A failure was already logged by `_log_failure`.
+        if tasks:
+            pending = (await asyncio.wait(tasks, timeout=SHUTDOWN_WAIT_SECONDS))[1]
+            if pending:
+                log.warning(
+                    "%d background task(s) still cleaning up after %s s; exiting anyway",
+                    len(pending),
+                    SHUTDOWN_WAIT_SECONDS,
+                )
 
     # No doc routes: FastAPI serves them outside app-level dependencies, i.e. without the token.
     app = FastAPI(
@@ -141,6 +156,12 @@ def create_app(
     install_error_handlers(app)
     app.include_router(router)
     return app
+
+
+def _log_failure(task: asyncio.Task[None]) -> None:
+    """Log a background task's error as soon as the task ends with one."""
+    if not task.cancelled() and (error := task.exception()) is not None:
+        log.error("A background task failed", exc_info=error)
 
 
 def _drop_saved_agents(path: Path) -> None:
