@@ -49,7 +49,7 @@ class AnswerAgent(Operation):
         waits for the agent to carry on and reports how it ended."""
         agent = await self.fleet.route(agent_id)
         # Answering again after a timeout could answer the agent's next question.
-        unconfirmed = await self._act(
+        unconfirmed = await self.act(
             agent.send_keys(keys),
             happened=f"{' '.join(keys)} may have been sent to {agent_id}",
             check_with="agent_details",

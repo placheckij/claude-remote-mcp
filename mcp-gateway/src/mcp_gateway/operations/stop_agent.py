@@ -19,7 +19,7 @@ class StopAgent(Operation):
         agent = await self.fleet.route(agent_id)
         # agent-bridge stops only after a start under way, which can outlast the request,
         # and the pane still closes then.
-        unconfirmed = await self._act(
+        unconfirmed = await self.act(
             agent.stop(),
             happened=f"{agent_id} may still stop",
             check_with="list_agents",

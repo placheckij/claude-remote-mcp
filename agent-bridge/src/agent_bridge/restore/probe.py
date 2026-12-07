@@ -14,14 +14,14 @@ from agent_bridge.restore.state import NO_AGENT
 from agent_bridge.saved.models import SavedAgent
 
 
-async def _claude_exited(herdr: Herdr, pane: HerdrPane) -> bool | None:
+async def claude_exited(herdr: Herdr, pane: HerdrPane) -> bool | None:
     """Whether the pane's processes, read, don't include Claude Code; None when that can't be
     told."""
     try:
         info = await herdr.process_info(pane.pane_id)
     except HerdrError:
         return None
-    if _unread(info):
+    if unread(info):
         return None
     if claude_process(info) is not None:
         return False
@@ -33,7 +33,7 @@ async def _claude_exited(herdr: Herdr, pane: HerdrPane) -> bool | None:
     return None if jobs is None else not jobs
 
 
-def _claude_among_jobs_in_os(shell_pid: int) -> bool | None:
+def claude_among_jobs_in_os(shell_pid: int) -> bool | None:
     """Whether a Claude Code process runs under the shell; None when it can't be told."""
     try:
         children = psutil.Process(shell_pid).children(recursive=True)
@@ -59,10 +59,10 @@ def _claude_among_jobs_in_os(shell_pid: int) -> bool | None:
 
 
 # Looked up through the module so tests can stand in for the process table.
-_claude_among_jobs = _claude_among_jobs_in_os
+_claude_among_jobs = claude_among_jobs_in_os
 
 
-async def _idle_shell(herdr: Herdr, pane: HerdrPane) -> bool | None:
+async def idle_shell(herdr: Herdr, pane: HerdrPane) -> bool | None:
     """Whether the pane's shell runs nothing: its only foreground process is the shell itself,
     and no Claude Code runs among its jobs. False when something else runs in it, or herdr
     can't say or lists none, so an unknown pane is left alone. None, also falsy, when only
@@ -84,7 +84,7 @@ async def _idle_shell(herdr: Herdr, pane: HerdrPane) -> bool | None:
     return True if await asyncio.to_thread(_claude_among_jobs, shell) is False else None
 
 
-async def _runs_by_command_line(
+async def runs_by_command_line(
     herdr: Herdr, pane: HerdrPane, entry: SavedAgent
 ) -> bool:
     """Whether the Claude Code in a pane herdr doesn't show as an agent names `entry`'s
@@ -94,10 +94,10 @@ async def _runs_by_command_line(
         info = await herdr.process_info(pane.pane_id)
     except HerdrError:
         return False
-    return _names_conversation(info, entry)
+    return names_conversation(info, entry)
 
 
-def _names_conversation(info: ProcessInfo, entry: SavedAgent) -> bool:
+def names_conversation(info: ProcessInfo, entry: SavedAgent) -> bool:
     """Whether the Claude Code in a pane's process-info names `entry`'s conversation on its
     command line."""
     process = claude_process(info)
@@ -105,7 +105,7 @@ def _names_conversation(info: ProcessInfo, entry: SavedAgent) -> bool:
     return argv is not None and session_id_in(argv) == entry.session_id
 
 
-async def _status_now(herdr: Herdr, pane: HerdrPane) -> str | None:
+async def status_now(herdr: Herdr, pane: HerdrPane) -> str | None:
     """The status herdr gives `pane`'s agent now, or NO_AGENT; None when herdr can't say, or
     the pane id is another terminal's."""
     try:
@@ -119,7 +119,7 @@ async def _status_now(herdr: Herdr, pane: HerdrPane) -> str | None:
     return agent.agent_status
 
 
-async def _still_there(herdr: Herdr, pane: HerdrPane) -> bool:
+async def still_there(herdr: Herdr, pane: HerdrPane) -> bool:
     """Whether `pane`'s terminal is still open, after a close that failed: it may have timed
     out after going through, or what ran in it exited. True when herdr can't say."""
     try:
@@ -129,13 +129,13 @@ async def _still_there(herdr: Herdr, pane: HerdrPane) -> bool:
     return any(other.terminal_id == pane.terminal_id for other in panes)
 
 
-def _unread(info: ProcessInfo) -> bool:
+def unread(info: ProcessInfo) -> bool:
     """Whether a pane's process-info tells nothing of what runs in it: herdr couldn't be
     asked (none), or listed no foreground processes."""
     return not info.foreground_processes
 
 
-def _has_conversation_on_disk(config_dir: Path | None, session_id: str) -> bool:
+def has_conversation_on_disk(config_dir: Path | None, session_id: str) -> bool:
     """Whether Claude Code has a conversation `session_id` in that config: it keeps each at
     <config>/projects/<folder>/<id>.jsonl, the folder named after where it ran."""
     projects = (config_dir or Path.home() / ".claude") / "projects"
@@ -147,4 +147,4 @@ def _has_conversation_on_disk(config_dir: Path | None, session_id: str) -> bool:
 
 
 # Looked up through the module so tests can stand in for the disk.
-_has_conversation = _has_conversation_on_disk
+has_conversation = has_conversation_on_disk

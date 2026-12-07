@@ -19,12 +19,12 @@ def is_default_config(config_dir: Path) -> bool:
         config_dir == home
         or config_dir.is_relative_to(home / ".claude")
         or _same_file(config_dir, home)
-        or _is_inside(config_dir, home / ".claude")
+        or is_inside(config_dir, home / ".claude")
         or _same_file(config_dir / CONFIG_FILE, home / CONFIG_FILE)
     )
 
 
-def _is_inside(path: Path, folder: Path) -> bool:
+def is_inside(path: Path, folder: Path) -> bool:
     return any(_same_file(candidate, folder) for candidate in (path, *path.parents))
 
 

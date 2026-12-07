@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 
 from agent_bridge.agents.ledger import StopLedger
 from agent_bridge.herdr import SERVER_NOT_RUNNING, Herdr, HerdrError
-from agent_bridge.restore.agents_json import _saved, _write
+from agent_bridge.restore.agents_json import read_saved, write_seen
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.saved.snapshot import snapshot as take_snapshot
 from agent_bridge.saved.store import SavedAgentsStore
@@ -37,7 +37,7 @@ class Watcher:
 
     async def run(self) -> None:
         """Keep the store's file current with the agents herdr runs, and restore the saved
-        ones whenever herdr's server has restarted (see `_restarted`). A restore that didn't
+        ones whenever herdr's server has restarted (see `server_restarted`). A restore that didn't
         finish is run again next round. Runs until cancelled."""
         # None until herdr first answers; then whether it answered in the last round.
         answering: bool | None = None
@@ -48,7 +48,9 @@ class Watcher:
                 # Answering only once the check has gone through: one that fails on herdr's
                 # first round must be made again as a first round, or a lost layout goes
                 # unnoticed.
-                pending = pending or await _restarted(self.herdr, self.store, answering)
+                pending = pending or await server_restarted(
+                    self.herdr, self.store, answering
+                )
                 answering = True
                 if pending:
                     await self.restore()
@@ -60,7 +62,7 @@ class Watcher:
                 else:
                     restarted = False
                 await asyncio.to_thread(
-                    _write, self.store, seen, restarted, self.ledger
+                    write_seen, self.store, seen, restarted, self.ledger
                 )
             except HerdrError as error:
                 if error.code != SERVER_NOT_RUNNING:
@@ -88,7 +90,7 @@ class Watcher:
             await self.sleep(self.interval_s)
 
 
-async def _restarted(
+async def server_restarted(
     herdr: Herdr, store: SavedAgentsStore, was_answering: bool | None
 ) -> bool:
     """Whether herdr's server is a new one. It is when a saved agent's pane id is there with
@@ -101,7 +103,7 @@ async def _restarted(
     fresh = was_answering is not True
     running = [
         agent
-        for agent in await asyncio.to_thread(_saved, store)
+        for agent in await asyncio.to_thread(read_saved, store)
         if not agent.restore_failed
     ]
     if not running:

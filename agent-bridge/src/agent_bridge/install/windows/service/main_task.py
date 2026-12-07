@@ -148,7 +148,7 @@ class WindowsService:
 
     def start(self, config: InstallConfig) -> None:
         print(f"\n==> Starting the scheduled task {TASK}")
-        self._stop((config.port, self.installed_port))
+        self.stop_ports((config.port, self.installed_port))
         print(
             "If Windows asks whether to let Python through the firewall, allow it on Private networks: Cancel "
             "adds a rule that blocks Python, which wins over setup's rule."
@@ -161,7 +161,7 @@ class WindowsService:
         with contextlib.suppress(OSError):
             self.paths.disabled_marker.unlink()
 
-    def _stop(self, ports: Iterable[int]) -> None:
+    def stop_ports(self, ports: Iterable[int]) -> None:
         stopping.stop(self.system, self.paths, ports)
 
     def done(self, url: str, config: InstallConfig, facts: ServiceFacts) -> list[str]:
@@ -196,7 +196,7 @@ class WindowsService:
     def remove(self) -> None:
         print(f"\n==> Removing the scheduled task {TASK}")
         self.previous = self.system.task()
-        self._stop((_installed_port(self.env_file),))
+        self.stop_ports((_installed_port(self.env_file),))
         if (
             self.previous is not None
             and self.system.schtasks("/Delete", "/TN", f"\\{TASK}", "/F") != 0

@@ -410,7 +410,7 @@ def setup(
 ) -> Run:
     lines = iter(answers)
     options = windows.Options.from_args(
-        commands._parser().parse_args(["setup", *flags])
+        commands.build_parser().parse_args(["setup", *flags])
     )
     code = windows.setup(options, host, lambda: next(lines, None))
     out, err = capsys.readouterr()
@@ -1494,7 +1494,7 @@ def test_windows_own_programs_run_by_their_full_path(
         return type("Result", (), {"returncode": 0, "stdout": b""})()
 
     monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(machine.shell, "_oem", lambda: "ascii")
+    monkeypatch.setattr(machine.shell, "oem", lambda: "ascii")
     system = windows.WindowsSystem()
 
     system.user()
@@ -1533,47 +1533,47 @@ def test_the_windows_system_keeps_every_method() -> None:
             assert hasattr(system, name), name
     assert [base.__name__ for base in windows.WindowsSystem.__mro__] == [
         "WindowsSystem",
-        "_Network",
-        "_Shell",
-        "_Processes",
-        "_Sessions",
-        "_Scheduler",
-        "_Registry",
+        "Network",
+        "Shell",
+        "Processes",
+        "Sessions",
+        "Scheduler",
+        "Registry",
         "object",
     ]
     owners = {
-        "powershell": "_Shell",
-        "elevated": "_Shell",
-        "user": "_Sessions",
-        "desktop_owner": "_Sessions",
-        "me": "_Sessions",
-        "is_root": "_Sessions",
-        "in_checkout": "_Sessions",
-        "in_uv_cache": "_Sessions",
-        "hostname": "_Sessions",
-        "command": "_Sessions",
-        "service_command": "_Sessions",
-        "lasting_settings": "_Registry",
-        "listeners": "_Processes",
-        "processes": "_Processes",
-        "stop": "_Processes",
-        "port_holder": "_Processes",
-        "serves": "_Processes",
-        "excluded_ranges": "_Processes",
-        "console_programs": "_Processes",
-        "herdr_running": "_Processes",
-        "find_herdr": "_Processes",
-        "bridge": "_Processes",
-        "herdr_integration": "_Processes",
-        "sleep": "_Processes",
-        "schtasks": "_Scheduler",
-        "task": "_Scheduler",
-        "register": "_Scheduler",
-        "lan_address": "_Network",
-        "has_address": "_Network",
-        "network": "_Network",
-        "firewall_rule": "_Network",
-        "blocked": "_Network",
+        "powershell": "Shell",
+        "elevated": "Shell",
+        "user": "Sessions",
+        "desktop_owner": "Sessions",
+        "me": "Sessions",
+        "is_root": "Sessions",
+        "in_checkout": "Sessions",
+        "in_uv_cache": "Sessions",
+        "hostname": "Sessions",
+        "command": "Sessions",
+        "service_command": "Sessions",
+        "lasting_settings": "Registry",
+        "listeners": "Processes",
+        "processes": "Processes",
+        "stop": "Processes",
+        "port_holder": "Processes",
+        "serves": "Processes",
+        "excluded_ranges": "Processes",
+        "console_programs": "Processes",
+        "herdr_running": "Processes",
+        "find_herdr": "Processes",
+        "bridge": "Processes",
+        "herdr_integration": "Processes",
+        "sleep": "Processes",
+        "schtasks": "Scheduler",
+        "task": "Scheduler",
+        "register": "Scheduler",
+        "lan_address": "Network",
+        "has_address": "Network",
+        "network": "Network",
+        "firewall_rule": "Network",
+        "blocked": "Network",
         "__init__": "WindowsSystem",
     }
     resolved = {
@@ -1597,7 +1597,7 @@ def test_windows_programs_run_without_a_window(
         return type("Result", (), {"returncode": 3, "stdout": b"\xe9\xff"})()
 
     monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(machine.shell, "_oem", lambda: "cp1252")
+    monkeypatch.setattr(machine.shell, "oem", lambda: "cp1252")
     system = windows.WindowsSystem()
 
     assert system.powershell("1") == (3, "\ufffd\ufffd")
@@ -1629,7 +1629,7 @@ def test_a_task_that_isnt_there_reads_as_none_whatever_it_printed(
             "Result", (), {"returncode": 1, "stdout": b"\xff\xfe\x00"}
         )(),
     )
-    monkeypatch.setattr(machine.shell, "_oem", lambda: "ascii")
+    monkeypatch.setattr(machine.shell, "oem", lambda: "ascii")
     assert windows.WindowsSystem().task() is None
 
 

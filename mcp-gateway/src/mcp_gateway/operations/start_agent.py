@@ -98,7 +98,7 @@ class StartAgent(Operation):
         # unnamed agent after its folder.
         agent_name = _safe_name(name) if name else None
         timeout = max(START_TIMEOUT_S - (monotonic() - asked), 1)
-        agent = await self._act(
+        agent = await self.act(
             target.start_agent(
                 project=project,
                 name=agent_name,

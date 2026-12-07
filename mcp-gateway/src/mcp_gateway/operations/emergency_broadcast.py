@@ -12,7 +12,7 @@ from mcp_gateway.fleet import AgentHandle, Answered, Host
 from mcp_gateway.fleet.ids import HOST_NAME
 from mcp_gateway.operations.operation import Effect, Operation, Reply
 from mcp_gateway.operations.params import MAX_WAIT_SECONDS, OWNER, PromptText, Sender
-from mcp_gateway.operations.shared import LIST_TIMEOUT_S, _Wanted
+from mcp_gateway.operations.shared import LIST_TIMEOUT_S, Wanted
 from mcp_gateway.operations.speech import broadcast_reply
 
 log = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ class EmergencyBroadcast(Operation):
         began = monotonic()
         from_agent = None if sender == OWNER else fleet.locate(sender)
         asked = fleet.asked(host)
-        wanted = _Wanted(project, None)
+        wanted = Wanted(project, None)
 
         async def recipients_on(one: Host, info: Info) -> list[AgentHandle]:
             return [
