@@ -3214,7 +3214,7 @@ def test_shutdown_waits_for_the_background_tasks_to_finish_cleaning_up(
     assert sorted(cleaned) == ["keeper", "watcher"]
 
 
-def test_shutdown_logs_a_background_task_that_crashed(
+def test_a_background_task_that_crashes_is_logged_while_the_bridge_runs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def crashes(self) -> None:
@@ -3233,6 +3233,7 @@ def test_shutdown_logs_a_background_task_that_crashed(
             settings, Herdr(runner=FakeRunner({})), agents_path=tmp_path / "agents.json"
         )
     ):
-        pass
-
-    assert "boom" in caplog.text
+        deadline = time.monotonic() + 5
+        while "boom" not in caplog.text and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert "boom" in caplog.text

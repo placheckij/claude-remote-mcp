@@ -117,9 +117,11 @@ def create_app(
                     HostStateStore(state_path) if state_path is not None else None,
                 ).run()
             )
+            report.add_done_callback(_log_failure)
         keep_saved = None
         if watcher is not None:
             keep_saved = asyncio.create_task(watcher.run())
+            keep_saved.add_done_callback(_log_failure)
         else:
             # Also when restore was turned off in the env file rather than by setup.
             await asyncio.to_thread(_drop_saved_agents, saved_path)
@@ -127,11 +129,9 @@ def create_app(
         tasks = [task for task in (report, keep_saved) if task is not None]
         for task in tasks:
             task.cancel()
-        # Wait for their cleanup, so none is cut off when the loop closes.
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        for result in results:
-            if isinstance(result, Exception):
-                log.error("A background task failed", exc_info=result)
+        # Wait for their cleanup, so none is cut off when the loop closes. A failure was
+        # already logged by `_log_failure`.
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     # No doc routes: FastAPI serves them outside app-level dependencies, i.e. without the token.
     app = FastAPI(
@@ -146,6 +146,12 @@ def create_app(
     install_error_handlers(app)
     app.include_router(router)
     return app
+
+
+def _log_failure(task: asyncio.Task[None]) -> None:
+    """Log a background task's error as soon as the task ends with one."""
+    if not task.cancelled() and (error := task.exception()) is not None:
+        log.error("A background task failed", exc_info=error)
 
 
 def _drop_saved_agents(path: Path) -> None:
