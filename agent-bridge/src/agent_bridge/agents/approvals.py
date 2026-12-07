@@ -2,7 +2,8 @@
 when the screen shows the same dialog (the hook's file may be from an earlier one).
 
 The hook's text is used only when the dialog is the tool's own (its first line is the
-tool's name, or starts with it and a space) and, whitespace runs aside:
+tool's name, or starts with it and a space; a picker's, its header, after the tick box)
+and, whitespace runs aside:
 - a command is the whole block between the dialog's two rules (it has no more), wrapped
   in the middle of a word or at a space;
 - a file tool's path, or its end from a folder on, is on a line of its own;
@@ -90,6 +91,16 @@ def _is_tools_dialog(tool: str, snapshot: str) -> bool:
     return bool(lines) and (lines[0] == tool or lines[0].startswith(f"{tool} "))
 
 
+def _is_pickers_dialog(asked: dict[str, object], snapshot: str) -> bool:
+    """The picker's first line is its header, after the tick box."""
+    header = asked.get("header")
+    lines = _collapsed_lines(snapshot)
+    if not isinstance(header, str) or not lines:
+        return False
+    header = _collapsed(header)
+    return bool(header) and (lines[0] == header or lines[0].endswith(f" {header}"))
+
+
 def _blocked(turn: Turn, screen: ApprovalPrompt, snapshot: str) -> ApprovalPrompt:
     tool, tool_input = turn.tool, turn.input
     if not tool or tool_input is None or not screen.options:
@@ -131,7 +142,7 @@ def _asking(turn: Turn, screen: ApprovalPrompt, snapshot: str) -> ApprovalPrompt
     if not isinstance(asked, dict):
         return screen
     question = asked.get("question")
-    if not isinstance(question, str):
+    if not isinstance(question, str) or not _is_pickers_dialog(asked, snapshot):
         return screen
     after = _run_end(question, snapshot)
     if after is None:

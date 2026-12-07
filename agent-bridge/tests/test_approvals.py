@@ -14,6 +14,7 @@ PICKER = (Path(__file__).parent / "screens" / "macos-picker-colour.txt").read_te
 )
 QUESTION = "Which colour should the button be?"
 RULE = "─" * 60
+HEADER = " ☐ Colour"
 
 
 def dialog(*body: str) -> str:
@@ -105,7 +106,7 @@ def test_a_picker_asks_its_question_with_the_screens_options() -> None:
 
 
 def test_a_picker_whose_options_cant_be_read_numbers_the_files_labels() -> None:
-    approval = approval_of(asking(colour()), f"{RULE}\n{QUESTION}\nRed\nBlue")
+    approval = approval_of(asking(colour()), f"{HEADER}\n{QUESTION}\nRed\nBlue")
     assert approval.question == QUESTION
     assert approval.options == [Option("1", "Red"), Option("2", "Blue")]
 
@@ -135,7 +136,7 @@ def test_a_turn_that_says_nothing_usable_is_left_to_the_screen(
 
 
 def test_an_option_without_a_label_leaves_the_picker_to_the_screen() -> None:
-    screen = f"{RULE}\n{QUESTION}"
+    screen = f"{HEADER}\n{QUESTION}"
     turn = asking(colour([{"description": "x"}]))
     assert approval_of(turn, screen) == read_approval(screen)
 
@@ -245,19 +246,19 @@ def test_a_file_name_that_only_ends_another_name_is_left_to_the_screen() -> None
 
 
 def test_a_picker_whose_labels_are_not_on_screen_is_left_to_the_screen() -> None:
-    screen = f"{RULE}\n{QUESTION}\nRed"
+    screen = f"{HEADER}\n{QUESTION}\nRed"
     assert approval_of(asking(colour()), screen) == read_approval(screen)
 
 
 def test_a_picker_whose_labels_are_only_above_the_question_is_left_to_the_screen() -> (
     None
 ):
-    screen = f"Red\nBlue\n{RULE}\n{QUESTION}"
+    screen = f"{HEADER}\nRed\nBlue\n{QUESTION}"
     assert approval_of(asking(colour()), screen) == read_approval(screen)
 
 
 def test_a_picker_with_an_empty_label_is_left_to_the_screen() -> None:
-    screen = f"{RULE}\n{QUESTION}\nRed\nBlue"
+    screen = f"{HEADER}\n{QUESTION}\nRed\nBlue"
     turn = asking(colour([{"label": ""}, {"label": "Blue"}]))
     assert approval_of(turn, screen) == read_approval(screen)
 
@@ -336,19 +337,44 @@ def test_a_dialog_with_a_third_rule_is_left_to_the_screen() -> None:
 
 
 def test_labels_under_other_numbers_leave_the_picker_to_the_screen() -> None:
-    screen = f"{RULE}\n{QUESTION}\n  2. Red\n  3. Green\n  4. Blue"
+    screen = f"{HEADER}\n{QUESTION}\n  2. Red\n  3. Green\n  4. Blue"
     assert approval_of(asking(colour()), screen) == read_approval(screen)
 
 
 def test_labels_that_only_end_other_lines_leave_the_picker_to_the_screen() -> None:
     turn = asking(colour([{"label": "Ok"}, {"label": "No"}]))
-    screen = f"{RULE}\n{QUESTION}\n 7. Not Ok\n 8. Say No"
+    screen = f"{HEADER}\n{QUESTION}\n 7. Not Ok\n 8. Say No"
     assert approval_of(turn, screen) == read_approval(screen)
+
+
+def test_a_picker_question_inside_a_bash_dialog_is_left_to_the_screen() -> None:
+    screen = described("Bash command", " cat <<EOF > q.txt", f" {QUESTION}", " EOF")
+    assert approval_of(asking(colour()), screen) == read_approval(screen)
+
+
+def test_a_question_without_a_header_is_left_to_the_screen() -> None:
+    question = colour()
+    del question["header"]
+    assert approval_of(asking(question), PICKER) == read_approval(PICKER)
+
+
+def test_a_header_that_is_not_the_dialogs_first_line_is_left_to_the_screen() -> None:
+    question = colour()
+    question["header"] = "Size"
+    assert approval_of(asking(question), PICKER) == read_approval(PICKER)
 
 
 def test_labels_in_a_transcript_list_leave_the_picker_to_the_screen() -> None:
     screen = "\n".join(
-        [f"  {QUESTION}", "  - Red", "  - Blue", RULE, " Some dialog", " Press Enter"]
+        [
+            HEADER,
+            f"  {QUESTION}",
+            "  - Red",
+            "  - Blue",
+            RULE,
+            " Some dialog",
+            " Press Enter",
+        ]
     )
     assert approval_of(asking(colour()), screen) == read_approval(screen)
 
