@@ -368,8 +368,12 @@ when herdr doesn't know the agent's conversation.
 
 ### Replies from hooks
 
-When the agent's Claude config runs agent-bridge's hooks (`agent-bridge-hook` for
-`UserPromptSubmit` and `Stop`), each turn is saved to
+Setup adds agent-bridge's hooks (`agent-bridge-hook` for `UserPromptSubmit` and `Stop`)
+to the `settings.json` of each non-default config the agents use
+(`AGENT_BRIDGE_CLAUDE_CONFIG_DIR`, each account's), beside any hooks already there, herdr's
+included; uninstall takes out only its own. The default config is never changed; register
+the hooks there by hand ([By hand](#by-hand), step 6) to get replies for agents on it.
+When the agent's Claude config runs them, each turn is saved to
 `<config dir>/agent-bridge/turns/<session id>.json`: working when Claude Code takes a
 prompt in, ended with its final message when the turn stops. The hook writes only inside a
 herdr pane. For an `idle` or `done` agent whose saved turn ended with a message:
@@ -642,7 +646,10 @@ What setup does, step by step:
 5. For [context use](#context-use), set each non-default config's `statusLine.command`
    in `settings.json` to the full path of `agent-bridge-statusline`, followed by
    `--then <base64 of the old command>` if there was one.
-6. Run `agent-bridge check`, then [enroll](#enroll-with-the-gateway) it.
+6. For [replies from hooks](#replies-from-hooks), add to each non-default config's
+   `settings.json` one `UserPromptSubmit` and one `Stop` entry, beside any already there:
+   `{"hooks": [{"type": "command", "command": "<full path of agent-bridge-hook>", "timeout": 10}]}`.
+7. Run `agent-bridge check`, then [enroll](#enroll-with-the-gateway) it.
 
 This leaves starting herdr's server at login to you (setup's second launch agent does
 it). If the macOS firewall is on, allow incoming connections for Python when asked.
@@ -690,7 +697,8 @@ agent-bridge uninstall
 
 By hand, uninstalling is `agent-bridge unenroll`, `launchctl bootout` as above for each
 label you loaded, then removing their plists, `~/Library/Application Support/agent-bridge`
-and the logs, and the `resume_agents_on_restore` line if you added it.
+and the logs, the `resume_agents_on_restore` line if you added it, and the
+`agent-bridge-statusline` and `agent-bridge-hook` entries you added to the agents' `settings.json`.
 
 ### As a service on Linux (systemd user unit)
 
@@ -942,7 +950,7 @@ While agent-bridge is stopped, mcp-gateway answers every tool call with "The age
 is not reachable", and the agents in herdr keep running untouched. Uninstalling leaves
 behind any folder-trust entries agent-bridge added to the agents' Claude configs
 (`<config dir>/.claude.json`) and herdr's Claude hook in their `settings.json`; both can
-stay. To retire the whole setup, also
+stay. It takes agent-bridge's own hooks out of those `settings.json` files. To retire the whole setup, also
 [uninstall mcp-gateway](https://github.com/placheckij/claude-remote-mcp/blob/main/mcp-gateway/README.md#stop-restart-uninstall) and remove the
 connector in claude.ai.
 

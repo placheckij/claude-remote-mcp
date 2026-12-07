@@ -746,6 +746,50 @@ def test_the_agents_configs_status_line_goes_through_the_context_relay_until_uni
     )
 
 
+def test_setup_registers_the_hooks_in_the_agents_configs_and_uninstall_removes_them(
+    mac: FakeMac, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bridge = mac.home.parent / "bin" / "agent-bridge"
+    program = bridge.with_name("agent-bridge-hook")
+    program.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(mac, "command", lambda: str(bridge))
+    work, default = mac.home / ".claude-work", mac.home / ".claude"
+    herdr = {"SessionStart": [{"hooks": [{"type": "command", "command": "herdr x"}]}]}
+    for config in (work, default):
+        config.mkdir()
+        (config / "settings.json").write_text(json.dumps({"hooks": herdr}))
+
+    run = setup(
+        mac,
+        capsys,
+        *every_flag(mac, accounts=json.dumps({"work": {"config_dir": str(work)}})),
+    )
+
+    assert run.code == 0, run.out
+    hooks = json.loads((work / "settings.json").read_text())["hooks"]
+    assert hooks["SessionStart"] == herdr["SessionStart"]
+    for event in ("UserPromptSubmit", "Stop"):
+        assert [h["command"] for h in hooks[event][0]["hooks"]] == [str(program)]
+    assert f"agent-bridge-hook is registered in {work / 'settings.json'}" in run.out
+    assert json.loads((default / "settings.json").read_text()) == {"hooks": herdr}
+
+    code, out = uninstall(mac, capsys)
+
+    assert code == 0, out
+    assert json.loads((work / "settings.json").read_text()) == {"hooks": herdr}
+    assert f"Took agent-bridge-hook out of {work / 'settings.json'}" in out
+
+
+def test_a_missing_hook_program_only_warns(mac: FakeMac, capsys) -> None:
+    run = setup(mac, capsys, *every_flag(mac))
+
+    assert run.code == 0, run.out
+    assert (
+        "warning: /Users/me/.local/bin/agent-bridge-hook is missing, so agent-bridge "
+        "reads agents' replies from the screen"
+    ) in run.out
+
+
 def test_a_missing_context_relay_is_a_warning(mac: FakeMac, capsys) -> None:
     run = setup(mac, capsys, *every_flag(mac))
 

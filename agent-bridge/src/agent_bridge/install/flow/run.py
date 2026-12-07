@@ -22,6 +22,8 @@ from agent_bridge.install.flow.configs import (
     give_herdr_its_resume_back,
     herdr_resume,
     remove_context_relay,
+    remove_turn_hooks,
+    turn_hooks,
 )
 from agent_bridge.install.flow.enrollment import (
     enroll_with_gateway,
@@ -91,6 +93,7 @@ def setup(options: Options, system: System, service: Service, read: Read) -> int
             service.install(progress.config, facts)
             herdr_resume(progress.config, system)
             context_relay(progress.config, system)
+            turn_hooks(progress.config, system)
             start_service(system, service, progress.config, plan.gone or plan.new_token)
             _drop_saved_agents(progress.config, service)
             enroll_with_gateway(plan, progress, enrolled, system, service, read)
@@ -192,7 +195,7 @@ def uninstall(system: System, service: Service) -> int:
         relay_configs = hook_config_dirs(read_installed(service).values)
     except Refused as error:
         print(
-            f"warning: {error}; agent-bridge's status line relay stays in the agents' Claude configs",
+            f"warning: {error}; agent-bridge's status line relay and hooks stay in the agents' Claude configs",
             file=sys.stderr,
         )
         relay_configs = []
@@ -202,6 +205,7 @@ def uninstall(system: System, service: Service) -> int:
         print(f"error: {error}", file=sys.stderr)
         return ExitCode.FAILED
     remove_context_relay(relay_configs)
+    remove_turn_hooks(relay_configs)
     # herdr brings its agents back itself again.
     give_herdr_its_resume_back(system.files)
     for path in (
