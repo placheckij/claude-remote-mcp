@@ -87,7 +87,7 @@ def ask_all(
     if installed.source == "env_file" and enrolled is not None:
         gone = _gateway_lost(system, enrolled)
         # `check` saves a name the gateway has given the host since (`bridges rename`).
-        enrolled = _enrolled(service)
+        enrolled = read_enrolled(service)
     name = _name(
         options.name,
         (enrolled.name if enrolled else "") or installed.get("NAME"),
@@ -137,7 +137,7 @@ def ask_all(
     )
 
 
-def _installed(service: Service) -> Installed:
+def read_installed(service: Service) -> Installed:
     if service.env_file.exists():
         try:
             values = dotenv_values(service.env_file)
@@ -149,7 +149,7 @@ def _installed(service: Service) -> Installed:
     return Installed("", {})
 
 
-def _enrolled(service: Service) -> Gateway | None:
+def read_enrolled(service: Service) -> Gateway | None:
     try:
         state = HostStateStore(service.state_file).load()
     except StateError as error:

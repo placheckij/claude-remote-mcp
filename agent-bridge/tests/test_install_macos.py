@@ -167,7 +167,7 @@ class FakeMac:
             return (
                 0,
                 "ok    agent-bridge answers at http://192.168.1.20:8765\n"
-                + self._gateway_check(),
+                + self.gateway_check(),
             )
         if args[0] == "rename":
             code = self.rename_codes.pop(0) if self.rename_codes else 0
@@ -191,7 +191,7 @@ class FakeMac:
             self.save_gateway(self.gateway_name)
         return code, ""
 
-    def _gateway_check(self) -> str:
+    def gateway_check(self) -> str:
         gateway = self.gateway()
         if gateway is None:
             return "--    not enrolled with a gateway\n"
@@ -322,7 +322,9 @@ def setup(
     answers: tuple[str, ...] = (),
 ) -> Run:
     lines = iter(answers)
-    options = macos.Options.from_args(commands._parser().parse_args(["setup", *flags]))
+    options = macos.Options.from_args(
+        commands.build_parser().parse_args(["setup", *flags])
+    )
     code = macos.setup(options, mac, lambda: next(lines, None))
     out, err = capsys.readouterr()
     asked = [line for line in err.split("]: ") if "[" in line]
@@ -1466,14 +1468,14 @@ def test_a_host_the_gateway_lost_after_setup_asked_keeps_checks_advice(
     installed(mac)
     mac.gateway_token = None
     mac.gateway_down = True
-    asked = mac._gateway_check
+    asked = mac.gateway_check
 
     def back_after_the_first() -> str:
         answer = asked()
         mac.gateway_down = False
         return answer
 
-    monkeypatch.setattr(mac, "_gateway_check", back_after_the_first)
+    monkeypatch.setattr(mac, "gateway_check", back_after_the_first)
 
     run = setup(mac, capsys)
 
@@ -1704,7 +1706,7 @@ def test_rotate_token_puts_the_installed_token_back_on_ctrl_c(
         raise KeyboardInterrupt
 
     options = macos.Options.from_args(
-        commands._parser().parse_args(
+        commands.build_parser().parse_args(
             ["setup", "--rotate-token", "--enrollment", ENROLLMENT]
         )
     )

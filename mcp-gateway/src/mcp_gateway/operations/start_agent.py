@@ -93,7 +93,7 @@ class StartAgent(Operation):
         # Names come from speech ("my agent"), so they go as a slug; agent-bridge names an
         # unnamed agent after its folder.
         agent_name = _safe_name(name) if name else None
-        agent = await self._act(
+        agent = await self.act(
             target.start_agent(
                 project=project,
                 name=agent_name,

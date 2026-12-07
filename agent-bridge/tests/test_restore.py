@@ -46,7 +46,7 @@ def conversations(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     missing: set[str] = set()
     monkeypatch.setattr(
         probe,
-        "_has_conversation",
+        "has_conversation",
         lambda config_dir, session_id: session_id not in missing,
     )
     return missing
@@ -255,9 +255,20 @@ def test_has_conversation_looks_in_the_accounts_projects(tmp_path: Path) -> None
     (config / "projects" / "-work-webapp").mkdir(parents=True)
     (config / "projects" / "-work-webapp" / f"{UUID}.jsonl").write_text("{}\n")
 
-    assert probe._has_conversation_on_disk(config, UUID) is True
-    assert probe._has_conversation_on_disk(config, OTHER_UUID) is False
-    assert probe._has_conversation_on_disk(tmp_path / "missing", UUID) is False
+    assert probe.has_conversation_on_disk(config, UUID) is True
+    assert probe.has_conversation_on_disk(config, OTHER_UUID) is False
+    assert probe.has_conversation_on_disk(tmp_path / "missing", UUID) is False
+
+
+def test_has_conversation_on_the_default_config_looks_in_its_projects(
+    tmp_path: Path, set_home: Callable[[Path], None]
+) -> None:
+    set_home(tmp_path)
+    (tmp_path / ".claude" / "projects" / "-work-webapp").mkdir(parents=True)
+    (tmp_path / ".claude" / "projects" / "-work-webapp" / f"{UUID}.jsonl").touch()
+
+    assert probe.has_conversation_on_disk(None, UUID) is True
+    assert probe.has_conversation_on_disk(None, OTHER_UUID) is False
 
 
 def test_claude_among_jobs_looks_under_the_shell(
@@ -279,21 +290,21 @@ def test_claude_among_jobs_looks_under_the_shell(
     monkeypatch.setattr(
         psutil.Process, "children", lambda self, recursive=False: children
     )
-    assert probe._claude_among_jobs_in_os(os.getpid()) is False
+    assert probe.claude_among_jobs_in_os(os.getpid()) is False
     children[:] = [Child("node"), Child("claude.exe")]
-    assert probe._claude_among_jobs_in_os(os.getpid()) is True
+    assert probe.claude_among_jobs_in_os(os.getpid()) is True
     # On macOS a process started through a symlink is named after its target: the native
     # install's is its version.
     children[:] = [Child("2.1.330", "/Users/me/.local/bin/claude")]
-    assert probe._claude_among_jobs_in_os(os.getpid()) is True
+    assert probe.claude_among_jobs_in_os(os.getpid()) is True
     children[:] = [Child("2.1.330", "denied")]
-    assert probe._claude_among_jobs_in_os(os.getpid()) is None
+    assert probe.claude_among_jobs_in_os(os.getpid()) is None
     monkeypatch.setattr(
         psutil.Process,
         "children",
         lambda self, recursive=False: (_ for _ in ()).throw(psutil.AccessDenied()),
     )
-    assert probe._claude_among_jobs_in_os(os.getpid()) is None
+    assert probe.claude_among_jobs_in_os(os.getpid()) is None
 
 
 def test_herdr_resume_on_the_default_config_is_replaced_for_an_unknown_accounts_agent(
@@ -1259,7 +1270,7 @@ def test_a_pane_stopped_while_the_restore_decides_to_keep_its_agent_doesnt_bring
 
     herdr.runner = stopping_during_the_second_read
     asyncio.run(restore(service, herdr, path))
-    agents_json._write(SavedAgentsStore(path), [], True, service.ledger)
+    agents_json.write_seen(SavedAgentsStore(path), [], True, service.ledger)
 
     assert load(path).agents == []
 
@@ -1296,7 +1307,7 @@ def test_a_restore_kept_entry_for_a_stopped_conversation_goes_even_if_the_stops_
     ).lifecycle
     asyncio.run(service.stop_agent("w2:p1"))
     # The watcher's next write goes through.
-    agents_json._write(SavedAgentsStore(path), [], False, service.ledger)
+    agents_json.write_seen(SavedAgentsStore(path), [], False, service.ledger)
 
     assert load(path).agents == []
 
@@ -1320,7 +1331,7 @@ def test_a_conversation_run_again_by_hand_after_its_stop_is_kept_when_its_restor
     ).lifecycle
     asyncio.run(service.stop_agent("w1:p1"))
     by_hand = entry(folder, terminal_id="t-h", pane_id="w2:p1", session_id=UUID)
-    agents_json._write(SavedAgentsStore(path), [by_hand], False, service.ledger)
+    agents_json.write_seen(SavedAgentsStore(path), [by_hand], False, service.ledger)
     runner = runner_for(
         [pane("w2:p1", "t-h2", agent=None, cwd=str(folder))],
         **{"agent start": err("server_error")},
@@ -1328,7 +1339,7 @@ def test_a_conversation_run_again_by_hand_after_its_stop_is_kept_when_its_restor
     herdr = Herdr(runner=runner)
     service.herdr = herdr
     asyncio.run(restore(service, herdr, path))
-    agents_json._write(SavedAgentsStore(path), [], True, service.ledger)
+    agents_json.write_seen(SavedAgentsStore(path), [], True, service.ledger)
 
     [kept] = load(path).agents
     assert (kept.session_id, kept.restore_failed) == (UUID, True)
@@ -1445,8 +1456,8 @@ def test_an_idle_pane_running_its_conversation_whose_process_cant_be_read_keeps_
 
     assert runner.called("pane", "close") == runner.called("agent", "start") == []
     assert "kept for the next restart" in line
-    agents_json._write(SavedAgentsStore(path), [], False)
-    agents_json._write(SavedAgentsStore(path), [], False)
+    agents_json.write_seen(SavedAgentsStore(path), [], False)
+    agents_json.write_seen(SavedAgentsStore(path), [], False)
     [kept] = load(path).agents
     assert kept.session_id == UUID and kept.restore_failed
 
@@ -1476,8 +1487,8 @@ def test_herdrs_resume_that_exited_whose_status_isnt_idle_now_keeps_the_agent_fo
 
     assert runner.called("pane", "close") == runner.called("agent", "start") == []
     assert "kept for the next restart" in line
-    agents_json._write(SavedAgentsStore(path), [], False)
-    agents_json._write(SavedAgentsStore(path), [], False)
+    agents_json.write_seen(SavedAgentsStore(path), [], False)
+    agents_json.write_seen(SavedAgentsStore(path), [], False)
     [kept] = load(path).agents
     assert kept.session_id == UUID and kept.restore_failed
 
@@ -1985,7 +1996,7 @@ def test_a_file_that_cant_be_written_doesnt_stop_the_restore(
     def unwritable(*args: object) -> None:
         raise StateError(f"Can't write {path} (No space left on device).")
 
-    monkeypatch.setattr(agents_json, "_replace", unwritable)
+    monkeypatch.setattr(agents_json, "replace_entry", unwritable)
     runner = runner_for([])
     lines = run(runner, path, [first, second], tmp_path)
 
@@ -2002,7 +2013,7 @@ def test_a_pane_kept_for_one_entry_isnt_closed_for_another_when_the_file_cant_be
     def unwritable(*args: object) -> None:
         raise StateError(f"Can't write {path} (No space left on device).")
 
-    monkeypatch.setattr(agents_json, "_replace", unwritable)
+    monkeypatch.setattr(agents_json, "replace_entry", unwritable)
     runner = runner_for(
         [pane(session=UUID)], ["claude", "--permission-mode", "auto", "--resume", UUID]
     )
@@ -2028,7 +2039,7 @@ def test_a_restored_agent_whose_entry_couldnt_be_written_drops_its_stale_entry(
     def unwritable(*args: object) -> None:
         raise StateError(f"Can't write {path} (No space left on device).")
 
-    monkeypatch.setattr(agents_json, "_replace", unwritable)
+    monkeypatch.setattr(agents_json, "replace_entry", unwritable)
     save(path, SavedAgents(agents=[entry(folder, session_id=UUID)]))
     herdr = Herdr(runner=runner_for([]))
     service = build_services(
@@ -2040,7 +2051,7 @@ def test_a_restored_agent_whose_entry_couldnt_be_written_drops_its_stale_entry(
     assert "restored in w90:p1" in line and "No space left on device" in line
     # Gone for good: the watcher's next write drops it and saves the new agent instead.
     assert service.ledger.stopped == {"t-old"}
-    agents_json._write(SavedAgentsStore(path), [], True, service.ledger)
+    agents_json.write_seen(SavedAgentsStore(path), [], True, service.ledger)
     assert load(path).agents == []
 
 
@@ -2052,7 +2063,7 @@ def test_an_adopted_agent_whose_entry_couldnt_be_written_drops_its_stale_entry(
     def unwritable(*args: object) -> None:
         raise StateError(f"Can't write {path} (No space left on device).")
 
-    monkeypatch.setattr(agents_json, "_replace", unwritable)
+    monkeypatch.setattr(agents_json, "replace_entry", unwritable)
     busy = pane(session=UUID, cwd=str(folder)) | {"agent_status": "working"}
     save(path, SavedAgents(agents=[entry(folder, session_id=UUID)]))
     herdr = Herdr(runner=runner_for([busy], ["claude", "--resume", UUID]))
@@ -2100,7 +2111,9 @@ def test_agents_json_is_read_under_its_lock_off_the_event_loop(
     monkeypatch.setattr(SavedAgentsStore, "load_for_writing", checked(real_for_writing))
     run(runner_for([]), path, [entry(folder, session_id=UUID)], tmp_path)
     asyncio.run(
-        watcher._restarted(Herdr(runner=runner_for([])), SavedAgentsStore(path), True)
+        watcher.server_restarted(
+            Herdr(runner=runner_for([])), SavedAgentsStore(path), True
+        )
     )
 
     # (under the lock, on the event loop's thread), for each read.
@@ -2171,7 +2184,7 @@ def test_an_agent_stopped_while_its_restore_starts_it_doesnt_come_back(
     assert "restored in w90:p1" in line
     assert closed == ["w90:p1"]
     # The watcher's next write leaves nothing that a restart would bring back.
-    agents_json._write(SavedAgentsStore(path), [], True, service.ledger)
+    agents_json.write_seen(SavedAgentsStore(path), [], True, service.ledger)
     assert load(path).agents == []
 
 
@@ -2773,7 +2786,7 @@ def test_the_watcher_drops_a_saved_agent_stopped_after_a_restore_wrote_it(
     save(path, SavedAgents(agents=[restored]))
     ledger = StopLedger()
     ledger.mark_stopped("t-restored")
-    agents_json._write(SavedAgentsStore(path), [], True, ledger)
+    agents_json.write_seen(SavedAgentsStore(path), [], True, ledger)
     assert load(path).agents == []
 
 
@@ -3067,7 +3080,7 @@ def test_an_entry_whose_forget_failed_is_dropped_by_the_next_write(
 
     assert "is held by another process" in lines[0]
     assert "t-old" in service.ledger.stopped
-    agents_json._write(SavedAgentsStore(path), [], True, service.ledger)
+    agents_json.write_seen(SavedAgentsStore(path), [], True, service.ledger)
     assert "t-old" not in [agent.terminal_id for agent in load(path).agents]
 
 
@@ -3081,7 +3094,7 @@ def test_a_restart_check_that_couldnt_read_agents_json_fails(
     unreadable_once(monkeypatch, path, 1)
 
     with pytest.raises(StateError):
-        asyncio.run(watcher._restarted(herdr, SavedAgentsStore(path), True))
+        asyncio.run(watcher.server_restarted(herdr, SavedAgentsStore(path), True))
 
 
 def test_an_agent_that_had_gone_comes_back_when_its_pane_does(

@@ -65,7 +65,7 @@ class Operation(ABC):
         except BridgeError as error:
             raise Refusal(str(error)) from error
 
-    async def _act(
+    async def act(
         self,
         call: Awaitable[T],
         *,

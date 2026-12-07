@@ -6,17 +6,17 @@ from pathlib import Path
 
 from agent_bridge.infra import paths as infra_paths
 from agent_bridge.infra.platform import Os
-from agent_bridge.install.windows.machine.network import _Network
-from agent_bridge.install.windows.machine.processes import _Processes
-from agent_bridge.install.windows.machine.registry import _Registry
-from agent_bridge.install.windows.machine.scheduler import _Scheduler
+from agent_bridge.install.windows.machine.network import Network
+from agent_bridge.install.windows.machine.processes import Processes
+from agent_bridge.install.windows.machine.registry import Registry
+from agent_bridge.install.windows.machine.scheduler import Scheduler
 from agent_bridge.install.windows.machine.shell import excluded_ranges, quoted
 from agent_bridge.install.windows.model import WindowsPaths
 
 __all__ = ["WindowsSystem", "excluded_ranges", "quoted", "system"]
 
 
-class WindowsSystem(_Network, _Processes, _Scheduler, _Registry):
+class WindowsSystem(Network, Processes, Scheduler, Registry):
     """What setup asks of the real Windows; tests replace it."""
 
     def __init__(self) -> None:

@@ -26,12 +26,12 @@ HOOK_MISSING = (
 )
 
 
-def _herdr_resume(config: InstallConfig, system: System) -> None:
+def herdr_resume(config: InstallConfig, system: System) -> None:
     """With agent-bridge bringing agents back, herdr's own resume goes off and its Claude hook
     goes into the agents' configs, so each comes back in its own conversation. Without, herdr's
     resume comes back on. Only warns: agents still start without either."""
     if not config.restore_agents:
-        _give_herdr_its_resume_back(system.files)
+        give_herdr_its_resume_back(system.files)
         return
     for path in system.files.herdr_configs:
         try:
@@ -93,7 +93,7 @@ def relay_path(command: str) -> Path:
     return Path(command).with_name(name)
 
 
-def _context_relay(config: InstallConfig, system: System) -> None:
+def context_relay(config: InstallConfig, system: System) -> None:
     """The agents' configs' status line goes through the relay, so agent_details can say how full
     each agent's context is. Only warns: agents run the same without it."""
     relay = relay_path(system.command())
@@ -119,7 +119,7 @@ def _context_relay(config: InstallConfig, system: System) -> None:
             )
 
 
-def _remove_context_relay(configs: Iterable[Path]) -> None:
+def remove_context_relay(configs: Iterable[Path]) -> None:
     for config_dir in configs:
         try:
             if statusline.remove(config_dir):
@@ -134,7 +134,7 @@ def _remove_context_relay(configs: Iterable[Path]) -> None:
             )
 
 
-def _give_herdr_its_resume_back(files: Paths) -> None:
+def give_herdr_its_resume_back(files: Paths) -> None:
     for path in files.herdr_configs:
         try:
             if undo_resume(path):

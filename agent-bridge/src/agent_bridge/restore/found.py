@@ -6,25 +6,25 @@ from pathlib import Path
 
 from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import FINISHED, HerdrPane, ProcessInfo
-from agent_bridge.restore.plan import _hook_session, _session_in
+from agent_bridge.restore.plan import hook_session, session_in
 from agent_bridge.restore.probe import (
-    _names_conversation,
-    _runs_by_command_line,
-    _unread,
+    names_conversation,
+    runs_by_command_line,
+    unread,
 )
 from agent_bridge.restore.state import RunState
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.saved.snapshot import read_agent
 
 
-def _terminal(pane: HerdrPane) -> str:
+def terminal_of(pane: HerdrPane) -> str:
     """The terminal of a pane the restore takes as a saved agent's: herdr gives every one."""
     if pane.terminal_id is None:
         raise KeyError("terminal_id")
     return pane.terminal_id
 
 
-async def _unclassified(
+async def unclassified(
     herdr: Herdr, entry: SavedAgent, panes: Sequence[HerdrPane], state: RunState
 ) -> tuple[HerdrPane | None, HerdrPane | None]:
     """A pane whose Claude Code's command line runs `entry`'s conversation, though nothing
@@ -46,7 +46,7 @@ async def _unclassified(
         unread_agent = (
             pane.agent == "claude"
             and pane_id not in state.live
-            and _session_in(pane, state) is None
+            and session_in(pane, state) is None
         )
         if pane.agent and not unread_agent:
             continue
@@ -55,18 +55,18 @@ async def _unclassified(
         # Read once for all entries; again when that read, made in an earlier entry's turn,
         # names this one's conversation: the Claude Code it saw may have exited since.
         earlier = state.processes.get(pane_id)
-        if earlier is None or _names_conversation(earlier, entry):
+        if earlier is None or names_conversation(earlier, entry):
             try:
                 info = await herdr.process_info(pane_id)
             except HerdrError:
                 info = ProcessInfo()
-            if earlier is not None and _unread(info):
+            if earlier is not None and unread(info):
                 # Can't tell now: what was read still says it runs the conversation. Kept,
                 # and never closed.
                 state.unreadable(pane_id)
             else:
                 state.read(pane_id, info)
-        if _names_conversation(state.processes[pane_id], entry):
+        if names_conversation(state.processes[pane_id], entry):
             if unread_agent and pane.cwd and pane.terminal_id:
                 running = await read_agent(pane, state.processes[pane_id])
                 if running is not None:
@@ -74,7 +74,7 @@ async def _unclassified(
             return pane, None
         if (
             unread_agent
-            and _unread(state.processes[pane_id])
+            and unread(state.processes[pane_id])
             and unsure is None
             and pane.cwd
             and Path(pane.cwd) == Path(entry.cwd)
@@ -83,14 +83,14 @@ async def _unclassified(
     return None, unsure
 
 
-async def _resumed_since(
+async def resumed_since(
     herdr: Herdr, entry: SavedAgent, state: RunState
 ) -> tuple[HerdrPane | None, HerdrPane | None]:
     """A Claude agent pane that appeared since the panes were listed, or whose agent or
     session changed since (resumed by hand in a pane that was open), running `entry`'s
     conversation: herdr's hook says, else its command line. What's read of its process goes
     into `state.live`. Or such a pane herdr doesn't show as an agent yet, whose command line
-    names it: one that appeared or changed since, or one in `entry`'s folder. Second, when none is found, as in `_unclassified`: such a pane in
+    names it: one that appeared or changed since, or one in `entry`'s folder. Second, when none is found, as in `unclassified`: such a pane in
     `entry`'s folder with no session from the hook whose process can't be read. Neither
     when herdr can't list its panes: the start goes ahead, as it did before this check."""
     try:
@@ -116,7 +116,7 @@ async def _resumed_since(
             # restore, it would be gone: that close failed, and something new runs in it.
             state.changed_pane(index, pane)
             fresh.add(pane.terminal_id)
-        elif pane.agent and _hook_session(pane) is not None:
+        elif pane.agent and hook_session(pane) is not None:
             # herdr's hook says which conversation it runs, and that hasn't changed. Not a
             # restored shell's: it keeps the session it last ran.
             continue
@@ -139,7 +139,7 @@ async def _resumed_since(
             # conversation: Claude Code finds one in the folder it ran in.
             if (
                 pane.terminal_id in fresh or Path(pane.cwd) == Path(entry.cwd)
-            ) and await _runs_by_command_line(herdr, pane, entry):
+            ) and await runs_by_command_line(herdr, pane, entry):
                 return pane, None
             continue
         if pane.agent != "claude":
@@ -150,7 +150,7 @@ async def _resumed_since(
             info = await herdr.process_info(pane.pane_id)
         except HerdrError:
             info = ProcessInfo()
-        if _unread(info):
+        if unread(info):
             # What was read of it before still says what it runs, but not that it runs it
             # as read: it's never closed.
             state.unreadable(pane.pane_id)
@@ -158,16 +158,16 @@ async def _resumed_since(
             state.readable(pane.pane_id)
             # None: Claude Code isn't among its processes now.
             state.running(pane.pane_id, await read_agent(pane, info))
-        session = _session_in(pane, state)
+        session = session_in(pane, state)
         if session == entry.session_id:
             return pane, None
         if (
-            _unread(info)
-            and _hook_session(pane) is None
+            unread(info)
+            and hook_session(pane) is None
             and unsure is None
             and Path(pane.cwd) == Path(entry.cwd)
         ):
-            # As in `_unclassified`: it may run the conversation. What was read of it before
+            # As in `unclassified`: it may run the conversation. What was read of it before
             # doesn't rule that out: without the hook, starting another one in it doesn't show.
             unsure = pane
     return None, unsure

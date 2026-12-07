@@ -21,7 +21,7 @@ import json
 from pathlib import Path
 
 from agent_bridge.agents.errors import TrustRefused
-from agent_bridge.claude_config import CONFIG_FILE, _is_inside, is_default_config
+from agent_bridge.claude_config import CONFIG_FILE, is_default_config, is_inside
 from agent_bridge.infra.atomic import CLAUDE_SETTINGS, write_atomic
 
 
@@ -36,7 +36,7 @@ def trust_folder(config_dir: Path, folder: Path, trust_root: Path) -> bool:
     trust_root = trust_root.expanduser().resolve()
     if is_default_config(config_dir):
         raise TrustError(f"refusing to edit the default Claude config in {config_dir}")
-    if not (folder.is_relative_to(trust_root) or _is_inside(folder, trust_root)):
+    if not (folder.is_relative_to(trust_root) or is_inside(folder, trust_root)):
         raise TrustError(f"{folder} is outside the trust root {trust_root}")
 
     # Resolved, so a symlinked file is updated where it lives instead of being replaced by

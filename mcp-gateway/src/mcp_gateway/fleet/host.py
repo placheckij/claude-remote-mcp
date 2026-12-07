@@ -171,7 +171,7 @@ class AgentHandle:
     @property
     def _bridge(self) -> AgentBridge:
         # The handle is the host's own way to one agent, so it shares the host's client.
-        return self.host._bridge
+        return self.host._bridge  # noqa: SLF001 - same module
 
     def _result(self, result: PromptResult) -> PromptResult:
         return result.model_copy(update={"agent": _shown(self.host, result.agent)})

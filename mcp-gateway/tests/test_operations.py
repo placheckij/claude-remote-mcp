@@ -118,7 +118,7 @@ async def _value() -> str:
 
 def _act(fleet: Fleet, call, **kwargs):
     phrases = {"happened": "it may have", "check_with": "list_agents", "retry": "it"}
-    return run(StopAgent(fleet)._act(call, **phrases, **kwargs))
+    return run(StopAgent(fleet).act(call, **phrases, **kwargs))
 
 
 def test_an_acting_call_that_timed_out_says_it_may_have_gone_through(

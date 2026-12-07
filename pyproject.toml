@@ -62,6 +62,7 @@ select = [
     "RUF",
     "BLE",
     "SIM",
+    "SLF001",
     "PT011",
 ]
 # Characters Claude Code and herdr draw on screen, in screen fixtures.
