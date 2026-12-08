@@ -72,8 +72,20 @@ def test_another_tools_approval_is_its_input_as_compact_json() -> None:
         tool="WebFetch",
         input={"url": "https://example.com/a", "prompt": "x"},
     )
-    approval = approval_of(turn, dialog(" WebFetch request", " https://example.com/a"))
+    screen = dialog(" WebFetch request", " https://example.com/a", " x")
+    approval = approval_of(turn, screen)
     assert approval.question == 'WebFetch\n{"url":"https://example.com/a","prompt":"x"}'
+
+
+def test_json_with_a_string_the_dialog_doesnt_show_is_left_to_the_screen() -> None:
+    turn = Turn(
+        "blocked",
+        1.0,
+        tool="Deploy",
+        input={"name": "api", "target": "staging"},
+    )
+    screen = dialog(" Deploy", " api", " production")
+    assert approval_of(turn, screen) == read_approval(screen)
 
 
 def test_an_input_without_a_string_is_left_to_the_screen() -> None:

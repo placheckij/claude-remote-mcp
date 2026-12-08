@@ -7,7 +7,7 @@ and, whitespace runs aside:
 - a command is the whole block between the dialog's two rules (it has no more), wrapped
   in the middle of a word or at a space;
 - a file tool's path, or its end from a folder on, is on a line of its own;
-- a question, or the first string of another tool's input, is a run of whole lines;
+- a question, or each string of another tool's input, is a run of whole lines;
 - the labels of a picker whose options can't be read are each on a line of their own
   after the question, bare or numbered as the file's order numbers them.
 A prefix or a part of a text is another dialog: the hook's text would name the wrong
@@ -125,8 +125,11 @@ def _blocked(turn: Turn, screen: ApprovalPrompt, snapshot: str) -> ApprovalPromp
         shown = _file_shown(path, snapshot)
     else:
         detail = json.dumps(tool_input, separators=(",", ":"), ensure_ascii=False)
-        first = next((v for v in tool_input.values() if isinstance(v, str)), "")
-        shown = _run_end(first, snapshot) is not None
+        # The JSON shows every value, so every string in it has to be on screen.
+        strings = [v for v in tool_input.values() if isinstance(v, str) and v.strip()]
+        shown = bool(strings) and all(
+            _run_end(v, snapshot) is not None for v in strings
+        )
     if not shown:
         return screen
     limit = MAX_QUESTION_CHARS * 2
