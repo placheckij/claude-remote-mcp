@@ -376,7 +376,8 @@ the hooks there by hand ([By hand](#by-hand), step 6) to get replies for agents 
 When the agent's Claude config runs them, each turn is saved to
 `<config dir>/agent-bridge/turns/<session id>.json`: working when Claude Code takes a
 prompt in, ended with its final message when the turn stops. The hook writes only inside a
-herdr pane. A `PermissionRequest` saves `blocked` with the tool and its input, or `asking`
+herdr pane. A `PermissionRequest` saves `blocked` with the tool and its input (the command
+or the path alone when it has one), or `asking`
 with the questions for the `AskUserQuestion` picker. For an `idle` or `done` agent whose
 saved turn ended with a message:
 
@@ -409,8 +410,8 @@ The hook's text is used only when the dialog on screen is the tool's own (its fi
 starts with the tool's name; a picker's, its header after the tick box) and shows the text, whitespace runs aside: a command is the
 whole block between the dialog's two rules (a dialog with more rules is another one),
 wrapped in the middle of a word or at a space; a file tool's path, or its end from a folder
-on, is on a line of its own; a picker's question and any other tool's first string are
-whole lines. A picker whose options come from the file also needs each label on a line of
+on, is on a line of its own; a picker's question and each string of any other tool's
+input are whole lines. A picker whose options come from the file also needs each label on a line of
 its own under the question, bare or numbered as the file numbers it. Otherwise, and for an
 agent without hooks, the approval is read from the screen. `GET /agents/{id}/output` of a
 blocked agent stays the screen.

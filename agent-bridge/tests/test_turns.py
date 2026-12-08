@@ -78,8 +78,34 @@ def test_a_permission_request_saves_the_tool_and_its_input(tmp_path: Path) -> No
         state="blocked",
         at=100.0,
         tool="Bash",
-        input={"command": "date", "description": "Show current date and time"},
+        input={"command": "date"},
     )
+
+
+def test_a_file_tools_permission_request_saves_only_its_path(tmp_path: Path) -> None:
+    write = {
+        **json.loads(BASH),
+        "session_id": SESSION,
+        "tool_name": "Write",
+        "tool_input": {"file_path": "/repo/.env", "content": "TOKEN=secret"},
+    }
+    hook.record(json.dumps(write).encode(), tmp_path, PANE, 100.0)
+    turn = read_turn(SESSION, [tmp_path])
+    assert turn is not None
+    assert turn.input == {"file_path": "/repo/.env"}
+
+
+def test_another_tools_permission_request_saves_its_whole_input(tmp_path: Path) -> None:
+    fetch = {
+        **json.loads(BASH),
+        "session_id": SESSION,
+        "tool_name": "WebFetch",
+        "tool_input": {"url": "https://example.com/a", "prompt": "x"},
+    }
+    hook.record(json.dumps(fetch).encode(), tmp_path, PANE, 100.0)
+    turn = read_turn(SESSION, [tmp_path])
+    assert turn is not None
+    assert turn.input == {"url": "https://example.com/a", "prompt": "x"}
 
 
 def test_a_question_picker_saves_its_questions(tmp_path: Path) -> None:
