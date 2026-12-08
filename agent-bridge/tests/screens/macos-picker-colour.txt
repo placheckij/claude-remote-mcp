@@ -1,0 +1,14 @@
+────────────────────────────────────────────────────────────
+ ☐ Colour
+
+Which colour should the button be?
+
+❯ 1. Red
+     Warm and loud
+  2. Blue
+     Calm and plain
+  3. Type something.
+────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

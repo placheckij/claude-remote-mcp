@@ -141,14 +141,11 @@ def read_approval(snapshot: str) -> ApprovalPrompt:
     """What a blocked agent asks: a permission prompt or a question picker, read from its
     screen. The options are the last numbered block (1, 2, …); the lines above it, up to
     the prompt's rule, are its question. Without such a block, the screen's last lines."""
-    rules = [len(line.strip()) for line in snapshot.splitlines() if _RULE.match(line)]
-    width = max(rules, default=None)
-    lines = [line.rstrip() for line in snapshot.splitlines() if line.strip()]
+    lines, block = _read(snapshot)
     fallback = ApprovalPrompt(
         question="\n".join(line.strip() for line in lines[-APPROVAL_FALLBACK_LINES:]),
         options=[],
     )
-    block = _option_block(lines, width)
     if block is None:
         return fallback
     start, options = block
@@ -169,6 +166,32 @@ def read_approval(snapshot: str) -> ApprovalPrompt:
         question=text,
         options=[Option(key=key, label=label) for key, label in options],
     )
+
+
+def _read(
+    snapshot: str,
+) -> tuple[list[str], tuple[int, list[tuple[str, str]]] | None]:
+    """The snapshot's non-blank lines and the option block among them."""
+    rules = [len(line.strip()) for line in snapshot.splitlines() if _RULE.match(line)]
+    lines = [line.rstrip() for line in snapshot.splitlines() if line.strip()]
+    return lines, _option_block(lines, max(rules, default=None))
+
+
+def is_rule(line: str) -> bool:
+    """Whether a line is a rule of dashes, solid or dotted."""
+    return bool(_ANY_RULE.match(line))
+
+
+def dialog(snapshot: str) -> str:
+    """The prompt on screen: the lines under the rule closest above the options. The whole
+    snapshot when no options are read or no rule is above them."""
+    lines, block = _read(snapshot)
+    if block is None:
+        return snapshot
+    for i in range(block[0] - 1, -1, -1):
+        if _RULE.match(lines[i]):
+            return "\n".join(lines[i + 1 :])
+    return snapshot
 
 
 def _option_block(

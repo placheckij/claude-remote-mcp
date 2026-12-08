@@ -1,9 +1,9 @@
 """agent-bridge-hook in the agents' Claude configs' hooks, as setup leaves it (turns/hook.py).
 
-Setup gives each agents' config's settings.json one UserPromptSubmit and one Stop entry that
-runs the hook program, never in the default config, which is yours to change; uninstall takes
-them out. Other hooks, herdr's included, stay as they are. The program path is written as one
-word, the way the status line relay's is.
+Setup gives each agents' config's settings.json one UserPromptSubmit, one Stop and one
+PermissionRequest entry that runs the hook program, never in the default config, which is
+yours to change; uninstall takes them out. Other hooks, herdr's included, stay as they
+are. The program path is written as one word, the way the status line relay's is.
 
 `agent-bridge upgrade` on Windows takes the hook program out for a moment (pause, resume),
 from the default config too when it was put there by hand: a hook that runs holds the

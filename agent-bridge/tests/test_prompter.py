@@ -5,14 +5,16 @@ from pathlib import Path
 
 import pytest
 
+from agent_bridge.agents.errors import AgentBlocked
 from agent_bridge.agents.models import AgentSummary, Delivery, MessageType, Output
 from agent_bridge.agents.prompter import Prompter
 from agent_bridge.api.schemas import PromptResult
 from agent_bridge.app import build_services
 from agent_bridge.herdr import Herdr
+from agent_bridge.screen import last_lines, read_approval
 from agent_bridge.settings import Settings
 from agent_bridge.turns import hook
-from fakes import FakeClock, FakeRunner, ok
+from fakes import FakeClock, FakeRunner, err, ok
 
 TOKEN = "t" * 32
 
@@ -380,3 +382,134 @@ def test_a_wait_returns_an_earlier_reply_at_once_when_nothing_ran_since(
 
     assert (result.output.text, result.output.source) == ("Done long ago.", "reply")
     assert clock.slept == []
+
+
+# --- What a blocked agent asks ----------------------------------------------------------
+
+BASH_REQUEST = (
+    (HOOKS / "permission_request_bash.json")
+    .read_text(encoding="utf-8")
+    .replace("a204d5d6-0613-46aa-a5a3-1eabfcb0dcd7", SESSION)
+    .encode()
+)
+BASH_SCREEN = (
+    Path(__file__).parent / "screens" / "macos-bash-permission.txt"
+).read_text(encoding="utf-8")
+
+
+def blocked_runner(root: Path, before: str, after: str = "blocked") -> FakeRunner:
+    """herdr for an agent whose `before` status becomes `after` on a prompt or wait, its
+    screen showing the Bash dialog; the PermissionRequest hook saved the same dialog."""
+    hook.record(BASH_REQUEST, root / ".claude-agents", "w1:p1", time.time())
+    return FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": hooked(root, before)}),
+            ("agent", "prompt"): ok({"agent": hooked(root, after)}),
+            ("agent", "wait"): ok({"agent": hooked(root, after)}),
+            ("agent", "read"): (0, BASH_SCREEN, ""),
+        }
+    )
+
+
+def settled(root: Path, runner: FakeRunner) -> Prompter:
+    return prompter_for(root, runner, claude_config_dir=root / ".claude-agents")
+
+
+def test_a_prompt_refused_at_a_blocked_agent_names_the_tool_and_command(
+    tmp_path: Path,
+) -> None:
+    prompter = settled(tmp_path, blocked_runner(tmp_path, "blocked"))
+
+    with pytest.raises(AgentBlocked) as refused:
+        asyncio.run(prompter.prompt("w1:p1", "hi", 30, 5))
+
+    assert refused.value.approval is not None
+    assert refused.value.approval.question == "Bash\ndate"
+    assert refused.value.approval.options == read_approval(BASH_SCREEN).options
+
+
+def test_a_prompt_that_ends_blocked_carries_the_approval(tmp_path: Path) -> None:
+    prompter = settled(tmp_path, blocked_runner(tmp_path, "idle"))
+
+    result = asyncio.run(prompter.prompt("w1:p1", "hi", 30, 5))
+
+    assert result.agent.status == "blocked"
+    assert result.approval is not None
+    assert result.approval.question == "Bash\ndate"
+    assert result.output.source == "screen"
+    assert result.output.text == last_lines(BASH_SCREEN, 5)
+
+
+def test_a_wait_that_ends_blocked_carries_the_approval(tmp_path: Path) -> None:
+    prompter = settled(tmp_path, blocked_runner(tmp_path, "working"))
+
+    result = asyncio.run(prompter.wait("w1:p1", 30, 5, False))
+
+    assert result.approval is not None
+    assert result.approval.question == "Bash\ndate"
+    assert result.approval.options == read_approval(BASH_SCREEN).options
+    assert result.output.source == "screen"
+
+
+def test_a_blocked_agent_without_a_turn_file_shows_its_screen(tmp_path: Path) -> None:
+    runner = blocked_runner(tmp_path, "working")
+    for saved in (tmp_path / ".claude-agents" / "agent-bridge" / "turns").iterdir():
+        saved.unlink()
+    prompter = settled(tmp_path, runner)
+
+    result = asyncio.run(prompter.wait("w1:p1", 30, 5, False))
+
+    assert result.approval == read_approval(BASH_SCREEN)
+
+
+def test_a_prompt_refused_at_a_blocked_agent_still_carries_the_screens_approval_without_agent_get(
+    tmp_path: Path,
+) -> None:
+    runner = blocked_runner(tmp_path, "blocked")
+    # The roster's status check comes first; only the approval's own lookup fails.
+    runner.responses[("agent", "get")] = [
+        ok({"agent": hooked(tmp_path, "blocked")}),
+        err("pane_not_found"),
+    ]
+    prompter = settled(tmp_path, runner)
+
+    with pytest.raises(AgentBlocked) as refused:
+        asyncio.run(prompter.prompt("w1:p1", "hi", 30, 5))
+
+    assert refused.value.approval == read_approval(BASH_SCREEN)
+
+
+def test_a_prompt_that_ends_idle_has_no_approval(tmp_path: Path) -> None:
+    prompter = settled(tmp_path, blocked_runner(tmp_path, "idle", after="idle"))
+
+    result = asyncio.run(prompter.prompt("w1:p1", "hi", 30, 5))
+
+    assert result.approval is None
+
+
+def test_an_approval_that_cant_be_read_leaves_the_result_without_one(
+    tmp_path: Path,
+) -> None:
+    runner = blocked_runner(tmp_path, "working")
+    # The output's own read comes first; only the approval's read fails.
+    runner.responses[("agent", "read")] = [
+        (0, BASH_SCREEN, ""),
+        err("pane_not_found"),
+    ]
+    prompter = settled(tmp_path, runner)
+
+    result = asyncio.run(prompter.wait("w1:p1", 30, 5, False))
+
+    assert result.agent.status == "blocked"
+    assert result.approval is None
+
+
+def test_an_agents_prompt_that_leads_to_an_approval_names_the_command(
+    tmp_path: Path,
+) -> None:
+    prompter = settled(tmp_path, blocked_runner(tmp_path, "idle"))
+
+    result = asyncio.run(prompter.prompt("w1:p1", "hi", 30, 5, sender="w2:p1"))
+
+    assert result.approval is not None
+    assert result.approval.question == "Bash\ndate"

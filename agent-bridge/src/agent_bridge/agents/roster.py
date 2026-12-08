@@ -6,6 +6,7 @@ its Stop hook saved it, else its terminal's last lines.
 import asyncio
 from time import monotonic
 
+from agent_bridge.agents.approvals import approval_of
 from agent_bridge.agents.models import (
     AgentSummary,
     ContextUse,
@@ -22,7 +23,13 @@ from agent_bridge.herdr import Herdr, HerdrError
 from agent_bridge.herdr.models import FINISHED, HerdrAgent, ProcessInfo
 from agent_bridge.host import API_VERSION, BRIDGE_VERSION, host_name, platform_name
 from agent_bridge.names import project_of
-from agent_bridge.screen import SNAPSHOT_LINES, last_lines, last_question, question_of
+from agent_bridge.screen import (
+    SNAPSHOT_LINES,
+    ApprovalPrompt,
+    last_lines,
+    last_question,
+    question_of,
+)
 from agent_bridge.settings import Settings
 from agent_bridge.turns.reader import Turn, read_turn
 
@@ -139,6 +146,15 @@ class Roster:
             # The status is still right; only the question is missing.
             return None
         return last_question(snapshot)
+
+    async def approval(self, agent_id: str, session_id: str | None) -> ApprovalPrompt:
+        """What a blocked agent asks: its screen's approval, worded by the turn its hook saved
+        (when it has a conversation) if the screen shows that dialog. Raises HerdrError when
+        the screen can't be read."""
+        # Only the visible screen can be read while blocked; it holds the prompt.
+        snapshot = await self.herdr.read(agent_id, QUESTION_LINES, "visible")
+        turn = await self._turn(session_id) if session_id else None
+        return approval_of(turn, snapshot)
 
     async def account_of(self, agent: AgentSummary) -> str | None:
         """The account whose config the agent's Claude Code runs on, from its

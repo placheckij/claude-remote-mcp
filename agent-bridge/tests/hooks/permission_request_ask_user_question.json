@@ -1,0 +1,32 @@
+{
+  "session_id": "a204d5d6-0613-46aa-a5a3-1eabfcb0dcd7",
+  "transcript_path": "/home/me/.claude-agents/projects/-home-me-projects-webapp/a204d5d6-0613-46aa-a5a3-1eabfcb0dcd7.jsonl",
+  "cwd": "/home/me/projects/webapp",
+  "scratchpad_dir": "/tmp/claude/scratchpad",
+  "prompt_id": "b774f8f8-7464-4e41-ae9e-e12855c04985",
+  "permission_mode": "auto",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PermissionRequest",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+    "questions": [
+      {
+        "question": "Which colour should the button be?",
+        "header": "Colour",
+        "options": [
+          {
+            "label": "Red",
+            "description": "Warm and loud"
+          },
+          {
+            "label": "Blue",
+            "description": "Calm and plain"
+          }
+        ],
+        "multiSelect": false
+      }
+    ]
+  }
+}

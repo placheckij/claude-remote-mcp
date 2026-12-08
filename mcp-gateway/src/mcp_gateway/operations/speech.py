@@ -54,8 +54,11 @@ def and_list(names: list[str]) -> str:
 
 
 def report(result: PromptResult, wait_seconds: int) -> str:
-    """Status headline, the agent line, then its latest output."""
+    """Status headline, the agent line, then its latest output. A blocked agent's approval
+    goes between them when agent-bridge has its options; without options it is the screen's
+    tail, which is already below."""
     agent = result.agent
+    shown = ""
     if result.unconfirmed:
         head = (
             "The prompt was typed, but the agent hasn't started on it yet; don't send it "
@@ -68,11 +71,16 @@ def report(result: PromptResult, wait_seconds: int) -> str:
         head = (
             "The agent is waiting for an approval. Ask the user, then use answer_agent."
         )
+        approval = result.approval
+        if approval and approval.options:
+            shown = f"{approval_text(approval)}\n---\n"
     elif agent.question:
         head = "The agent asked a question. Tell the user, then send their answer with send_prompt."
     else:
         head = f"Agent is {agent.status}."
-    return f"{head}\n{describe(agent)}\n---\n{with_truncation_note(result.output)}"
+    return (
+        f"{head}\n{describe(agent)}\n---\n{shown}{with_truncation_note(result.output)}"
+    )
 
 
 BLOCKED = "the agent is waiting for an approval"

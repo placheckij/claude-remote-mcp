@@ -1,9 +1,11 @@
 """What each agent's last turn did, as Claude Code's own hooks report it.
 
-Setup registers `agent-bridge-hook` for the UserPromptSubmit and Stop hooks of each agents'
-config: it saves the turn's state per conversation in <config>/agent-bridge/turns/<session
-id>.json, and the bridge reads that file (turns/reader.py). A prompt sets "working"; a Stop sets
-"ended" with the reply Claude Code hands over.
+Setup registers `agent-bridge-hook` for the UserPromptSubmit, Stop and PermissionRequest hooks
+of each agents' config: it saves the turn's state per conversation in
+<config>/agent-bridge/turns/<session id>.json, and the bridge reads that file
+(turns/reader.py). A prompt sets "working"; a Stop sets "ended" with the reply Claude Code
+hands over; a PermissionRequest sets "blocked" with the tool and its input, or "asking" with
+the questions when the tool is AskUserQuestion.
 
 Standard library only; it always exits 0 and prints nothing, so it never disturbs a turn. It
 writes only inside a herdr pane, the agents the bridge controls.
@@ -22,7 +24,7 @@ from agent_bridge.infra import atomic
 from agent_bridge.turns.files import turn_file
 
 HOOK = "agent-bridge-hook"
-EVENTS = ("UserPromptSubmit", "Stop")
+EVENTS = ("UserPromptSubmit", "Stop", "PermissionRequest")
 
 # How often, and how far apart, a refused write is tried (_save).
 WRITE_TRIES = 10
@@ -49,6 +51,26 @@ def record(data: bytes, config: Path, pane: str, now: float) -> None:
             "at": now,
             "pane": pane,
         }
+    elif event == "PermissionRequest":
+        tool, tool_input = hook.get("tool_name"), hook.get("tool_input")
+        if tool == "AskUserQuestion":
+            questions = (
+                tool_input.get("questions") if isinstance(tool_input, dict) else None
+            )
+            saved = {
+                "state": "asking",
+                "questions": questions if isinstance(questions, list) else None,
+                "at": now,
+                "pane": pane,
+            }
+        else:
+            saved = {
+                "state": "blocked",
+                "tool": tool if isinstance(tool, str) else None,
+                "input": tool_input if isinstance(tool_input, dict) else None,
+                "at": now,
+                "pane": pane,
+            }
     else:
         return
     _save(path, json.dumps(saved).encode("utf-8"))

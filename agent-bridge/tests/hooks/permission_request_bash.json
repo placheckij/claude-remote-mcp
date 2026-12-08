@@ -1,0 +1,17 @@
+{
+  "session_id": "a204d5d6-0613-46aa-a5a3-1eabfcb0dcd7",
+  "transcript_path": "/home/me/.claude-agents/projects/-home-me-projects-webapp/a204d5d6-0613-46aa-a5a3-1eabfcb0dcd7.jsonl",
+  "cwd": "/home/me/projects/webapp",
+  "scratchpad_dir": "/tmp/claude/scratchpad",
+  "prompt_id": "27c13fd6-0656-4258-b2f4-13b91bbd73d8",
+  "permission_mode": "auto",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PermissionRequest",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "date",
+    "description": "Show current date and time"
+  }
+}

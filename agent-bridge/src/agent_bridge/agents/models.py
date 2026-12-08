@@ -104,7 +104,7 @@ class Prompted:
     # (agent_prompt_stalled): it may still run, so it must not be sent again.
     unconfirmed: bool = False
     delivery: Delivery = Delivery.WAITED
-    # An agent's prompt that led straight to an approval: what the agent now asks.
+    # Set when the agent is blocked on an approval: what it asks.
     approval: ApprovalPrompt | None = None
 
 

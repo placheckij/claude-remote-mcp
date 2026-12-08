@@ -15,6 +15,8 @@ from agent_bridge.turns.reader import Turn, read_turn
 HOOKS = Path(__file__).parent / "hooks"
 STOP = (HOOKS / "stop.json").read_bytes()
 PROMPT = (HOOKS / "user_prompt_submit.json").read_bytes()
+BASH = (HOOKS / "permission_request_bash.json").read_bytes()
+ASK = (HOOKS / "permission_request_ask_user_question.json").read_bytes()
 SESSION = json.loads(STOP)["session_id"]
 REPLY = json.loads(STOP)["last_assistant_message"]
 PANE = "w1:p1"
@@ -68,6 +70,70 @@ def test_a_write_refused_for_a_moment_is_tried_again(
 
     assert read_turn(SESSION, [tmp_path]) == Turn(state="ended", at=100.0, reply=REPLY)
     assert slept == [hook.WRITE_RETRY_S] * 2
+
+
+def test_a_permission_request_saves_the_tool_and_its_input(tmp_path: Path) -> None:
+    hook.record(BASH, tmp_path, PANE, 100.0)
+    assert read_turn(json.loads(BASH)["session_id"], [tmp_path]) == Turn(
+        state="blocked",
+        at=100.0,
+        tool="Bash",
+        input={"command": "date", "description": "Show current date and time"},
+    )
+
+
+def test_a_question_picker_saves_its_questions(tmp_path: Path) -> None:
+    hook.record(ASK, tmp_path, PANE, 100.0)
+    turn = read_turn(json.loads(ASK)["session_id"], [tmp_path])
+    assert turn is not None
+    assert turn.state == "asking"
+    assert turn.questions == json.loads(ASK)["tool_input"]["questions"]
+    assert turn.tool is None
+
+
+def test_a_permission_request_replaces_an_ended_turn(tmp_path: Path) -> None:
+    hook.record(STOP, tmp_path, PANE, 100.0)
+    bash = {**json.loads(BASH), "session_id": SESSION}
+    hook.record(json.dumps(bash).encode(), tmp_path, PANE, 200.0)
+    turn = read_turn(SESSION, [tmp_path])
+    assert turn is not None
+    assert (turn.state, turn.reply) == ("blocked", None)
+
+
+@pytest.mark.parametrize("tool_input", ["text", None, []])
+def test_a_permission_request_with_an_input_it_cant_use_still_says_blocked(
+    tmp_path: Path, tool_input: object
+) -> None:
+    bash = {**json.loads(BASH), "session_id": SESSION, "tool_input": tool_input}
+    hook.record(json.dumps(bash).encode(), tmp_path, PANE, 100.0)
+    turn = read_turn(SESSION, [tmp_path])
+    assert turn is not None
+    assert (turn.state, turn.input) == ("blocked", None)
+
+
+def test_a_picker_without_a_list_of_questions_has_none(tmp_path: Path) -> None:
+    ask = {**json.loads(ASK), "session_id": SESSION, "tool_input": {"questions": "x"}}
+    hook.record(json.dumps(ask).encode(), tmp_path, PANE, 100.0)
+    turn = read_turn(SESSION, [tmp_path])
+    assert turn is not None
+    assert (turn.state, turn.questions) == ("asking", None)
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [
+        '{"state": "blocked", "at": 1, "tool": 3, "input": "x"}',
+        '{"state": "asking", "at": 1, "questions": {}}',
+    ],
+)
+def test_fields_of_another_type_are_read_as_missing(tmp_path: Path, saved: str) -> None:
+    path = turn_file(tmp_path, SESSION)
+    assert path is not None
+    path.parent.mkdir(parents=True)
+    path.write_text(saved)
+    turn = read_turn(SESSION, [tmp_path])
+    assert turn is not None
+    assert (turn.tool, turn.input, turn.questions) == (None, None, None)
 
 
 def test_other_events_write_nothing(tmp_path: Path) -> None:

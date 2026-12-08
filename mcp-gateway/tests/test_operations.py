@@ -684,6 +684,71 @@ def test_send_prompt_flags_blocked_and_timed_out(fleet: Fleet, hosts: Hosts) -> 
     assert "(earlier output cut)" in reply
 
 
+def test_a_wait_that_ends_blocked_shows_the_approval_above_the_screen(
+    fleet: Fleet, hosts: Hosts
+) -> None:
+    approval = {
+        "question": "Bash\ndate",
+        "options": [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}],
+    }
+    hosts.route(
+        "mac",
+        "POST",
+        "/agents/w1:p1/prompt",
+        result("blocked", "Allow date?", approval=approval),
+    )
+    reply = prompted(fleet, "x")
+    assert reply.startswith("The agent is waiting for an approval.")
+    assert "---\nBash\ndate\n1. Yes\n2. No\n---\nAllow date?" in reply
+
+
+def test_answer_agent_with_a_wait_that_ends_blocked_shows_the_approval(
+    fleet: Fleet, hosts: Hosts
+) -> None:
+    approval = {
+        "question": "Bash\ndate",
+        "options": [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}],
+    }
+    hosts.route("mac", "POST", "/agents/w1:p1/keys", httpx.Response(204))
+    hosts.route(
+        "mac",
+        "POST",
+        "/agents/w1:p1/wait",
+        result("blocked", "Allow date?", approval=approval),
+    )
+    reply = run(AnswerAgent(fleet).run("w1:p1", ["1"], wait_seconds=20))
+    assert isinstance(reply, Reply)
+    assert "---\nBash\ndate\n1. Yes\n2. No\n---\nAllow date?" in reply
+
+
+def test_a_blocked_result_without_an_approval_shows_the_screen_alone(
+    fleet: Fleet, hosts: Hosts
+) -> None:
+    hosts.route("mac", "POST", "/agents/w1:p1/prompt", result("blocked", "Allow date?"))
+    assert prompted(fleet, "x") == (
+        "The agent is waiting for an approval. Ask the user, then use answer_agent.\n"
+        "w1:p1 · webapp · blocked · webapp\n---\nAllow date?"
+    )
+
+
+def test_an_approval_without_options_isnt_shown_twice(
+    fleet: Fleet, hosts: Hosts
+) -> None:
+    hosts.route(
+        "mac",
+        "POST",
+        "/agents/w1:p1/prompt",
+        result(
+            "blocked",
+            "Allow date?",
+            approval={"question": "Allow date?", "options": []},
+        ),
+    )
+    reply = prompted(fleet, "x")
+    assert reply.count("Allow date?") == 1
+    assert "Its screen shows" not in reply
+
+
 def test_waits_default_to_the_longest_one_that_comes_back(
     fleet: Fleet, hosts: Hosts
 ) -> None:
