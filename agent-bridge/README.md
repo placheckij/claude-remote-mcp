@@ -407,7 +407,7 @@ picker with one question, it is that question. The options stay the screen's; a 
 whose options can't be read from the screen gets the file's labels numbered from 1.
 
 The hook's text is used only when the dialog on screen is the tool's own (its first line
-starts with the tool's name; a picker's, its header after the tick box) and shows the text, whitespace runs aside: a command is the
+starts with the tool's name; a file tool's is its heading, such as `Create file` for Write; a picker's, its header after the tick box) and shows the text, whitespace runs aside: a command is the
 whole block between the dialog's two rules (a dialog with more rules is another one),
 wrapped in the middle of a word or at a space; a file tool's path, or its end from a folder
 on, is on a line of its own; a picker's question and each string of any other tool's
