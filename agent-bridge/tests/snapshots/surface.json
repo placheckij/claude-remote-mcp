@@ -603,8 +603,12 @@
           "type": "object"
         },
         "Approval": {
-          "description": "What a blocked agent shows: the tool and command and the question, one per line, and\nthe options to pick from. No options: `question` is the screen's last lines instead.",
+          "description": "What a blocked agent shows: the tool and command and the question, one per line, and\nthe options to pick from. No options: `question` is the screen's last lines instead.\n`cut`: the question lost text; the whole of it is on the agent's screen.",
           "properties": {
+            "cut": {
+              "title": "Cut",
+              "type": "boolean"
+            },
             "options": {
               "items": {
                 "$ref": "#/components/schemas/ApprovalOption"
@@ -619,7 +623,8 @@
           },
           "required": [
             "question",
-            "options"
+            "options",
+            "cut"
           ],
           "title": "Approval",
           "type": "object"

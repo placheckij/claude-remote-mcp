@@ -186,7 +186,7 @@ def test_a_blocked_refusal_carries_the_approval_only_when_read() -> None:
     assert body == (
         b'{"error":{"code":"agent_blocked","message":"Waiting.","approval":'
         b'{"question":"Bash\\nls\\nDo you want to proceed?","options":'
-        b'[{"key":"1","label":"Yes"},{"key":"2","label":"No"}]}}}'
+        b'[{"key":"1","label":"Yes"},{"key":"2","label":"No"}],"cut":false}}}'
     )
 
     assert answer_to(AgentBlocked("Waiting.", None)) == (
@@ -226,6 +226,7 @@ def test_prompt_result_from_prompted_maps_the_approval() -> None:
                 ApprovalOption(key="1", label="Yes"),
                 ApprovalOption(key="2", label="No"),
             ],
+            cut=False,
         ),
     )
 
@@ -344,4 +345,5 @@ def test_a_wait_that_ends_blocked_returns_the_approval(tmp_path: Path) -> None:
     assert response.json()["approval"] == {
         "question": "Bash\ndate",
         "options": [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}],
+        "cut": False,
     }
