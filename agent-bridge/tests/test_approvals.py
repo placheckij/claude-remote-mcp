@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -98,12 +99,37 @@ def test_a_command_from_an_earlier_dialog_is_left_to_the_screen() -> None:
     assert approval_of(bash("ls -la"), BASH) == read_approval(BASH)
 
 
-def test_a_long_command_wrapped_on_screen_is_still_the_one_shown() -> None:
+def wrapped(text: str) -> list[str]:
+    return [text[i : i + 80] for i in range(0, len(text), 80)]
+
+
+def test_a_long_command_arrives_whole() -> None:
+    command = "echo " + "x" * 880 + " && rm -rf ~/work"
+    approval = approval_of(bash(command), command_dialog(*wrapped(command)))
+    assert approval.question == f"Bash\n{command}"
+    assert approval.cut is False
+
+
+def test_a_command_of_the_limit_arrives_whole() -> None:
+    command = "echo " + "abcdefghi " * 399 + "abcde"  # 4000 characters
+    approval = approval_of(bash(command), command_dialog(*wrapped(command)))
+    assert approval.question == f"Bash\n{command}"
+    assert approval.cut is False
+
+
+def test_a_command_over_the_limit_is_the_screens_approval_marked_cut() -> None:
     command = "echo " + "abcdefghi " * 499 + "abcde"  # 5000 characters
-    wrapped = [command[i : i + 80] for i in range(0, len(command), 80)]
-    approval = approval_of(bash(command), command_dialog(*wrapped))
-    assert approval.question.startswith("Bash\n")
-    assert approval.question == f"Bash\n{command[:600]}… (4400 more characters)"
+    screen = command_dialog(*wrapped(command))
+    assert approval_of(bash(command), screen) == replace(
+        read_approval(screen), cut=True
+    )
+
+
+def test_json_over_the_limit_is_the_screens_approval_marked_cut() -> None:
+    value = "abcdefghi " * 410  # 4100 characters
+    turn = Turn("blocked", 1.0, tool="Deploy", input={"note": value})
+    screen = dialog(" Deploy", *(f" {line}" for line in wrapped(value)))
+    assert approval_of(turn, screen) == replace(read_approval(screen), cut=True)
 
 
 def test_a_blocked_turn_without_options_on_screen_is_left_to_the_screen() -> None:
@@ -152,12 +178,6 @@ def test_an_option_without_a_label_leaves_the_picker_to_the_screen() -> None:
     screen = f"{HEADER}\n{QUESTION}"
     turn = asking(colour([{"description": "x"}]))
     assert approval_of(turn, screen) == read_approval(screen)
-
-
-def test_a_command_of_the_limit_is_not_marked_as_cut() -> None:
-    command = "echo " + "a" * 595
-    approval = approval_of(bash(command), command_dialog(command))
-    assert approval.question == f"Bash\n{command}"
 
 
 def test_a_command_shown_only_above_the_dialog_is_left_to_the_screen() -> None:

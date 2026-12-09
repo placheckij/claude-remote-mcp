@@ -12,13 +12,14 @@ and, whitespace runs aside:
 - the labels of a picker whose options can't be read are each on a line of their own
   after the question, bare or numbered as the file's order numbers them.
 A prefix or a part of a text is another dialog: the hook's text would name the wrong
-command or hide the rest of one."""
+command or hide the rest of one. Text over APPROVAL_DETAIL_CHARS is left to the screen's
+approval, marked cut."""
 
 import json
 import re
+from dataclasses import replace
 
 from agent_bridge.screen import (
-    MAX_QUESTION_CHARS,
     ApprovalPrompt,
     Option,
     dialog,
@@ -26,6 +27,10 @@ from agent_bridge.screen import (
     read_approval,
 )
 from agent_bridge.turns.reader import Turn
+
+# The hook's text is sent whole up to this; the app summarizes it for the user. Longer text
+# is left to the screen's approval, marked cut.
+APPROVAL_DETAIL_CHARS = 4000
 
 
 def _squeezed(text: str) -> str:
@@ -153,9 +158,8 @@ def _blocked(turn: Turn, screen: ApprovalPrompt, snapshot: str) -> ApprovalPromp
         )
     if not shown:
         return screen
-    limit = MAX_QUESTION_CHARS * 2
-    if len(detail) > limit:
-        detail = f"{detail[:limit]}… ({len(detail) - limit} more characters)"
+    if len(detail) > APPROVAL_DETAIL_CHARS:
+        return replace(screen, cut=True)
     return ApprovalPrompt(question=f"{tool}\n{detail}", options=screen.options)
 
 
