@@ -194,3 +194,21 @@ def test_a_blocked_agents_question_comes_with_the_refusal() -> None:
 def test_an_unreadable_question_leaves_the_refusal_without_one() -> None:
     refused = blocked({"options": []})
     assert str(refused) == "Blocked." and refused.approval is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"error": {"code": "cli_failed", "message": ""}},
+        {"error": {"code": "cli_failed", "message": "  "}},
+        {"error": {"code": "cli_failed"}},
+        {"detail": ""},
+        [],
+    ],
+)
+def test_a_refusal_without_a_reason_still_says_something(body) -> None:
+    # agent-bridge restarting mid-prompt once answered with an empty message.
+    prompting = bridge("POST", "/agents/w1:p1/prompt", httpx.Response(502, json=body))
+    with pytest.raises(BridgeError) as refused:
+        asyncio.run(prompting.prompt("w1:p1", "hi", 20, 20))
+    assert str(refused.value) == "agent-bridge returned HTTP 502 without saying why."

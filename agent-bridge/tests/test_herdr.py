@@ -292,3 +292,17 @@ def test_a_server_status_without_what_the_bridge_reads_is_bad_output() -> None:
 def test_server_running_reads_setups_rule(stdout: str | bytes, running: bool) -> None:
     """An object whose `running` is truthy; anything else, invalid JSON included, is not."""
     assert server_running(stdout) is running
+
+
+@pytest.mark.parametrize("silence", ["", " \n"])
+def test_herdr_failing_without_a_word_says_how_it_ended(silence: str) -> None:
+    # A stopping service kills `herdr agent wait` before it writes anything.
+    client = herdr_answering(agent_wait=(-15, silence, silence))
+
+    with pytest.raises(HerdrError) as raised:
+        asyncio.run(client.wait("w1:p1", 5_000))
+
+    assert raised.value.code == "cli_failed"
+    assert raised.value.message == (
+        "herdr agent wait exited with code -15 and said nothing."
+    )
