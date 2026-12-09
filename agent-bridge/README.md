@@ -376,8 +376,8 @@ the hooks there by hand ([By hand](#by-hand), step 6) to get replies for agents 
 When the agent's Claude config runs them, each turn is saved to
 `<config dir>/agent-bridge/turns/<session id>.json`: working when Claude Code takes a
 prompt in, ended with its final message when the turn stops. The hook writes only inside a
-herdr pane. A `PermissionRequest` saves `blocked` with the tool and its input (the command
-or the path alone when it has one), or `asking`
+herdr pane. A `PermissionRequest` saves `blocked` with the tool, its input (the command
+or the path alone when it has one) and the agent's folder, or `asking`
 with the questions for the `AskUserQuestion` picker. For an `idle` or `done` agent whose
 saved turn ended with a message:
 

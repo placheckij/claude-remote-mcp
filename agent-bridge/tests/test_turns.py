@@ -72,13 +72,16 @@ def test_a_write_refused_for_a_moment_is_tried_again(
     assert slept == [hook.WRITE_RETRY_S] * 2
 
 
-def test_a_permission_request_saves_the_tool_and_its_input(tmp_path: Path) -> None:
+def test_a_permission_request_saves_the_tool_its_input_and_folder(
+    tmp_path: Path,
+) -> None:
     hook.record(BASH, tmp_path, PANE, 100.0)
     assert read_turn(json.loads(BASH)["session_id"], [tmp_path]) == Turn(
         state="blocked",
         at=100.0,
         tool="Bash",
         input={"command": "date"},
+        cwd="/home/me/projects/webapp",
     )
 
 
@@ -148,7 +151,7 @@ def test_a_picker_without_a_list_of_questions_has_none(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "saved",
     [
-        '{"state": "blocked", "at": 1, "tool": 3, "input": "x"}',
+        '{"state": "blocked", "at": 1, "tool": 3, "input": "x", "cwd": 3}',
         '{"state": "asking", "at": 1, "questions": {}}',
     ],
 )
@@ -159,7 +162,7 @@ def test_fields_of_another_type_are_read_as_missing(tmp_path: Path, saved: str) 
     path.write_text(saved)
     turn = read_turn(SESSION, [tmp_path])
     assert turn is not None
-    assert (turn.tool, turn.input, turn.questions) == (None, None, None)
+    assert (turn.tool, turn.input, turn.questions, turn.cwd) == (None, None, None, None)
 
 
 def test_other_events_write_nothing(tmp_path: Path) -> None:

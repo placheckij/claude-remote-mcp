@@ -60,6 +60,7 @@ def test_a_file_approval_names_the_path_when_the_screen_shows_the_files_name() -
         1.0,
         tool="Edit",
         input={"file_path": "/home/me/projects/webapp/src/app.py", "old_string": "a"},
+        cwd="/home/me/projects/webapp",
     )
     approval = approval_of(turn, dialog(" Edit file", " src/app.py"))
     assert approval.question == "Edit\n/home/me/projects/webapp/src/app.py"
@@ -171,6 +172,7 @@ def test_a_notebook_path_is_used_when_the_file_path_is_not_a_string() -> None:
         1.0,
         tool="NotebookEdit",
         input={"file_path": 5, "notebook_path": path},
+        cwd="/home/me/projects/webapp",
     )
     approval = approval_of(turn, dialog(" NotebookEdit cell", " nb.ipynb"))
     assert approval.question == f"NotebookEdit\n{path}"
@@ -239,16 +241,47 @@ def test_a_multi_line_command_shown_over_two_lines_is_the_one_shown() -> None:
     assert approval.question == "Bash\necho a\necho b"
 
 
-def test_a_path_is_shown_by_its_relative_path_or_its_bare_name() -> None:
-    turn = Turn("blocked", 1.0, tool="Edit", input={"file_path": "/r/src/app.py"})
-    for shown in (" /r/src/app.py", " r/src/app.py", " src/app.py", " app.py"):
-        approval = approval_of(turn, dialog(" Edit file", shown))
+def edit(path: str, cwd: str | None = "/r") -> Turn:
+    return Turn("blocked", 1.0, tool="Edit", input={"file_path": path}, cwd=cwd)
+
+
+def test_a_path_is_shown_whole_or_relative_to_the_agents_folder() -> None:
+    for shown in (" /r/src/app.py", " src/app.py"):
+        approval = approval_of(edit("/r/src/app.py"), dialog(" Edit file", shown))
         assert approval.question == "Edit\n/r/src/app.py"
-    windows = Turn(
-        "blocked", 1.0, tool="Edit", input={"file_path": "C:\\r\\src\\app.py"}
-    )
+    windows = edit("C:\\r\\src\\app.py", cwd="C:\\r\\")
     approval = approval_of(windows, dialog(" Edit file", " src\\app.py"))
     assert approval.question == "Edit\nC:\\r\\src\\app.py"
+
+
+@pytest.mark.parametrize(
+    "screen",
+    [
+        # Only the file's name, or the end of its path, may be another folder's file.
+        dialog(" Edit file", " app.py"),
+        dialog(" Edit file", " r/src/app.py"),
+        # The dialog on screen edits /r/tests/app.py; its diff has a line `app.py`.
+        dialog(" Edit file", " tests/app.py", " 1 - app.py", " app.py"),
+    ],
+)
+def test_another_folders_file_of_the_same_name_is_not_named(screen: str) -> None:
+    assert approval_of(edit("/r/src/app.py"), screen) == read_approval(screen)
+
+
+def test_a_relative_path_without_the_agents_folder_is_left_to_the_screen() -> None:
+    # A turn saved by an earlier hook has no folder: only the whole path names the file.
+    screen = dialog(" Edit file", " src/app.py")
+    assert approval_of(edit("/r/src/app.py", cwd=None), screen) == read_approval(screen)
+    approval = approval_of(
+        edit("/r/src/app.py", cwd=None), dialog(" Edit", " /r/src/app.py")
+    )
+    assert approval.question == "Edit\n/r/src/app.py"
+
+
+def test_a_path_outside_the_agents_folder_is_matched_only_whole() -> None:
+    # /rx/app.py is not inside /r, though its text starts with it.
+    screen = dialog(" Edit file", " x/app.py")
+    assert approval_of(edit("/rx/app.py"), screen) == read_approval(screen)
 
 
 def test_a_file_name_that_only_ends_another_name_is_left_to_the_screen() -> None:

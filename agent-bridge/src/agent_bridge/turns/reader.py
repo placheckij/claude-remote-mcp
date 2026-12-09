@@ -25,12 +25,15 @@ class Turn:
     tool: str | None = None
     input: dict[str, object] | None = None
     questions: list[object] | None = None
+    # The agent's folder when it asked, the hook input's `cwd`.
+    cwd: str | None = None
 
 
 def _turn(saved: object) -> Turn | None:
     if not isinstance(saved, dict):
         return None
     state, at, reply = saved.get("state"), saved.get("at"), saved.get("reply")
+    cwd = saved.get("cwd")
     tool, tool_input, questions = (
         saved.get("tool"),
         saved.get("input"),
@@ -50,6 +53,7 @@ def _turn(saved: object) -> Turn | None:
         tool if isinstance(tool, str) else None,
         tool_input if isinstance(tool_input, dict) else None,
         questions if isinstance(questions, list) else None,
+        cwd if isinstance(cwd, str) and cwd else None,
     )
 
 

@@ -5,7 +5,7 @@ of each agents' config: it saves the turn's state per conversation in
 <config>/agent-bridge/turns/<session id>.json, and the bridge reads that file
 (turns/reader.py). A prompt sets "working"; a Stop sets "ended" with the reply Claude Code
 hands over; a PermissionRequest sets "blocked" with the tool and its input (the command or the path
-alone when it has one), or "asking" with
+alone when it has one) and the agent's folder, or "asking" with
 the questions when the tool is AskUserQuestion.
 
 Standard library only; it always exits 0 and prints nothing, so it never disturbs a turn. It
@@ -65,10 +65,13 @@ def record(data: bytes, config: Path, pane: str, now: float) -> None:
                 "pane": pane,
             }
         else:
+            cwd = hook.get("cwd")
             saved = {
                 "state": "blocked",
                 "tool": tool if isinstance(tool, str) else None,
                 "input": _kept(tool_input) if isinstance(tool_input, dict) else None,
+                # A file tool's dialog shows its path relative to this folder.
+                "cwd": cwd if isinstance(cwd, str) else None,
                 "at": now,
                 "pane": pane,
             }
