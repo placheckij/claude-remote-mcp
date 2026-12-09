@@ -84,15 +84,20 @@ def report(result: PromptResult, wait_seconds: int) -> str:
 
 
 BLOCKED = "the agent is waiting for an approval"
+CUT = (
+    "This approval is cut: read the whole of it with read_output terminal=true before "
+    "the user decides."
+)
 
 
 def approval_text(approval: Approval) -> str:
     """A blocked agent's question, then its options one per line, as agent-bridge read them."""
     if not approval.options:
         return f"Its screen shows:\n{approval.question}"
-    return "\n".join(
-        [approval.question, *(f"{o.key}. {o.label}" for o in approval.options)]
-    )
+    lines = [approval.question, *(f"{o.key}. {o.label}" for o in approval.options)]
+    if approval.cut:
+        lines.append(CUT)
+    return "\n".join(lines)
 
 
 def not_sent_blocked(approval: Approval | None) -> str:

@@ -702,6 +702,24 @@ def test_a_wait_that_ends_blocked_shows_the_approval_above_the_screen(
     assert "---\nBash\ndate\n1. Yes\n2. No\n---\nAllow date?" in reply
 
 
+def test_a_cut_approval_says_to_read_the_screen(fleet: Fleet, hosts: Hosts) -> None:
+    approval = {
+        "question": "Bash\ndate",
+        "options": [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}],
+        "cut": True,
+    }
+    hosts.route(
+        "mac",
+        "POST",
+        "/agents/w1:p1/prompt",
+        result("blocked", "Allow date?", approval=approval),
+    )
+    assert (
+        "Bash\ndate\n1. Yes\n2. No\nThis approval is cut: read the whole of it with "
+        "read_output terminal=true before the user decides.\n---"
+    ) in prompted(fleet, "x")
+
+
 def test_answer_agent_with_a_wait_that_ends_blocked_shows_the_approval(
     fleet: Fleet, hosts: Hosts
 ) -> None:

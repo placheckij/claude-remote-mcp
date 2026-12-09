@@ -95,6 +95,8 @@ class Approval(_Answer):
 
     question: str
     options: list[ApprovalOption]
+    # The question lost text, whole on the agent's screen; an older agent-bridge sends none.
+    cut: bool = False
 
 
 class PromptResult(_Answer):
