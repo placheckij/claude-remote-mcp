@@ -2,7 +2,8 @@
 when the screen shows the same dialog (the hook's file may be from an earlier one).
 
 The hook's text is used only when the dialog is the tool's own (its first line is the
-tool's name, or starts with it and a space; a picker's, its header, after the tick box)
+tool's name, or starts with it and a space; a file tool's, its heading, such as "Create
+file" for Write; a picker's, its header, after the tick box)
 and, whitespace runs aside:
 - a command is the whole block between the dialog's two rules (it has no more), wrapped
   in the middle of a word or at a space;
@@ -94,9 +95,21 @@ def _file_shown(path: str, cwd: str | None, snapshot: str) -> bool:
     return any(_squeezed(c) in wanted for c in _collapsed_lines(snapshot))
 
 
+# Claude Code heads a file tool's dialog with what it does, not the tool's name.
+_FILE_HEADERS = {
+    "Write": ("Create file", "Overwrite file"),
+    "Edit": ("Edit file",),
+    "NotebookEdit": ("Edit notebook",),
+}
+
+
 def _is_tools_dialog(tool: str, snapshot: str) -> bool:
     lines = _collapsed_lines(snapshot)
-    return bool(lines) and (lines[0] == tool or lines[0].startswith(f"{tool} "))
+    if not lines:
+        return False
+    if tool in _FILE_HEADERS:
+        return lines[0] in _FILE_HEADERS[tool]
+    return lines[0] == tool or lines[0].startswith(f"{tool} ")
 
 
 def _is_pickers_dialog(asked: dict[str, object], snapshot: str) -> bool:

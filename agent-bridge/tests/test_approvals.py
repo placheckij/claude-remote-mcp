@@ -174,7 +174,7 @@ def test_a_notebook_path_is_used_when_the_file_path_is_not_a_string() -> None:
         input={"file_path": 5, "notebook_path": path},
         cwd="/home/me/projects/webapp",
     )
-    approval = approval_of(turn, dialog(" NotebookEdit cell", " nb.ipynb"))
+    approval = approval_of(turn, dialog(" Edit notebook", f" {path}"))
     assert approval.question == f"NotebookEdit\n{path}"
 
 
@@ -273,7 +273,7 @@ def test_a_relative_path_without_the_agents_folder_is_left_to_the_screen() -> No
     screen = dialog(" Edit file", " src/app.py")
     assert approval_of(edit("/r/src/app.py", cwd=None), screen) == read_approval(screen)
     approval = approval_of(
-        edit("/r/src/app.py", cwd=None), dialog(" Edit", " /r/src/app.py")
+        edit("/r/src/app.py", cwd=None), dialog(" Edit file", " /r/src/app.py")
     )
     assert approval.question == "Edit\n/r/src/app.py"
 
@@ -443,3 +443,34 @@ def test_a_command_with_no_rule_below_or_above_it_is_left_to_the_screen() -> Non
         dialog(" Bash command", " date"),
     ):
         assert approval_of(bash("date"), screen) == read_approval(screen)
+
+
+@pytest.mark.parametrize("header", [" Create file", " Overwrite file"])
+def test_a_write_approval_names_the_path_under_claude_codes_headers(
+    header: str,
+) -> None:
+    turn = Turn(
+        "blocked", 1.0, tool="Write", input={"file_path": "/r/sub/notes.txt"}, cwd="/r"
+    )
+    approval = approval_of(turn, dialog(header, " sub/notes.txt", " 1 hello"))
+    assert approval.question == "Write\n/r/sub/notes.txt"
+
+
+@pytest.mark.parametrize(
+    ("tool", "header"),
+    [
+        ("Write", " Edit file"),
+        ("Edit", " Create file"),
+        ("Edit", " Edit notebook"),
+        ("NotebookEdit", " Edit file"),
+        ("Write", " Write"),
+    ],
+)
+def test_a_file_tools_saved_turn_under_another_tools_header_is_left_to_the_screen(
+    tool: str, header: str
+) -> None:
+    turn = Turn(
+        "blocked", 1.0, tool=tool, input={"file_path": "/r/src/app.py"}, cwd="/r"
+    )
+    screen = dialog(header, " src/app.py")
+    assert approval_of(turn, screen) == read_approval(screen)
