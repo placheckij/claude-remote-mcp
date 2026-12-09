@@ -256,11 +256,19 @@ def _message(response: httpx.Response) -> str:
         body = response.json()
     except ValueError:
         return f"agent-bridge returned HTTP {response.status_code}."
-    if isinstance(body.get("error"), dict):
-        return body["error"]["message"]
+    # Never empty: an agent-bridge stopping mid-call may answer without a reason.
+    silent = f"agent-bridge returned HTTP {response.status_code} without saying why."
+    if not isinstance(body, dict):
+        return silent
+    error = body.get("error")
+    if isinstance(error, dict):
+        message = error.get("message")
+        return message if isinstance(message, str) and message.strip() else silent
     detail = body.get("detail")
     if isinstance(detail, str):
-        return detail
+        return detail if detail.strip() else silent
+    if not detail:
+        return silent
     if (
         isinstance(detail, list)
         and detail

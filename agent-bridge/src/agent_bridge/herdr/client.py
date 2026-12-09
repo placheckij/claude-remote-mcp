@@ -104,10 +104,16 @@ class Herdr:
             ) from None
         if code != 0:
             # herdr writes its {"error": ...} envelope to stderr; older paths use stdout.
+            # A herdr killed mid-call (agent-bridge restarting) may write nothing at all.
+            said = stderr.strip() or stdout.strip()
             raise (
                 _parse_error(stderr)
                 or _parse_error(stdout)
-                or HerdrError(HerdrErrorCode.CLI_FAILED, (stderr or stdout).strip())
+                or HerdrError(
+                    HerdrErrorCode.CLI_FAILED,
+                    said
+                    or f"herdr {_command(args)} exited with code {code} and said nothing.",
+                )
             )
         return stdout
 
