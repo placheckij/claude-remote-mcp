@@ -6,7 +6,7 @@ tool's name, or starts with it and a space; a picker's, its header, after the ti
 and, whitespace runs aside:
 - a command is the whole block between the dialog's two rules (it has no more), wrapped
   in the middle of a word or at a space;
-- a file tool's path, or its end from a folder on, is on a line of its own;
+- a file tool's path, whole or relative to the agent's folder, is on a line of its own;
 - a question, or each string of another tool's input, is a run of whole lines;
 - the labels of a picker whose options can't be read are each on a line of their own
   after the question, bare or numbered as the file's order numbers them.
@@ -77,13 +77,21 @@ def _command_shown(command: str, snapshot: str) -> bool:
     return re.fullmatch(pattern, command) is not None
 
 
-def _file_shown(path: str, snapshot: str) -> bool:
-    """Some line is the whole path or its end from a path part on."""
-    path = _squeezed(path)
-    return any(
-        line and (line == path or path.endswith(("/" + line, "\\" + line)))
-        for line in (_squeezed(c) for c in _collapsed_lines(snapshot))
-    )
+def _relative(path: str, cwd: str) -> str | None:
+    """`path` relative to the folder `cwd`, None when it is not inside it."""
+    folder = cwd.rstrip("/\\")
+    for sep in ("/", "\\"):
+        if path.startswith(folder + sep) and len(path) > len(folder) + 1:
+            return path[len(folder) + 1 :]
+    return None
+
+
+def _file_shown(path: str, cwd: str | None, snapshot: str) -> bool:
+    """Some line is the whole path, or the path relative to the agent's folder. A bare
+    file name or another end of the path may be another folder's file of that name."""
+    relative = _relative(path, cwd) if cwd else None
+    wanted = {_squeezed(p) for p in (path, relative) if p} - {""}
+    return any(_squeezed(c) in wanted for c in _collapsed_lines(snapshot))
 
 
 def _is_tools_dialog(tool: str, snapshot: str) -> bool:
@@ -122,7 +130,7 @@ def _blocked(turn: Turn, screen: ApprovalPrompt, snapshot: str) -> ApprovalPromp
     elif path:
         # The dialog may show the path relative to the folder.
         detail = path
-        shown = _file_shown(path, snapshot)
+        shown = _file_shown(path, turn.cwd, snapshot)
     else:
         detail = json.dumps(tool_input, separators=(",", ":"), ensure_ascii=False)
         # The JSON shows every value, so every string in it has to be on screen.
