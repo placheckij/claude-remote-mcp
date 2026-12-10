@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import sys
+import uuid
 
 from agent_bridge.cli.common import Context, format_check, load_settings
 from agent_bridge.gateway import (
@@ -67,7 +68,12 @@ def enroll(args: argparse.Namespace, context: Context) -> int:
             if error.code == GatewayErrorCode.NAME_TAKEN
             else ExitCode.FAILED
         )
-    gateway = Gateway(url=gateway_url, gateway_id=reply.gateway_id, name=reply.name)
+    gateway = Gateway(
+        url=gateway_url,
+        gateway_id=reply.gateway_id,
+        name=reply.name,
+        enrollment=uuid.uuid4().hex,
+    )
     try:
         store.join(state, gateway)
     except BridgeIdChanged as error:

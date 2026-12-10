@@ -459,7 +459,30 @@ def test_enroll_sends_this_bridge_and_keeps_the_gateway(
         "name": "mac",
     }
     assert str(fake.requests[-1].url) == f"{GATEWAY}/enroll"
-    assert state.gateway == Gateway(url=GATEWAY, gateway_id="g" * 32, name="mac")
+    assert state.gateway is not None
+    assert state.gateway.enrollment is not None
+    assert state.gateway == Gateway(
+        url=GATEWAY,
+        gateway_id="g" * 32,
+        name="mac",
+        enrollment=state.gateway.enrollment,
+    )
+
+
+def test_enroll_tells_each_enrollment_apart(
+    capsys, settings: Path, fake: FakeGateway
+) -> None:
+    fake.answers[("POST", "enroll")] = httpx.Response(
+        200, json={"name": "mac", "gateway_id": "g" * 32, "api_version": 2}
+    )
+    run(capsys, "enroll", STRING)
+    first = load(state_path()).gateway
+
+    run(capsys, "enroll", STRING)
+
+    second = load(state_path()).gateway
+    assert first is not None and second is not None
+    assert first.enrollment != second.enrollment
 
 
 def test_enroll_keeps_the_bridge_id_it_serves_with(
@@ -496,8 +519,17 @@ def test_enroll_keeps_a_state_written_during_the_gateway_call(
     code, _, _ = run(capsys, "enroll", STRING)
 
     assert code == 0
-    assert load(state_path()) == since.model_copy(
-        update={"gateway": Gateway(url=GATEWAY, gateway_id="g" * 32, name="mac")}
+    saved = load(state_path())
+    assert saved.gateway is not None
+    assert saved == since.model_copy(
+        update={
+            "gateway": Gateway(
+                url=GATEWAY,
+                gateway_id="g" * 32,
+                name="mac",
+                enrollment=saved.gateway.enrollment,
+            )
+        }
     )
 
 
