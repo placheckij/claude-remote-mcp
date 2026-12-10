@@ -29,14 +29,19 @@ MARKDOWN = MarkdownIt("commonmark").enable(["table", "strikethrough"])
 
 
 def _public_files() -> set[str]:
-    """Tracked or addable files: the local-only ones are ignored, so they're not here."""
-    listed = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
+    """Tracked or addable files: the local-only ones are ignored, so they're not here.
+    Outside a git checkout, none: test_the_public_pages_are_found fails, and the rest of
+    the suite still runs."""
+    try:
+        listed = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return set()
     return {path for path in listed.split("\0") if path}
 
 
@@ -270,25 +275,43 @@ def test_an_anchor_keeps_accents() -> None:
 
 
 def test_the_public_pages_are_found() -> None:
-    assert "README.md" in PAGES and "agent-bridge/README.md" in PAGES
+    assert "README.md" in PAGES and "agent-bridge/README.md" in PAGES, (
+        "git ls-files found no pages: run the tests in a git checkout"
+    )
     # Local-only pages are ignored, so the checks never see them.
     assert not any(page.startswith(("docs/agents/", "docs/adr/")) for page in PAGES)
 
 
-@pytest.mark.parametrize("page", PAGES)
-def test_a_pages_toc_matches_its_headings(page: str) -> None:
-    markdown = (ROOT / page).read_text(encoding="utf-8")
+def toc_problem(page: str, markdown: str) -> str | None:
+    """What is wrong with the page's table of contents, if anything."""
     if START not in markdown and len(markdown.splitlines()) <= TOC_LINES:
-        return
-    assert markdown.count(START) == 1 and markdown.count(END) == 1, (
-        f"{page} needs one {START} … {END} block (pages over {TOC_LINES} lines have one)"
-    )
+        return None
+    if markdown.count(START) != 1 or markdown.count(END) != 1:
+        return f"{page} needs one {START} … {END} block (pages over {TOC_LINES} lines have one)"
     current = markdown[markdown.index(START) : markdown.index(END) + len(END)]
     expected = toc(markdown)
+    if current != expected:
+        return f"{page}'s table of contents is out of date; replace it with:\n\n{expected}\n"
+    return None
 
-    assert current == expected, (
-        f"{page}'s table of contents is out of date; replace it with:\n\n{expected}\n"
-    )
+
+def test_only_a_long_page_needs_a_toc() -> None:
+    short = "## One\n" * TOC_LINES
+    long = short + "## Two\n"
+    stale = f"{START}\n{END}\n## One\n"
+
+    assert toc_problem("a.md", short) is None
+    assert "needs one" in (toc_problem("a.md", long) or "")
+    assert toc_problem("a.md", f"{toc(long)}\n{long}") is None
+    # A short page may have one, but then it must be current.
+    assert "out of date" in (toc_problem("a.md", stale) or "")
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_a_pages_toc_matches_its_headings(page: str) -> None:
+    problem = toc_problem(page, (ROOT / page).read_text(encoding="utf-8"))
+
+    assert problem is None, problem
 
 
 def links(markdown: str) -> list[str]:
