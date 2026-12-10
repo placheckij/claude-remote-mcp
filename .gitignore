@@ -221,6 +221,9 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Local docs (specs, plans, notes). The READMEs use docs/assets/.
+# Local docs (specs, plans, notes) share docs/ with the public pages allowed here.
 /docs/*
 !/docs/assets/
+!/docs/*.md
+!/docs/mcp-gateway/
+!/docs/agent-bridge/

@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   # Which tests the change needs (.github/scripts/ci_scope.py): a package's own tests when
-  # its files change, the root tests for tests/ and READMEs too, and everything for the
+  # its files change, the root tests for any change, and everything for the
   # files both packages share. The test jobs always run, so the required checks report, and
   # skip the steps nothing needs. If this job fails it writes no outputs, and they run all.
   changes:

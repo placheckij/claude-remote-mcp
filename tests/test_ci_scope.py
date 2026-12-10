@@ -25,8 +25,14 @@ def _load():
         # Under the package: it's the package's change.
         (["agent-bridge/README.md"], True, False, True),
         (["mcp-gateway/tests/test_cli.py"], False, True, True),
-        (["tests/test_readme_toc.py"], False, False, True),
+        (["tests/test_docs.py"], False, False, True),
         (["README.md"], False, False, True),
+        # Any other file: the docs' links can name it.
+        (["docs/getting-started.md"], False, False, True),
+        (["docs/assets/architecture-dark.svg"], False, False, True),
+        (["CONTRIBUTING.md"], False, False, True),
+        (["LICENSE"], False, False, True),
+        ([".github/homebrew/agent-bridge.rb"], False, False, True),
         (["uv.lock"], True, True, True),
         # Line endings of every checkout, Windows' included.
         ([".gitattributes"], True, True, True),
@@ -34,12 +40,6 @@ def _load():
         (["agent-bridge/pyproject.toml"], True, False, True),
         ([".github/workflows/ci.yml"], True, True, True),
         ([".github/scripts/ci_scope.py"], True, True, True),
-        (
-            ["docs/x.md", ".github/compat/check.py", "CONTRIBUTING.md"],
-            False,
-            False,
-            False,
-        ),
         (["dir with space/README.md"], False, False, True),
         ([], False, False, False),
     ],

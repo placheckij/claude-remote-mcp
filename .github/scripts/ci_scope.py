@@ -3,7 +3,7 @@
 Reads the changed paths on stdin, each ended by a NUL as git diff -z lists them, so a name
 holding any character comes as it is; --all runs everything. bridge and gateway
 run that package's own tests; root runs the root step, on tests/ and the test folders of the
-packages that run.
+packages that run, for any change.
 """
 
 import sys
@@ -27,8 +27,9 @@ def scope(paths: Iterable[str]) -> dict[str, str]:
             bridge = root = True
         elif top == "mcp-gateway":
             gateway = root = True
-        # The root tests: the end-to-end test and the READMEs' tables of contents.
-        elif top == "tests" or path.name == "README.md":
+        # Any other path runs the root tests: the docs' link check follows links to any
+        # file (LICENSE, a workflow), so any change can break one.
+        else:
             root = True
     # In the root pyproject's testpaths order, so a run of all three is the local
     # `uv run --exact pytest`.
