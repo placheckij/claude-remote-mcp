@@ -142,6 +142,19 @@ def test_host_state_store_rename_leaves_another_gateways_file(tmp_path: Path) ->
     assert state.gateway.name == "studio"
 
 
+def test_rename_leaves_a_re_enrollment_with_the_same_gateway(tmp_path: Path) -> None:
+    store = HostStateStore(tmp_path / "state.json")
+    read = Gateway(url="http://g", gateway_id="g", name="mac", enrollment="a")
+    since = State(
+        bridge_id="1" * 32, gateway=read.model_copy(update={"enrollment": "b"})
+    )
+    store.save(since)
+
+    store.rename(read, "studio")
+
+    assert store.load() == since
+
+
 def test_rename_reads_and_writes_under_the_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
