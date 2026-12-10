@@ -27,8 +27,8 @@ def scope(paths: Iterable[str]) -> dict[str, str]:
             bridge = root = True
         elif top == "mcp-gateway":
             gateway = root = True
-        # The root tests: the end-to-end test and the READMEs' tables of contents.
-        elif top == "tests" or path.name == "README.md":
+        # The root tests: the end-to-end test and the docs' tables of contents and links.
+        elif top in ("tests", "docs") or path.suffix == ".md":
             root = True
     # In the root pyproject's testpaths order, so a run of all three is the local
     # `uv run --exact pytest`.

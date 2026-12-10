@@ -1,21 +1,46 @@
-"""Each README's table of contents lists its ## and ### headings, linked to the anchors
-GitHub gives them, between <!-- toc --> and <!-- /toc -->. On a failure, paste the block
-the message shows."""
+"""The public Markdown pages: a long page's table of contents lists its ## and ###
+headings, linked to the anchors GitHub gives them, between <!-- toc --> and <!-- /toc -->
+(on a failure, paste the block the message shows); and every link into the repository
+names a file that exists and, in a page, a heading it has."""
 
 import re
+import subprocess
 import unicodedata
 from itertools import pairwise
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import unquote, urlsplit
 
 import pytest
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import escapeHtml
 
 ROOT = Path(__file__).parent.parent
-READMES = ["README.md", "agent-bridge/README.md", "mcp-gateway/README.md"]
 START, END = "<!-- toc -->", "<!-- /toc -->"
-# CommonMark, plus the GitHub tables these READMEs use.
+# A page longer than this needs a table of contents; a shorter one may have one.
+TOC_LINES = 200
+# The repository's own pages on GitHub, which the PyPI pages link to by absolute URL.
+REPO_URL = re.compile(
+    r"https://github\.com/placheckij/claude-remote-mcp/(?:blob|tree)/main/(?P<path>[^?#]*)"
+)
+# Links inside raw HTML, such as the diagram's <picture>.
+HTML_LINK = re.compile(r"""\b(?:href|src|srcset)\s*=\s*["']([^"']*)["']""")
+# CommonMark, plus the GitHub tables these pages use.
 MARKDOWN = MarkdownIt("commonmark").enable(["table", "strikethrough"])
+
+
+def _public_pages() -> list[str]:
+    """Tracked or addable Markdown: the local-only pages are ignored, so they're not here."""
+    listed = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "*.md"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return sorted(path for path in listed.split("\0") if path)
+
+
+PAGES = _public_pages()
 
 
 def _label_and_text(inline) -> tuple[str, str]:
@@ -243,15 +268,131 @@ def test_an_anchor_keeps_accents() -> None:
     assert anchor == "éte"
 
 
-@pytest.mark.parametrize("readme", READMES)
-def test_readme_toc_matches_its_headings(readme: str) -> None:
-    markdown = (ROOT / readme).read_text(encoding="utf-8")
+def test_the_public_pages_are_found() -> None:
+    assert "README.md" in PAGES and "agent-bridge/README.md" in PAGES
+    # Local-only pages are ignored, so the checks never see them.
+    assert not any(page.startswith(("docs/agents/", "docs/adr/")) for page in PAGES)
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_a_pages_toc_matches_its_headings(page: str) -> None:
+    markdown = (ROOT / page).read_text(encoding="utf-8")
+    if START not in markdown and len(markdown.splitlines()) <= TOC_LINES:
+        return
     assert markdown.count(START) == 1 and markdown.count(END) == 1, (
-        f"{readme} needs one {START} … {END} block"
+        f"{page} needs one {START} … {END} block (pages over {TOC_LINES} lines have one)"
     )
     current = markdown[markdown.index(START) : markdown.index(END) + len(END)]
     expected = toc(markdown)
 
     assert current == expected, (
-        f"{readme}'s table of contents is out of date; replace it with:\n\n{expected}\n"
+        f"{page}'s table of contents is out of date; replace it with:\n\n{expected}\n"
     )
+
+
+def links(markdown: str) -> list[str]:
+    """Every link and image target, in Markdown or in raw HTML, outside code."""
+    found = []
+    for token in MARKDOWN.parse(markdown):
+        for child in [token, *(token.children or [])]:
+            if child.type in ("link_open", "image"):
+                found.append(
+                    str(child.attrs["href" if child.type == "link_open" else "src"])
+                )
+            elif child.type in ("html_block", "html_inline"):
+                for value in HTML_LINK.findall(child.content):
+                    # srcset: "url 2x, url 3x".
+                    found += [
+                        part.split()[0] for part in value.split(",") if part.strip()
+                    ]
+    return found
+
+
+def broken_links(page: str, markdown: str, read=None) -> list[str]:
+    """The links in page (a path from the repository root) that name a missing file, or a
+    heading its page lacks. read(path) gives a page's text, or None if there's no file."""
+
+    def read_file(path: str) -> str | None:
+        file = ROOT / path
+        if file.is_dir():
+            return ""
+        return file.read_text(encoding="utf-8") if file.is_file() else None
+
+    read = read or read_file
+    broken = []
+    for link in links(markdown):
+        if match := REPO_URL.match(link):
+            target = match["path"].rstrip("/")
+        elif urlsplit(link).scheme or link.startswith("//"):
+            continue
+        else:
+            target = urlsplit(link).path
+            if target.startswith("/"):
+                target = target.lstrip("/")
+            elif target:
+                target = str(PurePosixPath(page).parent / target)
+            else:
+                target = page
+        # "a/../b" as GitHub resolves it; a link above the repository is broken.
+        parts: list[str] = []
+        for part in PurePosixPath(unquote(target)).parts:
+            if part == "..":
+                if not parts:
+                    parts = ["<outside the repository>"]
+                    break
+                parts.pop()
+            elif part != ".":
+                parts.append(part)
+        target = "/".join(parts) or "."
+        text = read(target)
+        if text is None:
+            broken.append(f"{link}: no file {target}")
+            continue
+        anchor = unquote(urlsplit(link).fragment)
+        # Only a page's headings are checked; a folder's "#readme" and a file's "#L10" aren't.
+        checked = anchor and target.endswith(".md")
+        if checked and anchor not in {slug for _, _, slug in headings(text)}:
+            broken.append(f"{link}: {target} has no heading #{anchor}")
+    return broken
+
+
+def test_a_link_to_a_missing_file_or_heading_is_broken() -> None:
+    pages = {
+        "README.md": "## Install\n",
+        "docs/a.md": "## Step one\n",
+        "docs/assets/x.svg": "",
+        "docs": "",
+    }
+    markdown = "\n".join(
+        [
+            "## Here",
+            "[ok](b.md) [ok](../README.md#install) [ok](#here) [ok](a.md#step-one)",
+            "[ok](assets/x.svg) ![ok](./assets/x.svg) [ok](/docs#readme)",
+            "[ok](https://example.com/missing.md) [ok](mailto:x@example.com)",
+            "[ok](https://github.com/placheckij/claude-remote-mcp/tree/main/docs/)",
+            "[ok](https://github.com/placheckij/claude-remote-mcp/blob/main/README.md#install)",
+            '<picture><source srcset="assets/x.svg 2x, assets/x.svg"><img src="assets/x.svg"></picture>',
+            "`[not a link](gone.md)`",
+            "",
+            "[gone](c.md) [gone](a.md#step-two) [gone](#there) [gone](../../README.md)",
+            "[gone](https://github.com/placheckij/claude-remote-mcp/blob/main/docs/c.md)",
+            '<img src="assets/y.svg">',
+        ]
+    )
+    pages["docs/b.md"] = markdown
+
+    assert broken_links("docs/b.md", markdown, pages.get) == [
+        "c.md: no file docs/c.md",
+        "a.md#step-two: docs/a.md has no heading #step-two",
+        "#there: docs/b.md has no heading #there",
+        "../../README.md: no file <outside the repository>",
+        "https://github.com/placheckij/claude-remote-mcp/blob/main/docs/c.md: no file docs/c.md",
+        "assets/y.svg: no file docs/assets/y.svg",
+    ]
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_a_pages_links_resolve(page: str) -> None:
+    markdown = (ROOT / page).read_text(encoding="utf-8")
+
+    assert broken_links(page, markdown) == []
