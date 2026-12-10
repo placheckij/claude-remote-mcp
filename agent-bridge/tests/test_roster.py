@@ -377,3 +377,30 @@ def test_a_turn_that_ended_without_a_reply_is_not_waited_for(
 
     assert (output.text, output.source) == ("on screen", "screen")
     assert clock.slept == []
+
+
+DENIED = "Banner\n❯ old prompt\n⏺ Old answer\n❯ Write x\n⏺ Write(x)\n  ⎿  Rejected\n"
+
+
+def test_a_turn_that_ended_without_a_reply_gives_its_own_lines_on_screen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A denied approval: the prompt was taken in and no Stop came after it.
+    hook.record(PROMPT, config(tmp_path), "w1:p1", 200.0)
+    FakeClock(monkeypatch)
+    runner = FakeRunner({("agent", "read"): (0, DENIED, "")})
+
+    output = asyncio.run(
+        hooked_roster(tmp_path, runner).output(found(tmp_path), 40, since=200.0)
+    )
+
+    assert (output.text, output.source) == ("⏺ Write(x)\n  ⎿  Rejected", "screen")
+    assert len(runner.called("agent", "read")) == 1
+
+
+def test_a_read_not_waiting_on_a_turn_keeps_the_whole_tail(tmp_path: Path) -> None:
+    runner = FakeRunner({("agent", "read"): (0, DENIED, "")})
+
+    output = asyncio.run(hooked_roster(tmp_path, runner).output(found(tmp_path), 40))
+
+    assert output.text == DENIED.strip()

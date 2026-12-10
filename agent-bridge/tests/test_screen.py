@@ -9,6 +9,7 @@ from agent_bridge.screen import (
     dialog,
     last_lines,
     last_question,
+    last_turn,
     question_of,
     read_approval,
 )
@@ -510,3 +511,28 @@ def test_the_dialog_starts_under_the_rule_above_the_options() -> None:
 
 def test_the_dialog_of_a_screen_without_options_is_the_whole_screen() -> None:
     assert dialog("just text\nmore") == "just text\nmore"
+
+
+# A turn's lines, for a finished agent that saved no reply (a denied approval ends it).
+
+
+def test_the_last_turn_is_what_came_after_the_last_prompt() -> None:
+    assert last_turn(screen("macos-denied"), 20) == (
+        "⏺ Write(/tmp/noise346b.txt)\n"
+        "  ⎿ \u00a0Rejected write to /tmp/noise346b.txt\n"
+        "      1 hi"
+    )
+
+
+def test_the_last_turn_keeps_its_last_lines() -> None:
+    assert last_turn(SNAPSHOT, 2) == "  PONG\n✻ Sautéed for 2s"
+
+
+def test_no_last_turn_without_a_prompt_on_screen() -> None:
+    assert last_turn("⏺ 1\n  2", 20) is None
+
+
+def test_no_last_turn_when_nothing_follows_the_prompt() -> None:
+    assert (
+        last_turn("⏺ done\n❯ next one\n" + " " * 120 + "Update available", 20) is None
+    )
