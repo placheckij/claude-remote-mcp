@@ -684,7 +684,7 @@ def test_send_prompt_flags_blocked_and_timed_out(fleet: Fleet, hosts: Hosts) -> 
     assert "(earlier output cut)" in reply
 
 
-def test_a_wait_that_ends_blocked_shows_the_approval_above_the_screen(
+def test_a_wait_that_ends_blocked_shows_the_approval_instead_of_the_screen(
     fleet: Fleet, hosts: Hosts
 ) -> None:
     approval = {
@@ -699,7 +699,8 @@ def test_a_wait_that_ends_blocked_shows_the_approval_above_the_screen(
     )
     reply = prompted(fleet, "x")
     assert reply.startswith("The agent is waiting for an approval.")
-    assert "---\nBash\ndate\n1. Yes\n2. No\n---\nAllow date?" in reply
+    assert reply.endswith("---\nBash\ndate\n1. Yes\n2. No")
+    assert "Allow date?" not in reply
 
 
 def test_a_cut_approval_says_to_read_the_screen(fleet: Fleet, hosts: Hosts) -> None:
@@ -717,7 +718,7 @@ def test_a_cut_approval_says_to_read_the_screen(fleet: Fleet, hosts: Hosts) -> N
     assert (
         "Bash\ndate\n1. Yes\n2. No\nThis approval is cut: read it with read_output "
         "terminal=true lines=60 before the user decides. If its start is still not "
-        "shown, tell the user it can't be read in full here.\n---"
+        "shown, tell the user it can't be read in full here."
     ) in prompted(fleet, "x")
 
 
@@ -737,7 +738,7 @@ def test_answer_agent_with_a_wait_that_ends_blocked_shows_the_approval(
     )
     reply = run(AnswerAgent(fleet).run("w1:p1", ["1"], wait_seconds=20))
     assert isinstance(reply, Reply)
-    assert "---\nBash\ndate\n1. Yes\n2. No\n---\nAllow date?" in reply
+    assert reply.endswith("---\nBash\ndate\n1. Yes\n2. No")
 
 
 def test_a_blocked_result_without_an_approval_shows_the_screen_alone(

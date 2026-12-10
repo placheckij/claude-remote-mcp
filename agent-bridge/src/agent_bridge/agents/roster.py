@@ -28,6 +28,7 @@ from agent_bridge.screen import (
     ApprovalPrompt,
     last_lines,
     last_question,
+    last_turn,
     question_of,
 )
 from agent_bridge.settings import Settings
@@ -195,14 +196,21 @@ class Roster:
     ) -> Output:
         """A finished agent's reply, as its Stop hook saved it, when no `source` is named
         and its conversation has one (ended at or after `since`, when given); otherwise its
-        last `lines` lines from the screen (`tail`)."""
+        last `lines` lines from the screen (`tail`). A turn awaited (`since`) that ended
+        with no reply, as a denied approval ends it, gives only its own lines on screen."""
         session_id = found.session_id()
-        if source is None and found.agent_status in FINISHED and session_id:
+        finished = source is None and found.agent_status in FINISHED
+        if finished and session_id:
             reply = await self._reply(session_id, since)
             if reply is not None:
                 return cap(reply, self.settings.max_output_chars).model_copy(
                     update={"source": "reply"}
                 )
+        if finished and since is not None:
+            screen = await self.herdr.read(found.pane_id, SNAPSHOT_LINES, "visible")
+            turn = last_turn(screen, lines)
+            if turn is not None:
+                return cap(turn, self.settings.max_output_chars)
         return cap(
             await self.tail(found.pane_id, lines, source or "recent"),
             self.settings.max_output_chars,

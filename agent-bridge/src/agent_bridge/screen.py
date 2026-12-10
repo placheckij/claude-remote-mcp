@@ -26,6 +26,22 @@ def last_lines(snapshot: str, count: int) -> str:
     return "\n".join(_content(snapshot)[-count:])
 
 
+# A notice set flush right above the input box ("Update available …"), not a message.
+_FLUSH_RIGHT = re.compile(r"^\s{40,}\S")
+
+
+def last_turn(snapshot: str, count: int) -> str | None:
+    """The last `count` lines after the user's last prompt (`❯ …`), without notices set
+    flush right: what the latest turn showed. None with no prompt on screen or nothing
+    after it."""
+    lines = _content(snapshot)
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i].startswith("❯"):
+            turn = [line for line in lines[i + 1 :] if not _FLUSH_RIGHT.match(line)]
+            return "\n".join(turn[-count:]) or None
+    return None
+
+
 def _content(snapshot: str) -> list[str]:
     lines = [line.rstrip() for line in snapshot.splitlines() if line.strip()]
     # The input box is a rule followed by the `❯` line, which may hold draft text.
