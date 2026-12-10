@@ -249,9 +249,12 @@ def test_a_lock_that_cant_be_made_is_a_state_error(
         HostStateStore(tmp_path / "state.json").save(State(bridge_id="1" * 32))
 
 
-def test_leave_clears_the_gateway_it_left(tmp_path: Path) -> None:
+@pytest.mark.parametrize("enrollment", ["a", None])
+def test_leave_clears_the_gateway_it_left(
+    tmp_path: Path, enrollment: str | None
+) -> None:
     store = HostStateStore(tmp_path / "state.json")
-    gateway = Gateway(url="http://g", gateway_id="g", name="mac")
+    gateway = Gateway(url="http://g", gateway_id="g", name="mac", enrollment=enrollment)
     # Renamed by the running bridge since it was read.
     store.save(
         State(bridge_id="1" * 32, gateway=gateway.model_copy(update={"name": "studio"}))
