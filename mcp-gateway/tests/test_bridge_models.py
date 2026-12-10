@@ -165,6 +165,11 @@ def test_fields_the_gateway_doesnt_read_may_be_missing() -> None:
     assert ask("list_agents", [agent])[0].id == "w1:p1"
 
 
+def test_an_approval_without_cut_is_not_cut() -> None:
+    # An older agent-bridge sends no cut.
+    assert Approval.model_validate({"question": "q", "options": []}).cut is False
+
+
 def test_stored_info_is_the_whole_answer() -> None:
     # bridges.json records /info as the bridge sent it, fields the gateway ignores too.
     answer = {**INFO, "uptime_s": 5}

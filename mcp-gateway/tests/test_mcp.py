@@ -14,6 +14,7 @@ from pydantic import BaseModel, ValidationError
 
 import mcp_gateway
 from mcp_gateway.events import Deliverer, Registration, WebhookState
+from mcp_gateway.mcp.instructions import INSTRUCTIONS
 from mcp_gateway.mcp.pipeline import ArgumentWording, Call, CallEvents, run
 from mcp_gateway.mcp.tools import HINTS, READ_ONLY, add_operation, add_tools
 from mcp_gateway.operations import (
@@ -185,3 +186,10 @@ def test_nothing_below_the_mcp_surface_imports_it() -> None:
                 flags=re.MULTILINE,
             )
             assert not found, f"{below}/{source.name}: {found}"
+
+
+def test_the_instructions_ask_to_name_what_a_command_destroys() -> None:
+    assert (
+        "For an approval that runs a command, say what it does and always name anything "
+        "that deletes, overwrites, pushes or sends data."
+    ) in " ".join(INSTRUCTIONS.split())

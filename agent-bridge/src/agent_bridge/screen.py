@@ -131,10 +131,12 @@ class Option:
 
 @dataclass(frozen=True)
 class ApprovalPrompt:
-    """What a blocked agent shows. No options: `question` is the screen's last lines."""
+    """What a blocked agent shows. No options: `question` is the screen's last lines.
+    `cut`: the question lost lines or characters the prompt shows."""
 
     question: str
     options: list[Option]
+    cut: bool = False
 
 
 def read_approval(snapshot: str) -> ApprovalPrompt:
@@ -150,21 +152,28 @@ def read_approval(snapshot: str) -> ApprovalPrompt:
         return fallback
     start, options = block
     question: list[str] = []
+    cut = False
     for line in reversed(lines[:start]):
         if _RULE.match(line):
             break
+        if len(question) == APPROVAL_CONTEXT_LINES:
+            # Kept lines are full: any line up to the rule is one more the prompt shows.
+            cut = not (_ANY_RULE.match(line) or line.strip().startswith("Tip:"))
+            if cut:
+                break
+            continue
         # A prompt sits under its own rule; a list inside a message is not one.
         if line.startswith(MESSAGE_MARKS):
             return fallback
         if _ANY_RULE.match(line) or line.strip().startswith("Tip:"):
             continue
         question.insert(0, line.strip())
-        if len(question) == APPROVAL_CONTEXT_LINES:
-            break
-    text = "\n".join(question)[-MAX_QUESTION_CHARS * 2 :]
+    text = "\n".join(question)
+    limit = MAX_QUESTION_CHARS * 2
     return ApprovalPrompt(
-        question=text,
+        question=text[-limit:],
         options=[Option(key=key, label=label) for key, label in options],
+        cut=cut or len(text) > limit,
     )
 
 

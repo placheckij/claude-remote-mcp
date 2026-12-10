@@ -16,6 +16,8 @@ send_prompt. If an agent's status is "blocked" it is waiting for an approval: a 
 ends blocked shows its question and options when the host could read them; otherwise, and
 for a listed agent, read the question with read_output. Tell the user, and answer with
 answer_agent (with wait_seconds to wait for the result) only after the user decides.
+For an approval that runs a command, say what it does and always name anything that
+deletes, overwrites, pushes or sends data.
 Each wait lasts at most
 {MAX_WAIT_SECONDS} seconds; for longer work call wait_for_agent again. If a call fails
 without saying why, it may still have gone through: check with read_output terminal=true

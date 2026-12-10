@@ -402,7 +402,53 @@ def test_approval_from_prompt() -> None:
     assert approval.model_dump() == {
         "question": "Do you want to proceed?",
         "options": [{"key": "1", "label": "Yes"}, {"key": "2", "label": "No"}],
+        "cut": False,
     }
+
+
+def test_a_cut_prompt_is_sent_as_cut() -> None:
+    prompt = ApprovalPrompt(question="Bash", options=[], cut=True)
+    assert Approval.from_prompt(prompt).cut is True
+
+
+def approval_dialog(*body: str) -> str:
+    return "\n".join(["─" * 60, *body, " ❯ 1. Yes", "   2. No"])
+
+
+def test_an_approval_with_more_lines_than_it_keeps_is_cut() -> None:
+    lines = [f" line {n}" for n in range(8)]
+    approval = read_approval(approval_dialog(*lines))
+    assert approval.cut is True
+    assert approval.question == "\n".join(line.strip() for line in lines[-6:])
+
+
+def test_an_approval_whose_rule_scrolled_off_is_cut() -> None:
+    # A dialog taller than the screen: its rule is gone and more lines than it keeps show.
+    lines = [f" line {n}" for n in range(8)]
+    approval = read_approval("\n".join([*lines, " ❯ 1. Yes", "   2. No"]))
+    assert [option.label for option in approval.options] == ["Yes", "No"]
+    assert approval.cut is True
+
+
+def test_an_approval_of_six_lines_up_to_its_rule_is_not_cut() -> None:
+    lines = [f" line {n}" for n in range(6)]
+    assert read_approval(approval_dialog(*lines)).cut is False
+
+
+def test_an_approval_over_its_characters_is_cut() -> None:
+    approval = read_approval(approval_dialog(*[" " + "x" * 300] * 3))
+    assert approval.cut is True
+    assert len(approval.question) == 600
+
+
+def test_a_screen_without_options_is_not_marked_cut() -> None:
+    lines = [f"line {n}" for n in range(30)]
+    assert read_approval("\n\n".join(lines)).cut is False
+
+
+def test_a_short_approval_is_not_cut() -> None:
+    approval = read_approval(approval_dialog(" Bash command", " make"))
+    assert approval.cut is False
 
 
 def test_a_reply_ending_in_a_question_asks_it():

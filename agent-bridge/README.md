@@ -402,7 +402,9 @@ A blocked agent's approval (`approval`: in `/prompt`'s `agent_blocked` refusal, 
 `/prompt` or `/wait` result that ends `blocked`) is built from the saved turn and the screen.
 Its question is the tool's name and, on the next line, what it would do: a tool's command
 (Bash, PowerShell); a file tool's path; any other tool's input as compact JSON. Text over
-600 characters is cut to its start and says how many characters were left out. For a
+4000 characters is left to the screen's approval. `cut` is true when the question lost
+text: the screen's had more lines or characters than it keeps, or the hook's text was over
+the limit. For a
 picker with one question, it is that question. The options stay the screen's; a picker
 whose options can't be read from the screen gets the file's labels numbered from 1.
 
