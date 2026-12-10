@@ -45,11 +45,13 @@ class HostStateStore:
         self.path = path
 
     @contextmanager
-    def _locked(self, doing: str = "write") -> Iterator[None]:
+    def _locked(
+        self, doing: str = "write", wait_s: float | None = None
+    ) -> Iterator[None]:
         """Holds `<path>.oslock`, so the running bridge and the command line don't write the
         file over each other, and no reader holds it open while a write renames over it
-        (which fails on Windows)."""
-        lock = FileLock(self.path, wait_s=LOCK_WAIT_S)
+        (which fails on Windows). Waits `wait_s`, LOCK_WAIT_S by default, for a held lock."""
+        lock = FileLock(self.path, wait_s=LOCK_WAIT_S if wait_s is None else wait_s)
         try:
             lock.__enter__()
         except OSError as error:
@@ -107,12 +109,13 @@ class HostStateStore:
                 )
             self._write(state.model_copy(update={"gateway": gateway}))
 
-    def rename(self, gateway: Gateway, name: str) -> None:
+    def rename(self, gateway: Gateway, name: str, wait_s: float | None = None) -> None:
         """Saves `name` as the one `gateway` has this host as now, e.g. after `bridges rename`
-        there; left alone if the file has since enrolled elsewhere or left."""
+        there; left alone if the file has since enrolled elsewhere or left. `wait_s` as in
+        `_locked`."""
         if name == gateway.name:
             return
-        with self._locked():
+        with self._locked(wait_s=wait_s):
             state = self._read()
             if state is not None and state.gateway == gateway:
                 self._write(

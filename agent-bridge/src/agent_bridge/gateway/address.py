@@ -14,6 +14,9 @@ log = logging.getLogger(__name__)
 # Seconds before each try of the address report: the first may come before this bridge
 # listens, or while the gateway is still starting.
 REPORT_DELAYS = (1, 2, 4, 8, 16)
+# Seconds the name's save waits for the state file's lock. Short, as shutdown waits for
+# its thread; a missed save is made on the next start.
+RENAME_LOCK_WAIT_S = 1
 
 
 class AddressKeeper:
@@ -75,7 +78,9 @@ class AddressKeeper:
             if self.store is not None:
                 try:
                     # In a thread: it may wait for the state file's lock.
-                    await asyncio.to_thread(self.store.rename, gateway, reply.name)
+                    await asyncio.to_thread(
+                        self.store.rename, gateway, reply.name, RENAME_LOCK_WAIT_S
+                    )
                 except StateError as error:
                     log.warning("%s", error)
             return
