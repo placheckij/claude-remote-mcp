@@ -62,3 +62,5 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A hung test dumps every thread's traceback.
+faulthandler_timeout = 120

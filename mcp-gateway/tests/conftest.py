@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from fake_bridge import Hosts, hosts_in
+from hang_limit import pytest_runtest_call  # noqa: F401 - the hook bounds async tests
 from mcp_gateway.fleet import Fleet
 
 
