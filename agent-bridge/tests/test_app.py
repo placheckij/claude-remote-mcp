@@ -1435,6 +1435,18 @@ def test_agents_outside_the_allowed_roots_can_be_read_but_not_controlled(
     assert c.get("/agents/w1:p1", headers=AUTH).status_code == 200
 
 
+def claude_argv(argv: list[str]) -> tuple[int, str, str]:
+    return ok(
+        {
+            "process_info": {
+                "foreground_processes": [
+                    {"argv0": "claude", "name": "claude", "pid": 4242, "argv": argv}
+                ]
+            }
+        }
+    )
+
+
 @pytest.mark.parametrize(("method", "path", "body", "herdr_call"), CONTROL[1:])
 def test_agents_inside_the_allowed_roots_can_be_controlled(
     root: Path, method: str, path: str, body: dict | None, herdr_call: tuple[str, ...]
@@ -1442,6 +1454,7 @@ def test_agents_inside_the_allowed_roots_can_be_controlled(
     runner = FakeRunner(
         {
             ("agent", "get"): ok({"agent": agent(cwd=str(root / "project"))}),
+            ("pane", "process-info"): claude_argv(["claude"]),
             herdr_call: ok({"type": "ok"}),
         }
     )
@@ -1463,6 +1476,7 @@ def test_stop_closes_the_pane(root: Path) -> None:
         {
             ("agent", "get"): ok({"agent": agent(cwd=str(root / "project"))}),
             ("pane", "close"): ok({"type": "ok"}),
+            ("pane", "process-info"): claude_argv(["claude"]),
         }
     )
     assert client(runner, root).delete("/agents/w1:p1", headers=AUTH).status_code == 204
@@ -1488,6 +1502,7 @@ def test_stop_agent_forgets_saved_entry(root: Path, tmp_path: Path) -> None:
                 {"agent": {**agent(cwd=str(root / "project")), "terminal_id": "t1"}}
             ),
             ("pane", "close"): ok({"type": "ok"}),
+            ("pane", "process-info"): claude_argv(["claude"]),
         }
     )
     path = tmp_path / "agents.json"
@@ -1513,7 +1528,11 @@ def test_stop_agent_forgets_an_entry_a_restore_kept_for_its_conversation(
     if known_by == "hook":
         found["agent_session"] = {"kind": "id", "value": session}
     runner = FakeRunner(
-        {("agent", "get"): ok({"agent": found}), ("pane", "close"): ok({"type": "ok"})}
+        {
+            ("agent", "get"): ok({"agent": found}),
+            ("pane", "process-info"): claude_argv(["claude"]),
+            ("pane", "close"): ok({"type": "ok"}),
+        }
     )
     path = tmp_path / "agents.json"
     kept = saved("t-old").model_copy(
@@ -1540,10 +1559,54 @@ def test_stop_agent_forgets_an_entry_a_restore_kept_for_its_conversation(
     assert [entry.terminal_id for entry in load(path).agents] == ["t3", "t2"]
 
 
+@pytest.mark.parametrize(
+    "process",
+    [
+        claude_argv(["claude", "--resume", "11111111-2222-3333-4444-555555555555"]),
+        claude_argv(["claude", "--session-id", "11111111-2222-3333-4444-555555555555"]),
+    ],
+)
+def test_stop_agent_takes_the_conversation_from_the_command_line_when_the_hook_gives_none(
+    root: Path, tmp_path: Path, process: tuple[int, str, str]
+) -> None:
+    # A conversation resumed from the command line, whose hook gives a name, with an older
+    # entry for it under another terminal: that entry goes too, or a restart brings it back.
+    session = "11111111-2222-3333-4444-555555555555"
+    found = {
+        **agent(cwd=str(root / "project")),
+        "terminal_id": "t1",
+        "agent_session": {"kind": "name", "value": "my-title"},
+    }
+    runner = FakeRunner(
+        {
+            ("agent", "get"): ok({"agent": found}),
+            ("pane", "process-info"): process,
+            ("pane", "close"): ok({"type": "ok"}),
+        }
+    )
+    path = tmp_path / "agents.json"
+    older = saved("t-old").model_copy(
+        update={"session_id": session, "restore_failed": True}
+    )
+    save(path, SavedAgents(agents=[older, saved("t1"), saved("t2")]))
+    service = build_services(
+        Settings(token=TOKEN, allowed_roots=(root.resolve(),)),
+        Herdr(runner=runner),
+        saved_path=path,
+    ).lifecycle
+
+    asyncio.run(service.stop_agent("w1:p1"))
+
+    assert [entry.terminal_id for entry in load(path).agents] == ["t2"]
+    assert session in service.ledger.stopped_sessions
+
+
+@pytest.mark.parametrize("process", [claude_argv(["claude"]), err("pane_not_found")])
 def test_stop_agent_ignores_a_hook_session_that_is_not_an_id(
-    root: Path, tmp_path: Path
+    root: Path, tmp_path: Path, process: tuple[int, str, str]
 ) -> None:
     # Not a conversation's id: an entry whose id it happens to equal is another agent's.
+    # Nor does the command line give one, or it can't be read.
     session = "11111111-2222-3333-4444-555555555555"
     found = {
         **agent(cwd=str(root / "project")),
@@ -1551,7 +1614,11 @@ def test_stop_agent_ignores_a_hook_session_that_is_not_an_id(
         "agent_session": {"kind": "name", "value": session},
     }
     runner = FakeRunner(
-        {("agent", "get"): ok({"agent": found}), ("pane", "close"): ok({"type": "ok"})}
+        {
+            ("agent", "get"): ok({"agent": found}),
+            ("pane", "process-info"): process,
+            ("pane", "close"): ok({"type": "ok"}),
+        }
     )
     path = tmp_path / "agents.json"
     other = saved("t-old").model_copy(
@@ -1579,6 +1646,7 @@ def test_stop_agent_succeeds_when_agents_json_cant_be_written(
                 {"agent": {**agent(cwd=str(root / "project")), "terminal_id": "t1"}}
             ),
             ("pane", "close"): ok({"type": "ok"}),
+            ("pane", "process-info"): claude_argv(["claude"]),
         }
     )
 
@@ -1606,6 +1674,7 @@ def test_a_stop_that_fails_to_close_the_pane_leaves_the_agent_saved(
                 {"agent": {**agent(cwd=str(root / "project")), "terminal_id": "t1"}}
             ),
             ("pane", "close"): err("pane_not_found"),
+            ("pane", "process-info"): claude_argv(["claude"]),
         }
     )
     path = tmp_path / "agents.json"
@@ -1633,6 +1702,7 @@ def test_with_restore_off_stopping_an_agent_leaves_agents_json_alone(
                 {"agent": {**agent(cwd=str(root / "project")), "terminal_id": "t1"}}
             ),
             ("pane", "close"): ok({"type": "ok"}),
+            ("pane", "process-info"): claude_argv(["claude"]),
         }
     )
     if existing:
