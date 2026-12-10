@@ -51,3 +51,5 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A sync test hung past it dumps every thread's traceback (async tests: hang_limit.py).
+faulthandler_timeout = 120
