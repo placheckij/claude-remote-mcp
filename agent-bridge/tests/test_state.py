@@ -142,6 +142,19 @@ def test_host_state_store_rename_leaves_another_gateways_file(tmp_path: Path) ->
     assert state.gateway.name == "studio"
 
 
+def test_rename_leaves_a_re_enrollment_with_the_same_gateway(tmp_path: Path) -> None:
+    store = HostStateStore(tmp_path / "state.json")
+    read = Gateway(url="http://g", gateway_id="g", name="mac", enrollment="a")
+    since = State(
+        bridge_id="1" * 32, gateway=read.model_copy(update={"enrollment": "b"})
+    )
+    store.save(since)
+
+    store.rename(read, "studio")
+
+    assert store.load() == since
+
+
 def test_rename_reads_and_writes_under_the_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -249,9 +262,12 @@ def test_a_lock_that_cant_be_made_is_a_state_error(
         HostStateStore(tmp_path / "state.json").save(State(bridge_id="1" * 32))
 
 
-def test_leave_clears_the_gateway_it_left(tmp_path: Path) -> None:
+@pytest.mark.parametrize("enrollment", ["a", None])
+def test_leave_clears_the_gateway_it_left(
+    tmp_path: Path, enrollment: str | None
+) -> None:
     store = HostStateStore(tmp_path / "state.json")
-    gateway = Gateway(url="http://g", gateway_id="g", name="mac")
+    gateway = Gateway(url="http://g", gateway_id="g", name="mac", enrollment=enrollment)
     # Renamed by the running bridge since it was read.
     store.save(
         State(bridge_id="1" * 32, gateway=gateway.model_copy(update={"name": "studio"}))
@@ -271,6 +287,34 @@ def test_leave_keeps_a_gateway_enrolled_with_since(tmp_path: Path) -> None:
     store.save(since)
 
     store.leave(Gateway(url="http://g", gateway_id="g", name="mac"))
+
+    assert store.load() == since
+
+
+def test_leave_keeps_a_re_enrollment_with_the_same_gateway(tmp_path: Path) -> None:
+    store = HostStateStore(tmp_path / "state.json")
+    left = Gateway(url="http://g", gateway_id="g", name="mac", enrollment="a")
+    since = State(
+        bridge_id="1" * 32, gateway=left.model_copy(update={"enrollment": "b"})
+    )
+    store.save(since)
+
+    store.leave(left)
+
+    assert store.load() == since
+
+
+def test_leave_keeps_a_re_enrollment_over_a_file_from_before_enrollment_ids(
+    tmp_path: Path,
+) -> None:
+    store = HostStateStore(tmp_path / "state.json")
+    left = Gateway(url="http://g", gateway_id="g", name="mac")
+    since = State(
+        bridge_id="1" * 32, gateway=left.model_copy(update={"enrollment": "b"})
+    )
+    store.save(since)
+
+    store.leave(left)
 
     assert store.load() == since
 

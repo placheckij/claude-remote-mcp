@@ -26,6 +26,9 @@ class Gateway(BaseModel):
     gateway_id: str
     # The host name the gateway knows this bridge by.
     name: str
+    # Made anew at each enrollment, so `leave` can tell this one from a later one with the
+    # same gateway. None in files written before it.
+    enrollment: str | None = None
 
 
 class State(BaseModel):
@@ -126,15 +129,15 @@ class HostStateStore:
 
     def leave(self, gateway: Gateway) -> None:
         """Forgets `gateway` after leaving it; left alone if the file has since enrolled
-        elsewhere. Matched by address and id, as the running bridge may have renamed it."""
+        again, there or elsewhere. Matched by all but the name, as the running bridge may
+        have renamed it."""
         with self._locked():
             state = self._read()
             current = state.gateway if state is not None else None
             if (
                 state is not None
                 and current is not None
-                and (current.url, current.gateway_id)
-                == (gateway.url, gateway.gateway_id)
+                and current.model_copy(update={"name": gateway.name}) == gateway
             ):
                 self._write(state.model_copy(update={"gateway": None}))
 
