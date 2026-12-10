@@ -28,19 +28,20 @@ HTML_LINK = re.compile(r"""\b(?:href|src|srcset)\s*=\s*["']([^"']*)["']""")
 MARKDOWN = MarkdownIt("commonmark").enable(["table", "strikethrough"])
 
 
-def _public_pages() -> list[str]:
-    """Tracked or addable Markdown: the local-only pages are ignored, so they're not here."""
+def _public_files() -> set[str]:
+    """Tracked or addable files: the local-only ones are ignored, so they're not here."""
     listed = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "*.md"],
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=True,
     ).stdout
-    return sorted(path for path in listed.split("\0") if path)
+    return {path for path in listed.split("\0") if path}
 
 
-PAGES = _public_pages()
+PUBLIC = _public_files()
+PAGES = sorted(path for path in PUBLIC if path.endswith(".md"))
 
 
 def _label_and_text(inline) -> tuple[str, str]:
@@ -313,10 +314,14 @@ def broken_links(page: str, markdown: str, read=None) -> list[str]:
     heading its page lacks. read(path) gives a page's text, or None if there's no file."""
 
     def read_file(path: str) -> str | None:
-        file = ROOT / path
-        if file.is_dir():
+        # Only a public file or folder: an ignored local one isn't on GitHub.
+        if path == "." or any(public.startswith(f"{path}/") for public in PUBLIC):
             return ""
-        return file.read_text(encoding="utf-8") if file.is_file() else None
+        file = ROOT / path
+        if path not in PUBLIC or not file.is_file():
+            return None
+        # Only a page's text is used, for its headings; an image may not be UTF-8.
+        return file.read_text(encoding="utf-8") if path.endswith(".md") else ""
 
     read = read or read_file
     broken = []
@@ -389,6 +394,23 @@ def test_a_link_to_a_missing_file_or_heading_is_broken() -> None:
         "https://github.com/placheckij/claude-remote-mcp/blob/main/docs/c.md: no file docs/c.md",
         "assets/y.svg: no file docs/assets/y.svg",
     ]
+
+
+def test_a_link_to_a_local_only_file_is_broken() -> None:
+    # Ignored, so not on GitHub, even in a checkout that has them.
+    markdown = "[x](docs/agents/fixing.md) [x](docs/agents/) [x](memory/MEMORY.md)"
+
+    assert broken_links("README.md", markdown) == [
+        "docs/agents/fixing.md: no file docs/agents/fixing.md",
+        "docs/agents/: no file docs/agents",
+        "memory/MEMORY.md: no file memory/MEMORY.md",
+    ]
+
+
+def test_a_link_to_an_image_is_not_read_as_text() -> None:
+    image = next(path for path in sorted(PUBLIC) if path.endswith((".png", ".svg")))
+
+    assert broken_links("README.md", f"![x]({image})") == []
 
 
 @pytest.mark.parametrize("page", PAGES)
