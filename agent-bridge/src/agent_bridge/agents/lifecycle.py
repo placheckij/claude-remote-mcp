@@ -17,7 +17,8 @@ from agent_bridge.agents.policy.limit import check_agent_limit
 from agent_bridge.agents.policy.projects import Projects
 from agent_bridge.agents.policy.trust import Trust
 from agent_bridge.agents.roster import Roster
-from agent_bridge.claude_args import has_remote_control, picks_session
+from agent_bridge.claude_args import has_remote_control, picks_session, session_id_in
+from agent_bridge.claude_process import claude_process
 from agent_bridge.herdr import (
     REMOTE_CONTROL_BLOCKED_TEXT,
     Herdr,
@@ -188,7 +189,9 @@ class Lifecycle:
             found = await self.herdr.get_agent(agent_id)
             await self.roster.check_controllable(agent_id, found)
             terminal_id = found.terminal_id
-            session_id = found.session_id()
+            session_id = found.session_id() or await self._session_on_command_line(
+                agent_id
+            )
             # Before the pane closes and before forget: the watcher may be midway through a
             # snapshot that still lists this agent, and it checks the ledger under the file's
             # lock, which forget takes too, so the agent can't be written back; and a restore
@@ -218,6 +221,16 @@ class Lifecycle:
                 self.saved.path,
                 error,
             )
+
+    async def _session_on_command_line(self, pane_id: str) -> str | None:
+        """The conversation the pane's Claude Code names on its command line, as snapshots
+        take it when herdr's hook gives none; None if the process can't be read."""
+        try:
+            info = await self.herdr.process_info(pane_id)
+        except HerdrError:
+            return None
+        process = claude_process(info)
+        return session_id_in(process.argv or []) if process is not None else None
 
     async def _check_agent_limit(self) -> list[HerdrAgent]:
         """The running agents, unless there are already as many as the limit allows."""
