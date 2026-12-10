@@ -12,7 +12,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from fake_bridge import AGENT, hosts_in
-from gateway_client import CLOUDFLARED, HOST, MCP_TOKEN, SETTINGS, call_tool
+from gateway_client import SETTINGS, GatewayClient, call_tool
 from mcp_gateway.app import create_app
 from mcp_gateway.events import Deliverer, Registration, WebhookState
 from mcp_gateway.events.key_check import KeyCheck, NoKey, TooManyWrongKeys, WrongKey
@@ -303,7 +303,7 @@ class Gateway:
             self.hosts.fake("mac").routes = bridge
         # The fake agent-bridge's answers by (method, path).
         self.bridge = self.hosts.fake("mac").routes
-        seed_access_token(state_dir, MCP_TOKEN)
+        token = seed_access_token(state_dir)
         self.posts: list[httpx.Request] = []
         self.hanging = False
         self.plain: Gateway | None = None
@@ -325,7 +325,7 @@ class Gateway:
             check_hosts=False,
             make_deliverer=make_deliverer,
         )
-        self.client = TestClient(app, base_url=f"https://{HOST}", client=CLOUDFLARED)
+        self.client = GatewayClient(app, token)
         # Entered: the POSTs run on the app's event loop, which lasts as long as its lifespan.
         self.client.__enter__()
 
