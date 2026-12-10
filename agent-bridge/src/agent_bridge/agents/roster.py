@@ -206,13 +206,14 @@ class Roster:
                 return cap(reply, self.settings.max_output_chars).model_copy(
                     update={"source": "reply"}
                 )
+        screen = None
         if finished and since is not None:
             screen = await self.herdr.read(found.pane_id, SNAPSHOT_LINES, "visible")
             turn = last_turn(screen, lines)
             if turn is not None:
                 return cap(turn, self.settings.max_output_chars)
         return cap(
-            await self.tail(found.pane_id, lines, source or "recent"),
+            await self.tail(found.pane_id, lines, source or "recent", screen),
             self.settings.max_output_chars,
         )
 
@@ -238,11 +239,19 @@ class Roster:
         # In a thread: a config on a slow or network mount would block every request.
         return await asyncio.to_thread(read_turn, session_id, self.accounts.configs())
 
-    async def tail(self, agent_id: str, lines: int, source: str = "recent") -> str:
+    async def tail(
+        self,
+        agent_id: str,
+        lines: int,
+        source: str = "recent",
+        screen: str | None = None,
+    ) -> str:
         """The last `lines` meaningful lines. herdr reads the visible screen at once, but
         each line of history above it costs ~37 ms (16 s for 500 lines), which claude.ai
-        doesn't wait for: so the screen comes first, and history only for what's missing."""
-        screen = await self.herdr.read(agent_id, SNAPSHOT_LINES, "visible")
+        doesn't wait for: so the screen comes first, and history only for what's missing.
+        `screen`: the visible screen, when already read."""
+        if screen is None:
+            screen = await self.herdr.read(agent_id, SNAPSHOT_LINES, "visible")
         tail = last_lines(screen, lines)
         if source == "visible" or (
             source == "recent" and len(tail.splitlines()) >= lines

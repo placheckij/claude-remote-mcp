@@ -38,6 +38,10 @@ def last_turn(snapshot: str, count: int) -> str | None:
     for i in range(len(lines) - 1, -1, -1):
         if lines[i].startswith("❯"):
             turn = [line for line in lines[i + 1 :] if not _FLUSH_RIGHT.match(line)]
+            # A wrapped or multi-line prompt goes on in indented lines; the turn's own
+            # start at the left edge.
+            while turn and turn[0][:1].isspace():
+                turn.pop(0)
             return "\n".join(turn[-count:]) or None
     return None
 

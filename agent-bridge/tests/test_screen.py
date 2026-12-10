@@ -536,3 +536,10 @@ def test_no_last_turn_when_nothing_follows_the_prompt() -> None:
     assert (
         last_turn("⏺ done\n❯ next one\n" + " " * 120 + "Update available", 20) is None
     )
+
+
+def test_the_last_turn_leaves_out_a_wrapped_prompts_lines() -> None:
+    snapshot = (
+        "❯ Write a file with a long\n  prompt that wraps\n⏺ Write(x)\n  ⎿  Rejected"
+    )
+    assert last_turn(snapshot, 20) == "⏺ Write(x)\n  ⎿  Rejected"

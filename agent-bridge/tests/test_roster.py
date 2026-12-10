@@ -398,6 +398,21 @@ def test_a_turn_that_ended_without_a_reply_gives_its_own_lines_on_screen(
     assert len(runner.called("agent", "read")) == 1
 
 
+def test_a_turn_not_on_screen_falls_back_to_the_tail_reading_the_screen_once(
+    tmp_path: Path,
+) -> None:
+    runner = on_screen()
+
+    output = asyncio.run(
+        hooked_roster(tmp_path, runner).output(
+            HerdrAgent.model_validate(agent(str(tmp_path))), 40, since=200.0
+        )
+    )
+
+    assert (output.text, output.source) == ("on screen", "screen")
+    assert [call[6] for call in runner.called("agent", "read")] == ["visible", "recent"]
+
+
 def test_a_read_not_waiting_on_a_turn_keeps_the_whole_tail(tmp_path: Path) -> None:
     runner = FakeRunner({("agent", "read"): (0, DENIED, "")})
 
