@@ -265,6 +265,12 @@ def edit(path: str, cwd: str | None = "/r") -> Turn:
     return Turn("blocked", 1.0, tool="Edit", input={"file_path": path}, cwd=cwd)
 
 
+def test_a_path_over_the_limit_is_the_screens_approval_marked_cut() -> None:
+    path = "/r/" + "a" * 4000 + ".py"
+    screen = dialog(" Edit file", f" {path}")
+    assert approval_of(edit(path), screen) == replace(read_approval(screen), cut=True)
+
+
 def test_a_path_is_shown_whole_or_relative_to_the_agents_folder() -> None:
     for shown in (" /r/src/app.py", " src/app.py"):
         approval = approval_of(edit("/r/src/app.py"), dialog(" Edit file", shown))
