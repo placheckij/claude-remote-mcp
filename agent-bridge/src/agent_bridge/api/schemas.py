@@ -86,7 +86,7 @@ class ApprovalOption(BaseModel):
 class Approval(BaseModel):
     """What a blocked agent shows: the tool and command and the question, one per line, and
     the options to pick from. No options: `question` is the screen's last lines instead.
-    `cut`: the question lost text; the whole of it is on the agent's screen."""
+    `cut`: the question lost text; the rest is on the agent's screen or scrolled off it."""
 
     question: str
     options: list[ApprovalOption]

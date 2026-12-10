@@ -5,6 +5,7 @@ They are read aloud in the car, so every reply is a few lines, with detail only 
 
 from mcp_gateway.bridge import Agent, AgentDetails, Approval, Output, PromptResult
 from mcp_gateway.fleet import Answered, Failed, HostAnswer, Outdated
+from mcp_gateway.operations.params import MAX_LINES
 
 
 def describe(agent: Agent) -> str:
@@ -85,8 +86,9 @@ def report(result: PromptResult, wait_seconds: int) -> str:
 
 BLOCKED = "the agent is waiting for an approval"
 CUT = (
-    "This approval is cut: read the whole of it with read_output terminal=true before "
-    "the user decides."
+    f"This approval is cut: read it with read_output terminal=true lines={MAX_LINES} "
+    "before the user decides. If its start is still not shown, tell the user it can't "
+    "be read in full here."
 )
 
 

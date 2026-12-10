@@ -715,8 +715,9 @@ def test_a_cut_approval_says_to_read_the_screen(fleet: Fleet, hosts: Hosts) -> N
         result("blocked", "Allow date?", approval=approval),
     )
     assert (
-        "Bash\ndate\n1. Yes\n2. No\nThis approval is cut: read the whole of it with "
-        "read_output terminal=true before the user decides.\n---"
+        "Bash\ndate\n1. Yes\n2. No\nThis approval is cut: read it with read_output "
+        "terminal=true lines=60 before the user decides. If its start is still not "
+        "shown, tell the user it can't be read in full here.\n---"
     ) in prompted(fleet, "x")
 
 
