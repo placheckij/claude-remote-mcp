@@ -2,12 +2,13 @@
 
 import asyncio
 import logging
+import time
 from pathlib import Path
 
 import httpx
 import pytest
 
-from agent_bridge import gateway
+from agent_bridge import gateway, state
 from agent_bridge.gateway import (
     AddressKeeper,
     GatewayClient,
@@ -15,6 +16,7 @@ from agent_bridge.gateway import (
     GatewayErrorCode,
     Joined,
 )
+from agent_bridge.infra.file_lock import FileLock
 from agent_bridge.state import Gateway, HostStateStore, State
 
 URL = "http://192.168.1.10:8766"
@@ -167,6 +169,38 @@ def test_the_keeper_writes_the_name_through_its_store(
 
 
 KEEPER_LOG = "agent_bridge.gateway.address"
+
+
+def test_the_keeper_waits_briefly_for_a_held_state_lock(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # A long wait would hold up the bridge's shutdown, which waits for this thread.
+    assert gateway.address.RENAME_LOCK_WAIT_S < state.LOCK_WAIT_S
+    monkeypatch.setattr(gateway.address, "RENAME_LOCK_WAIT_S", 0)
+    monkeypatch.setattr(gateway.address, "REPORT_DELAYS", (0,))
+    serve(
+        monkeypatch,
+        lambda request: httpx.Response(200, json={**GOOD, "name": "studio"}),
+    )
+    path = tmp_path / "state.json"
+    store = HostStateStore(path)
+    enrolled = Gateway(url=URL, gateway_id="g", name="mac")
+    store.save(State(bridge_id="b" * 32, gateway=enrolled))
+    keeper = AddressKeeper(
+        GatewayClient(URL, "t"), enrolled, "b" * 32, "http://h:1", store
+    )
+
+    started = time.monotonic()
+    with FileLock(path):
+        asyncio.run(keeper.run())
+
+    assert time.monotonic() - started < state.LOCK_WAIT_S / 2
+    assert any(
+        level == "WARNING" and "held by another process" in message
+        for level, message in keeper_logs(caplog)
+    )
+    saved = store.load()
+    assert saved is not None and saved.gateway == enrolled
 
 
 def run_keeper(
