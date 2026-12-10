@@ -25,8 +25,6 @@ from mcp_gateway.app import create_app as gateway_app
 from mcp_gateway.infra.settings import Settings as GatewaySettings
 from oauth_seed import seed_access_token
 
-MCP_TOKEN = "g" * 32
-
 
 def ok(result: dict) -> tuple[int, str, str]:
     return 0, json.dumps({"id": "cli", "result": result}), ""
@@ -162,6 +160,8 @@ class Bridge:
 class Gateway:
     url: str
     state_dir: Path
+    # An access token signed in to it.
+    token: str = ""
 
     def hosts(self) -> list[dict]:
         return json.loads((self.state_dir / "bridges.json").read_text())["bridges"]
@@ -201,7 +201,7 @@ def hosts(
     monkeypatch.setattr(bridge_gateway.address, "REPORT_DELAYS", (0.1, 0.2, 0.4, 0.8))
     gateway = Gateway("", tmp_path / "gateway")
     sock = loopback_socket()
-    seed_access_token(gateway.state_dir, MCP_TOKEN)
+    gateway.token = seed_access_token(gateway.state_dir)
     settings = GatewaySettings(
         oauth_passphrase="p" * 24,
         state_dir=gateway.state_dir,
@@ -228,7 +228,7 @@ def tool(gateway: Gateway, name: str, **arguments) -> str:
     response = httpx.post(
         f"{gateway.url}/mcp",
         headers={
-            "Authorization": f"Bearer {MCP_TOKEN}",
+            "Authorization": f"Bearer {gateway.token}",
             "Accept": "application/json, text/event-stream",
         },
         json={

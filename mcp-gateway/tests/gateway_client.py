@@ -12,8 +12,6 @@ from mcp_gateway.app import create_app
 from mcp_gateway.infra.settings import Settings
 from oauth_seed import seed_access_token
 
-# An OAuth access token, seeded by gateway().
-MCP_TOKEN = "g" * 32
 HOST = "mcp.example.com"
 # Requests come through the local cloudflared; only it reaches /mcp.
 CLOUDFLARED = ("127.0.0.1", 50000)
@@ -23,43 +21,61 @@ SETTINGS = Settings(
     state_dir=Path("/nonexistent/mcp-gateway-state"),
     public_host=HOST,
 )
+# Every /mcp request's headers but Authorization, which carries the client's token.
 MCP_HEADERS = {
-    "Authorization": f"Bearer {MCP_TOKEN}",
     "Accept": "application/json, text/event-stream",
     "Content-Type": "application/json",
     "Host": HOST,
 }
 
 
-def gateway(hosts: Hosts, check_hosts: bool = False, **settings: Any) -> TestClient:
+class GatewayClient(TestClient):
+    """A client of the gateway app through the local cloudflared, with `token` an access
+    token signed in to it."""
+
+    def __init__(self, app: Any, token: str):
+        super().__init__(app, base_url=f"https://{HOST}", client=CLOUDFLARED)
+        self.token = token
+
+    def mcp_headers(self, authorization: str | None = None) -> dict[str, str]:
+        """MCP_HEADERS with `authorization`, by default "Bearer <token>"."""
+        if authorization is None:
+            authorization = f"Bearer {self.token}"
+        return {**MCP_HEADERS, "Authorization": authorization}
+
+
+def gateway(hosts: Hosts, check_hosts: bool = False, **settings: Any) -> GatewayClient:
     """A client of the gateway app over `hosts`, its state in the folder of their
-    registry, with MCP_TOKEN signed in. Enter it (`with`) to start the app. Asking every
+    registry, with a token signed in. Enter it (`with`) to start the app. Asking every
     host at startup is off unless a test is about it: its /info requests would come at
     any time."""
     state_dir = hosts.registry.path.parent
-    seed_access_token(state_dir, MCP_TOKEN)
+    token = seed_access_token(state_dir)
     app = create_app(
         SETTINGS.model_copy(update={"state_dir": state_dir, **settings}),
         hosts.connect,
         check_hosts=check_hosts,
     )
-    return TestClient(app, base_url=f"https://{HOST}", client=CLOUDFLARED)
+    return GatewayClient(app, token)
 
 
 def rpc(
-    client: TestClient,
+    client: GatewayClient,
     method: str,
     params: dict | None = None,
-    headers: dict[str, str] = MCP_HEADERS,
+    headers: dict[str, str] | None = None,
 ) -> Any:
+    """`headers` by default the client's signed-in mcp_headers()."""
     return client.post(
         "/mcp",
-        headers=headers,
+        headers=client.mcp_headers() if headers is None else headers,
         json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
     )
 
 
-def call_tool(client: TestClient, tool: str, /, **arguments: Any) -> tuple[bool, str]:
+def call_tool(
+    client: GatewayClient, tool: str, /, **arguments: Any
+) -> tuple[bool, str]:
     """Whether the call failed, and its reply text. Positional-only, so a tool's own
     `name` or `tool` argument passes as a keyword."""
     response = rpc(client, "tools/call", {"name": tool, "arguments": arguments})
@@ -68,7 +84,7 @@ def call_tool(client: TestClient, tool: str, /, **arguments: Any) -> tuple[bool,
     return result.get("isError", False), result["content"][0]["text"]
 
 
-def tools(client: TestClient) -> dict[str, dict]:
+def tools(client: GatewayClient) -> dict[str, dict]:
     """tools/list's tools by name."""
     listed = rpc(client, "tools/list").json()["result"]["tools"]
     return {tool["name"]: tool for tool in listed}

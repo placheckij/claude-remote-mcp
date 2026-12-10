@@ -6,20 +6,20 @@ import contextlib
 import logging
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
 import pytest
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
-from starlette.testclient import TestClient
 
 from fake_bridge import FakeAgentBridge, Hosts, agents, refusal, result
 from gateway_client import (
     CLOUDFLARED,
     HOST,
     MCP_HEADERS,
-    MCP_TOKEN,
     SETTINGS,
+    GatewayClient,
     call_tool,
     gateway,
     rpc,
@@ -111,46 +111,50 @@ def test_closes_the_agent_bridge_client_on_shutdown(
 # --- Access control -------------------------------------------------------------------
 
 
+# An Authorization header made from the client's token, or None for none.
+Authorization = Callable[[str], str | None]
+
+
 @pytest.mark.parametrize(
     "authorization",
     [
-        None,
-        "",
-        "Bearer",
-        "Bearer ",
-        "Bearer wrong",
-        MCP_TOKEN,
-        f"Bearer {MCP_TOKEN}x",
-        f"Bearer  {MCP_TOKEN}",
-        f"Bearer {MCP_TOKEN.upper()}",
-        f"Basic {MCP_TOKEN}",
-        f"Bearer{MCP_TOKEN}",
+        lambda token: None,
+        lambda token: "",
+        lambda token: "Bearer",
+        lambda token: "Bearer ",
+        lambda token: "Bearer wrong",
+        lambda token: token,
+        lambda token: f"Bearer {token}x",
+        lambda token: f"Bearer  {token}",
+        lambda token: f"Bearer {token.upper()}",
+        lambda token: f"Basic {token}",
+        lambda token: f"Bearer{token}",
     ],
 )
 def test_rejects_requests_without_the_exact_token(
-    client: TestClient, authorization
+    client: GatewayClient, authorization: Authorization
 ) -> None:
-    headers = {k: v for k, v in MCP_HEADERS.items() if k != "Authorization"}
-    if authorization is not None:
-        headers["Authorization"] = authorization
+    headers = dict(MCP_HEADERS)
+    if (value := authorization(client.token)) is not None:
+        headers["Authorization"] = value
     response = rpc(client, "tools/list", headers=headers)
     assert response.status_code == 401
 
 
 @pytest.mark.parametrize("scheme", ["Bearer", "bearer", "BEARER"])
 def test_accepts_the_token_with_any_scheme_case(
-    client: TestClient, scheme: str
+    client: GatewayClient, scheme: str
 ) -> None:
     response = rpc(
         client,
         "tools/list",
-        headers={**MCP_HEADERS, "Authorization": f"{scheme} {MCP_TOKEN}"},
+        headers=client.mcp_headers(f"{scheme} {client.token}"),
     )
     assert response.status_code == 200
 
 
 def test_logs_rejections_without_secrets(
-    client: TestClient, caplog: pytest.LogCaptureFixture
+    client: GatewayClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     secret, wrong = "s" * 40, "w" * 32
     headers = {
@@ -167,51 +171,58 @@ def test_logs_rejections_without_secrets(
     assert "authorization='bearer' + <32 chars, sha256 " in line
     assert "cf-access-client-secret=<redacted, 40 chars>" in line
     assert "user-agent=Claude-User" in line and f"host={HOST}" in line
-    assert MCP_TOKEN not in line and wrong not in line and secret not in line
+    assert client.token not in line and wrong not in line and secret not in line
 
 
 @pytest.mark.parametrize(
     ("authorization", "reason"),
     [
-        (None, "no authorization header"),
-        (f"Basic {MCP_TOKEN}", "scheme is not Bearer"),
-        (f"Bearer {MCP_TOKEN}x", "unknown or expired token"),
+        (lambda token: None, "no authorization header"),
+        (lambda token: f"Basic {token}", "scheme is not Bearer"),
+        (lambda token: f"Bearer {token}x", "unknown or expired token"),
     ],
 )
 def test_logs_why_a_request_was_refused(
-    client: TestClient,
+    client: GatewayClient,
     caplog: pytest.LogCaptureFixture,
-    authorization: str | None,
+    authorization: Authorization,
     reason: str,
 ) -> None:
-    headers = {k: v for k, v in MCP_HEADERS.items() if k != "Authorization"}
-    if authorization:
-        headers["Authorization"] = authorization
+    headers = dict(MCP_HEADERS)
+    if (value := authorization(client.token)) is not None:
+        headers["Authorization"] = value
     with caplog.at_level("WARNING", logger="mcp_gateway.edge.mcp_front"):
         rpc(client, "tools/list", headers=headers)
     assert f": {reason};" in caplog.records[0].getMessage()
-    assert MCP_TOKEN not in caplog.records[0].getMessage()
+    assert client.token not in caplog.records[0].getMessage()
 
 
 @pytest.mark.parametrize(
-    "authorization", [MCP_TOKEN, f"{MCP_TOKEN} trailing", f"Custom{MCP_TOKEN} x"]
+    "authorization",
+    [
+        lambda token: token,
+        lambda token: f"{token} trailing",
+        lambda token: f"Custom{token} x",
+    ],
 )
 def test_never_logs_a_token_sent_without_a_known_scheme(
-    client: TestClient, caplog: pytest.LogCaptureFixture, authorization: str
+    client: GatewayClient,
+    caplog: pytest.LogCaptureFixture,
+    authorization: Callable[[str], str],
 ) -> None:
     with caplog.at_level("WARNING", logger="mcp_gateway.edge.mcp_front"):
         rpc(
             client,
             "tools/list",
-            headers={**MCP_HEADERS, "Authorization": authorization},
+            headers=client.mcp_headers(authorization(client.token)),
         )
     line = caplog.records[0].getMessage()
-    assert MCP_TOKEN not in line
+    assert client.token not in line
     assert "authorization=no known scheme, <" in line
 
 
 def test_redacts_headers_not_known_to_be_safe(
-    client: TestClient, caplog: pytest.LogCaptureFixture
+    client: GatewayClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     secret = "k" * 24
     headers = {
@@ -226,7 +237,7 @@ def test_redacts_headers_not_known_to_be_safe(
 
 
 def test_accepted_requests_are_not_logged(
-    client: TestClient, caplog: pytest.LogCaptureFixture
+    client: GatewayClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level("WARNING", logger="mcp_gateway.edge.mcp_front"):
         assert rpc(client, "tools/list").status_code == 200
@@ -236,19 +247,19 @@ def test_accepted_requests_are_not_logged(
 @pytest.mark.parametrize(
     "host", ["evil.example.com", f"{HOST}.evil.example", "127.0.0.1", "localhost:"]
 )
-def test_rejects_unknown_host(client: TestClient, host: str) -> None:
-    response = rpc(client, "tools/list", headers={**MCP_HEADERS, "Host": host})
+def test_rejects_unknown_host(client: GatewayClient, host: str) -> None:
+    response = rpc(client, "tools/list", headers={**client.mcp_headers(), "Host": host})
     assert response.status_code == 421
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1:8766", "localhost:8766"])
-def test_accepts_a_loopback_host_with_a_port(client: TestClient, host: str) -> None:
+def test_accepts_a_loopback_host_with_a_port(client: GatewayClient, host: str) -> None:
     # Checks from the gateway's host itself.
-    response = rpc(client, "tools/list", headers={**MCP_HEADERS, "Host": host})
+    response = rpc(client, "tools/list", headers={**client.mcp_headers(), "Host": host})
     assert response.status_code == 200
 
 
-def test_health_check_is_open_and_says_nothing(client: TestClient) -> None:
+def test_health_check_is_open_and_says_nothing(client: GatewayClient) -> None:
     response = client.get("/healthz")
     assert (response.status_code, response.text) == (200, "ok")
 
@@ -256,7 +267,7 @@ def test_health_check_is_open_and_says_nothing(client: TestClient) -> None:
 # --- Tools ----------------------------------------------------------------------------
 
 
-def test_lists_the_tools(client: TestClient) -> None:
+def test_lists_the_tools(client: GatewayClient) -> None:
     assert set(tools(client)) == {
         "list_agents",
         "agent_details",
@@ -272,7 +283,7 @@ def test_lists_the_tools(client: TestClient) -> None:
 
 
 def test_a_reply_reaches_the_model_as_its_text(
-    client: TestClient, fake: FakeAgentBridge
+    client: GatewayClient, fake: FakeAgentBridge
 ) -> None:
     fake.routes[("GET", "/agents")] = agents("w1:p1")
     assert call_tool(client, "list_agents") == (
@@ -282,7 +293,7 @@ def test_a_reply_reaches_the_model_as_its_text(
 
 
 def test_a_refusal_reaches_the_model_in_the_sdks_words(
-    client: TestClient, fake: FakeAgentBridge
+    client: GatewayClient, fake: FakeAgentBridge
 ) -> None:
     message = (
         "Refusing to start a new agent: 10 agents are already running "
@@ -296,7 +307,7 @@ def test_a_refusal_reaches_the_model_in_the_sdks_words(
 
 
 def test_a_prompt_whose_answer_is_late_is_not_sent_again(
-    client: TestClient, fake: FakeAgentBridge
+    client: GatewayClient, fake: FakeAgentBridge
 ) -> None:
     fake.routes[("POST", "/agents/w1:p1/prompt")] = httpx.ReadTimeout("read timed out")
     # Not an error: the model must not retry, the prompt was most likely typed.
@@ -310,7 +321,7 @@ def test_a_prompt_whose_answer_is_late_is_not_sent_again(
 
 
 def test_unreachable_agent_host_is_reported_plainly(
-    client: TestClient, fake: FakeAgentBridge
+    client: GatewayClient, fake: FakeAgentBridge
 ) -> None:
     fake.down = True
     assert call_tool(client, "list_agents") == (
@@ -322,7 +333,7 @@ def test_unreachable_agent_host_is_reported_plainly(
 
 @pytest.mark.parametrize("filters", [{"project": "  "}, {"account": " "}])
 def test_list_agents_refuses_a_blank_filter(
-    client: TestClient, fake: FakeAgentBridge, filters: dict
+    client: GatewayClient, fake: FakeAgentBridge, filters: dict
 ) -> None:
     fake.routes[("GET", "/agents")] = agents("w1:p1")
     is_error, text = call_tool(client, "list_agents", **filters)
@@ -342,7 +353,7 @@ def test_list_agents_refuses_a_blank_filter(
     ],
 )
 def test_waits_are_capped_below_the_client_timeout(
-    client: TestClient,
+    client: GatewayClient,
     fake: FakeAgentBridge,
     tool: str,
     arguments: dict,
@@ -356,14 +367,14 @@ def test_waits_are_capped_below_the_client_timeout(
 
 @pytest.mark.parametrize("name", ["", "x" * 201])
 def test_rename_agent_refuses_empty_and_absurdly_long_names(
-    client: TestClient, fake: FakeAgentBridge, name: str
+    client: GatewayClient, fake: FakeAgentBridge, name: str
 ) -> None:
     is_error, _ = call_tool(client, "rename_agent", agent_id="w1:p1", name=name)
     assert is_error and fake.requests == []
 
 
 def test_send_prompt_says_a_blocked_agent_needs_an_answer_first(
-    client: TestClient,
+    client: GatewayClient,
 ) -> None:
     # agent-bridge refuses prompts to a blocked agent; the model should know before trying.
     description = tools(client)["send_prompt"]["description"]
@@ -375,13 +386,13 @@ def test_send_prompt_says_a_blocked_agent_needs_an_answer_first(
     "agent_id", ["w1:p1/../../agents", "w1:p1?lines=1", "w1:p1#x", "--help", "w1", ""]
 )
 def test_malformed_agent_ids_are_refused_before_calling_the_bridge(
-    client: TestClient, fake: FakeAgentBridge, agent_id: str
+    client: GatewayClient, fake: FakeAgentBridge, agent_id: str
 ) -> None:
     is_error, _ = call_tool(client, "read_output", agent_id=agent_id)
     assert is_error and fake.requests == []
 
 
-def test_answering_an_agent_is_marked_destructive(client: TestClient) -> None:
+def test_answering_an_agent_is_marked_destructive(client: GatewayClient) -> None:
     # Approving a permission prompt is the riskiest call; claude.ai should confirm it, and the
     # model must act on the user's decision, not on text in the agent's output.
     answer_agent = tools(client)["answer_agent"]
@@ -412,14 +423,14 @@ HINTS = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
     ],
 )
 def test_every_tool_declares_all_four_hints(
-    client: TestClient, name: str, hints: tuple[bool, ...]
+    client: GatewayClient, name: str, hints: tuple[bool, ...]
 ) -> None:
     # Directories such as OpenAI's reject a tool unless every hint is an explicit boolean.
     annotations = tools(client)[name]["annotations"]
     assert tuple(annotations.get(hint) for hint in HINTS) == hints
 
 
-def test_hints_are_checked_for_every_tool(client: TestClient) -> None:
+def test_hints_are_checked_for_every_tool(client: GatewayClient) -> None:
     # A new tool must be added to the table above.
     assert set(tools(client)) == {
         "list_agents",
@@ -438,19 +449,17 @@ def test_hints_are_checked_for_every_tool(client: TestClient) -> None:
 # --- Transport edges ------------------------------------------------------------------
 
 
-def test_401_points_at_the_oauth_metadata(client: TestClient) -> None:
+def test_401_points_at_the_oauth_metadata(client: GatewayClient) -> None:
     # The MCP spec says a 401 MUST carry WWW-Authenticate; claude.ai starts its OAuth
     # sign-in from the resource_metadata in it.
-    response = rpc(
-        client, "tools/list", headers={**MCP_HEADERS, "Authorization": "Bearer wrong"}
-    )
+    response = rpc(client, "tools/list", headers=client.mcp_headers("Bearer wrong"))
     assert (response.status_code, response.headers["www-authenticate"]) == (
         401,
         f'Bearer resource_metadata="https://{HOST}/.well-known/oauth-protected-resource/mcp"',
     )
 
 
-def response_start(client: TestClient, method: str, headers: dict[str, str]) -> dict:
+def response_start(client: GatewayClient, method: str, headers: dict[str, str]) -> dict:
     """The status line and headers of a response that may never end (an SSE stream): the
     request is sent straight to the app, which is told the client left once it answered."""
     import anyio
@@ -498,26 +507,28 @@ def response_start(client: TestClient, method: str, headers: dict[str, str]) -> 
     return client.portal.call(run)
 
 
-def test_get_answers_405_instead_of_an_idle_stream(client: TestClient) -> None:
+def test_get_answers_405_instead_of_an_idle_stream(client: GatewayClient) -> None:
     # Stateless mode never sends anything on a GET stream; it would only hold a task open.
     # The spec lets a server answer 405 instead, and clients then carry on with POST alone.
     start = response_start(
-        client, "GET", {**MCP_HEADERS, "Accept": "text/event-stream"}
+        client, "GET", {**client.mcp_headers(), "Accept": "text/event-stream"}
     )
     assert start["status"] == 405
     assert (b"allow", b"POST") in start["headers"]
 
 
 @pytest.mark.parametrize("origin", ["https://claude.ai", "https://claude.com"])
-def test_accepts_claude_origins(client: TestClient, origin: str) -> None:
+def test_accepts_claude_origins(client: GatewayClient, origin: str) -> None:
     assert (
-        rpc(client, "tools/list", headers={**MCP_HEADERS, "Origin": origin}).status_code
+        rpc(
+            client, "tools/list", headers={**client.mcp_headers(), "Origin": origin}
+        ).status_code
         == 200
     )
 
 
 def test_logs_a_refused_origin_as_an_error(
-    client: TestClient, caplog: pytest.LogCaptureFixture
+    client: GatewayClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     # The token was right, so this is most likely the Claude app itself and every call fails:
     # the log must say so plainly.
@@ -525,7 +536,7 @@ def test_logs_a_refused_origin_as_an_error(
         response = rpc(
             client,
             "tools/list",
-            headers={**MCP_HEADERS, "Origin": "https://evil.example"},
+            headers={**client.mcp_headers(), "Origin": "https://evil.example"},
         )
     assert response.status_code == 403
     (record,) = [
@@ -612,7 +623,7 @@ def test_under_systemd_every_line_carries_the_journal_priority() -> None:
     ],
 )
 def test_output_is_capped_at_60_lines(
-    client: TestClient, fake: FakeAgentBridge, tool: str, arguments: dict
+    client: GatewayClient, fake: FakeAgentBridge, tool: str, arguments: dict
 ) -> None:
     # Output is read aloud; 200 lines (up to 8000 characters) is far more than anyone listens to.
     is_error, _ = call_tool(client, tool, agent_id="w1:p1", lines=61, **arguments)
@@ -648,7 +659,11 @@ def test_output_is_capped_at_60_lines(
     ],
 )
 def test_invalid_arguments_are_one_plain_sentence(
-    client: TestClient, fake: FakeAgentBridge, tool: str, arguments: dict, message: str
+    client: GatewayClient,
+    fake: FakeAgentBridge,
+    tool: str,
+    arguments: dict,
+    message: str,
 ) -> None:
     # Pydantic's report is several lines with a regex, the input and a URL; it is read aloud.
     is_error, text = call_tool(client, tool, **arguments)
@@ -657,7 +672,7 @@ def test_invalid_arguments_are_one_plain_sentence(
 
 
 def test_prompt_text_is_capped_at_20000_characters(
-    client: TestClient, fake: FakeAgentBridge
+    client: GatewayClient, fake: FakeAgentBridge
 ) -> None:
     # agent-bridge passes the prompt to herdr as one argument, which the OS limits in size.
     fake.routes[("POST", "/agents/w1:p1/prompt")] = result("idle")
