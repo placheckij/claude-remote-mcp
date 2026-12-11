@@ -90,7 +90,7 @@ Service managers, log rotation and the rest per OS: [macOS](macos.md), [Linux](l
 | 2 | A value won't do (`rename`, `check --token-format`, `check --name-format`), or a usage error |
 | 3 | The name is taken (`enroll`, `rename`); for `serve`, it couldn't start serving, e.g. the port is taken or the address isn't this host's yet |
 | 4 | The gateway can't be reached (`enroll`, `rename`); the command to retry is printed |
-| 5 | The gateway took the change but the state file couldn't be saved (`enroll`, `rename`) |
+| 5 | The gateway took the change but the state file couldn't be saved (`enroll`, `rename`, `unenroll`) |
 
 Per command:
 
@@ -99,7 +99,7 @@ Per command:
 | `serve` | 0 when it stops; 1 if the settings, the state file or the log file are refused; 3 if it can't start serving |
 | `enroll` | 0 enrolled; 3, 4, 5; 1 otherwise |
 | `rename` | 0 renamed; 2, 3, 4, 5; 1 otherwise, e.g. not enrolled. A gateway that refuses prints its own command; one that doesn't know this host says to enroll again |
-| `unenroll` | 0, also when the gateway can't be reached or refuses (it prints the gateway's command); 1 if the state file can't be read or written |
+| `unenroll` | 0, also when the gateway can't be reached or refuses (it prints the gateway's command); 1 if the state file can't be read; 5 if the gateway dropped the host but the state file couldn't be saved |
 | `check` | 0 all passed; 1 one failed |
 | `check --token-format`, `--name-format` | 0 fine; 2 not, with the reason on stderr |
 | `setup` | 0 installed, enrolled or not; 1 refused or failed |
