@@ -70,14 +70,14 @@ stays, as it is systemd's. See [install.md](install.md) for what else stays.
 | State (this host's id and gateway) | `~/.local/state/agent-bridge/state.json` |
 | Agents to restore | `~/.local/state/agent-bridge/agents.json` |
 | Units | `~/.config/systemd/user/agent-bridge.service`, `agent-bridge-herdr.service` |
-| Program | `~/.local/bin/agent-bridge` (uv's tool folder) |
+| Program | `~/.local/bin/agent-bridge` (uv's link to the tool) |
 | Log | the journal: `journalctl --user -u agent-bridge` |
 | herdr's config | `$XDG_CONFIG_HOME/herdr/config.toml` and `~/.config/herdr/config.toml`, or `HERDR_CONFIG_PATH` |
 
-These paths don't follow `XDG_CONFIG_HOME` or `XDG_STATE_HOME`. `AGENT_BRIDGE_ENV_FILE`
-and `AGENT_BRIDGE_STATE_FILE` point elsewhere, but the unit starts `serve` without them, so
-a service installed by setup always uses the defaults. The env and state files must be
-readable only by you (`chmod 600`). The variables are in
+agent-bridge's paths don't follow `XDG_CONFIG_HOME` or `XDG_STATE_HOME`.
+`AGENT_BRIDGE_ENV_FILE` and `AGENT_BRIDGE_STATE_FILE` point elsewhere, but the unit starts
+`serve` without them, so a service installed by setup always uses the defaults. The env and
+state files must be readable only by you (`chmod 600`). The variables are in
 [configuration.md](configuration.md).
 
 ## Install by hand
@@ -127,16 +127,17 @@ What setup does, step by step, as your own user:
 
    ```sh
    systemctl --user daemon-reload
-   systemctl --user enable --now agent-bridge-herdr.service   # only if no herdr server runs
+   systemctl --user enable --now agent-bridge-herdr.service  # no --now if herdr runs
    systemctl --user enable --now agent-bridge.service
-   loginctl enable-linger "$USER"                             # or with sudo, if refused
+   loginctl enable-linger "$USER"                            # or with sudo, if refused
    ```
 
 6. Prepare herdr for restoring agents as [agent-restore.md](agent-restore.md) describes,
    or set `AGENT_BRIDGE_RESTORE_AGENTS=false`.
 7. Install the status line and hooks in each non-default Claude config as
    [claude-config.md](claude-config.md) describes.
-8. Run `agent-bridge check`, then enroll with the gateway ([enrollment.md](../enrollment.md)).
+8. Run `agent-bridge check`, then enroll with the gateway
+   ([enrollment.md](../enrollment.md)).
 
 If a firewall runs on the host, allow the gateway host in on the port (8765 by default).
 Setup doesn't change the firewall on Linux.
