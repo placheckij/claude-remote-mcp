@@ -92,8 +92,9 @@ are changed in the env file ([Configuration](configuration.md)), then by re-runn
 | `--herdr-service`, `--no-herdr-service` | start herdr's server at login or boot, or not (default: as installed, else on) |
 | `--agent-restore`, `--no-agent-restore` | agent-bridge brings agents back after a herdr restart, or herdr does (default: as installed, else on) |
 
-- A new `--name` that the gateway refuses, or can't receive, makes setup ask for an
-  enrollment string instead: enrolling again renames the host too.
+- A new `--name` that another host has stops setup with nothing changed; run it again with
+  another `--name`. One the gateway refuses otherwise, or can't receive, makes setup ask
+  for an enrollment string instead: enrolling again renames the host too.
 - With `--rotate-token`, if enrolling fails the old token is put back.
 - `--no-herdr-service` removes the herdr service without stopping herdr's server.
 - `--no-agent-restore` gives herdr its own resume back, which brings agents back without
