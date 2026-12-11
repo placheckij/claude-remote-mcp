@@ -18,7 +18,7 @@ default is below normal), on battery too.
 | `agent-bridge-herdr` | `agent-bridgew.exe start-herdr --herdr-bin "<herdr.exe>" --log-file "<log>"` | at every logon and when registered; stopped after 5 minutes at most |
 
 `agent-bridgew.exe` is agent-bridge without a console window, as `pythonw` is to `python`.
-The task runs it from `%USERPROFILE%\.local\bin`, uv's tool folder, which upgrades keep.
+The task runs it from `%USERPROFILE%\.local\bin`, uv's tool bin folder, which upgrades keep.
 
 - **`agent-bridge`** runs agent-bridge with nothing in between, so ending the task ends
   agent-bridge. The every-minute retry starts it once Wi-Fi brings up the LAN address, and
@@ -85,9 +85,7 @@ on an installed host. Enabling and running the task (`schtasks /Change /ENABLE`,
 Code's `!` runs commands), prefix the `schtasks` commands with `MSYS_NO_PATHCONV=1`.
 
 Windows can't replace the files of a running program, so an upgrade stops the task first;
-[install](install.md) has the upgrade and uninstall commands. Uninstalling removes both
-tasks and the firewall rule (one UAC prompt); herdr's server keeps running with its agents
-until you stop it (`herdr server stop`) or log off.
+[install](install.md) has the upgrade and uninstall commands.
 
 ## Install by hand
 
@@ -142,8 +140,8 @@ agent host is not reachable".
 - Windows Update restarts the PC outside its active hours (Settings → Windows Update →
   Advanced options) to finish an update, which signs you out and ends the agents. Windows
   usually signs you back in afterwards ("Use my sign-in info to automatically finish
-  setting up after an update", under Settings → Accounts → Sign-in options); the tasks then
-  start herdr's server and agent-bridge, and agent-bridge
+  setting up after an update", under Settings → Accounts → Sign-in options); the tasks
+  then start herdr's server and agent-bridge, and agent-bridge
   [brings the agents back](agent-restore.md). If Windows doesn't sign you in, nothing runs
   until you do. Set active hours to when you need the agents, or pause updates while you're
   away.
