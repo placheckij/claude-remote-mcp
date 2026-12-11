@@ -75,9 +75,10 @@ The machine where Claude Code runs (an *agent host*: macOS, Linux or Windows).
 
 A `send_prompt` from the Claude app, end to end:
 
-1. **Claude app to Cloudflare.** claude.ai sends an MCP `tools/call` over HTTPS to
-   `https://mcp.example.com/mcp` with the connector's access token, and Cloudflare
-   forwards it through the tunnel.
+1. **claude.ai to Cloudflare.** claude.ai's servers send an MCP `tools/call` over HTTPS
+   to `https://mcp.example.com/mcp` with the connector's access token as a bearer token
+   ([mcp-gateway/oauth.md](mcp-gateway/oauth.md)), and Cloudflare forwards it through
+   the tunnel.
 2. **cloudflared to mcp-gateway.** cloudflared on the gateway host calls mcp-gateway on
    loopback, and mcp-gateway checks the request
    ([security-model.md](security-model.md)).
