@@ -102,8 +102,9 @@ Enrollment in full: [enrollment.md](enrollment.md). The webhook:
 ### What the gateway may be made to call
 
 - An address a bridge enrolls with or reports must be `http://` to an IP address that
-  is private, loopback or link-local. `sudo mcp-gateway bridges add`, run on the gateway
-  host, takes any `http(s)://` URL.
+  is private, loopback or link-local. The exception is a host added by hand on the
+  gateway host (`sudo mcp-gateway bridges add`): its address may be any `http://` or
+  `https://` URL, a hostname included, e.g. for a host reached over a VPN.
 - A webhook URL must be `http://` to an IP address in a private range (10/8,
   172.16/12, 192.168/16, fc00::/7): not loopback, link-local or a metadata address, with
   no credentials, query or fragment.
