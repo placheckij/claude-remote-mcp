@@ -64,9 +64,9 @@ A successful `POST` or `GET` answers `200` with the registration, its secret sho
 ### Who can reach `/webhook`
 
 `/webhook` answers only callers on this host or on the LAN (the same private ranges as
-above). A request the Cloudflare Tunnel forwarded, or one from any other address, gets
-`404` before the key is checked, as for [enrollment](../enrollment.md). See the
-[security model](../security-model.md) for how the gateway tells callers apart.
+above, or link-local). A request the Cloudflare Tunnel forwarded, or one from any other
+address, gets `404` before the key is checked, as for [enrollment](../enrollment.md). See
+the [security model](../security-model.md) for how the gateway tells callers apart.
 
 ## Event shapes
 
@@ -77,10 +77,11 @@ reply the caller got or its error. A call whose arguments the tool refused still
 to the registration current when it is sent.
 
 ```json
-{"type": "request", "call_id": "6f1c…", "seq": 41, "gateway_run": "b2e0…", "at": "2026-12-03T08:15:02.123Z",
- "tool": "send_prompt", "arguments": {"agent_id": "mac/w1:p1", "text": "run the webapp tests", "sender": "owner"}}
-{"type": "response", "call_id": "6f1c…", "seq": 42, "gateway_run": "b2e0…", "at": "2026-12-03T08:15:09.480Z",
- "tool": "send_prompt", "ok": true, "reply": "…"}
+{"type": "request", "call_id": "6f1c…", "seq": 41, "gateway_run": "b2e0…",
+ "at": "2026-12-03T08:15:02.123Z", "tool": "send_prompt",
+ "arguments": {"agent_id": "mac/w1:p1", "text": "run the webapp tests", "sender": "owner"}}
+{"type": "response", "call_id": "6f1c…", "seq": 42, "gateway_run": "b2e0…",
+ "at": "2026-12-03T08:15:09.480Z", "tool": "send_prompt", "ok": true, "reply": "…"}
 ```
 
 | Field | In | Meaning |
@@ -135,7 +136,7 @@ def verify(secret: str, header: str, body: bytes, max_age_s: int = 300) -> bool:
             hmac.compare_digest(expected, fields.get("v1", ""))
             and abs(time.time() - int(fields["t"])) <= max_age_s
         )
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, TypeError):
         return False
 ```
 
