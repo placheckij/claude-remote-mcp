@@ -49,20 +49,12 @@ prints the ones it found in your environment, naming secrets without their value
 | `MCP_GATEWAY_OAUTH_PASSPHRASE` | generated; then kept | Your own sign-in passphrase (below) |
 | `ROTATE_PASSPHRASE` | | `1` generates a new passphrase. Not together with `MCP_GATEWAY_OAUTH_PASSPHRASE` |
 | `MCP_GATEWAY_REFRESH_TOKEN_DAYS` | `90`; then kept | How long the connector stays signed in unused, 1 to 365 days |
-| `AGENT_BRIDGE_URL` | | An agent-bridge set up by hand, added with `mcp-gateway bridges add` |
-| `AGENT_BRIDGE_TOKEN` | asked | That agent-bridge's token. Only with `AGENT_BRIDGE_URL` |
-
-Keep secrets out of the command line, where they end up in your shell history and, while
-setup runs, in the process list: export them, or let setup ask without echoing.
-
-A token without `AGENT_BRIDGE_URL`, or a new token for a URL that is already an agent
-host, fails the run; to change a host's URL or token, see
-[Enrolling agent hosts](../enrollment.md).
 
 ### The sign-in passphrase
 
 Setup generates the passphrase (96 random bits as six groups of four hex digits) and
-keeps it on later runs. To choose your own, read it without echoing and export it:
+keeps it on later runs. To choose your own, read it without echoing and export it, which
+keeps it out of your shell history and, while setup runs, the process list:
 
 ```sh
 IFS= read -rsp 'Passphrase: ' MCP_GATEWAY_OAUTH_PASSPHRASE && export MCP_GATEWAY_OAUTH_PASSPHRASE && echo
@@ -100,8 +92,8 @@ made counts as a failed check too:
 | `/healthz`, `POST /enroll` and `POST /webhook` through the tunnel | `404` |
 
 The tunnel checks wait up to 30 s each only if mcp-gateway is up and the DNS route was
-made; otherwise they run once. Before them, if nothing has failed yet, setup adds
-`AGENT_BRIDGE_URL` and lists the agent hosts.
+made; otherwise they run once. Before them, if nothing has failed yet, setup lists the
+agent hosts.
 
 **If all pass**, setup prints the connector settings (add them as in
 [Getting started](../getting-started.md)), then opens a 30-minute
