@@ -6,7 +6,7 @@ the map: what each layer does, how a request travels through them, and where sta
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg">
-  <img src="assets/architecture-light.svg" width="100%" alt="Three layers and four trust boundaries. The Claude app reaches mcp-gateway on the gateway host over MCP over HTTPS, through a Cloudflare Tunnel, with an OAuth access token; mcp-gateway keeps clients and token hashes in oauth.json, its agent hosts in bridges.json and the enrollment window in enrollment.json. mcp-gateway reaches agent-bridge on each agent host (macOS, Linux, Windows) over HTTP on the LAN with that host's bearer token, and agent hosts enroll with the gateway over the LAN with the window's secret. Each agent-bridge keeps its id and gateway in state.json and the agents to restore after herdr restarts in agents.json, only changes agents under its allowed roots on request, and drives herdr through the herdr CLI; herdr runs Claude Code sessions, one per pane, each on the Claude account set up for its folder, with ids that name the host, such as mac/w1:p1.">
+  <img src="assets/architecture-light.svg" width="100%" alt="Three layers and four trust boundaries. The Claude app reaches mcp-gateway on the gateway host over MCP over HTTPS, through a Cloudflare Tunnel, with an OAuth access token; mcp-gateway keeps clients and token hashes in oauth.json, its agent hosts in bridges.json and the enrollment window in enrollment.json. mcp-gateway reaches agent-bridge on each agent host (macOS, Linux, Windows) over HTTP on the LAN with that host's bearer token, and agent hosts enroll with the gateway over the LAN with the window's secret. Each agent-bridge keeps its id and gateway in state.json and the agents to restore after herdr restarts in agents.json, only changes agents under its allowed roots on request, and drives herdr through the herdr CLI; herdr runs Claude Code sessions, one per pane, each on its Claude account, with ids that name the host, such as mac/w1:p1.">
 </picture>
 
 The defence layers and trust boundaries are in [security-model.md](security-model.md).
@@ -15,9 +15,8 @@ The defence layers and trust boundaries are in [security-model.md](security-mode
 
 ### Interaction layer: the Claude app
 
-The user talks to Claude, often by voice while driving. The connector is added once on
-claude.ai by its URL and is then available in every Claude app on the account, including
-mobile and CarPlay. Claude decides which tool to call; nothing in this repo runs here.
+The user talks to Claude, often by voice while driving. The connector works in every
+Claude app on the account, including mobile and CarPlay. Claude decides which tool to call; nothing in this repo runs here.
 
 What this layer imposes on the others:
 
@@ -39,12 +38,12 @@ internet only through a Cloudflare Tunnel. One gateway serves several agent host
 - **Tool routing.** It keeps its agent hosts in `bridges.json`, each with its own token.
   An agent id names its host (`mac/w1:p1`, bare while there is one host), and each tool
   becomes calls to that host's agent-bridge.
-- **Versions.** Hosts say about themselves at `GET /info`, and the gateway calls only
+- **Versions.** Hosts describe themselves at `GET /info`, and the gateway calls only
   those at an API version it supports ([upgrading.md](upgrading.md)).
 - **Enrollment.** Agent hosts add themselves over the LAN during a window the gateway
   opens, or are added by hand ([enrollment.md](enrollment.md)).
-- **Webhook.** A service on the LAN can register to get each tool call's arguments and
-  reply as signed events ([mcp-gateway/webhook.md](mcp-gateway/webhook.md)).
+- **Webhook.** A service on the LAN can register to get the arguments and reply of the
+  tool calls it picks, as signed events ([mcp-gateway/webhook.md](mcp-gateway/webhook.md)).
 
 It runs as a single process on one listener.
 
@@ -62,7 +61,7 @@ The machine where Claude Code runs (an *agent host*: macOS, Linux or Windows).
   can be changed. New agents start only under the allowed roots, up to a set number.
 - **Claude Code sessions** run in herdr panes. One that agent-bridge starts runs on the
   Claude account the request names, else the one set up for its folder, else
-  agent-bridge's own Claude config. agent-bridge's hooks and status line in
+  the config set for all agents. agent-bridge's hooks and status line in
   each non-default Claude config save every turn's reply and the context use, so a reply
   need not be read off the screen ([agent-bridge/claude-config.md](agent-bridge/claude-config.md)).
 - **Agent restore.** While it runs, agent-bridge saves the Claude agents in herdr to
