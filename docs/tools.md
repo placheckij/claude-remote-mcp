@@ -1,9 +1,9 @@
 # MCP tools
 
 mcp-gateway gives the Claude app ten tools. Each tool call goes to the agent-bridge of one
-or more agent hosts, which drives Claude Code agents in herdr panes. This page covers what each tool
-takes and returns, and the rules every tool shares. How agent-bridge derives output,
-questions and approvals is in [agent-bridge/http-api.md](agent-bridge/http-api.md).
+or more agent hosts, which drives Claude Code agents in herdr panes. This page covers what
+each tool takes and returns, and the rules every tool shares. How agent-bridge derives
+output, questions and approvals is in [agent-bridge/http-api.md](agent-bridge/http-api.md).
 
 <!-- toc -->
 **Contents**
@@ -45,16 +45,16 @@ questions and approvals is in [agent-bridge/http-api.md](agent-bridge/http-api.m
 
 Every tool sets all four MCP hints (read-only, destructive, idempotent, open-world; none is
 open-world). The descriptions of `answer_agent` and `stop_agent` tell Claude to ask the
-user first. The tools are listed in this
-order.
+user first. The tools are listed in this order.
 
 ## Shared rules
 
 ### Agent ids
 
-An agent id is herdr's pane id with the host's name in front, such as `mac/w1:p1`. While one host is set up, ids are shown without the host (`w1:p1`), and a bare
-id is accepted. With several hosts, a bare id is refused with a reply that names the hosts.
-Host names come from enrollment; see [enrollment.md](enrollment.md).
+An agent id is herdr's pane id with the host's name in front, such as `mac/w1:p1`. While one
+host is set up, ids are shown without the host (`w1:p1`), and a bare id is accepted. With
+several hosts, a bare id is refused with a reply that names the hosts. Host names come from
+enrollment; see [enrollment.md](enrollment.md).
 
 ### `sender`
 
@@ -64,11 +64,11 @@ Every tool requires `sender`:
 - The calling agent's own id when a Claude Code agent calls the tool:
   `<host>/$HERDR_PANE_ID`, or `$HERDR_PANE_ID` alone while ids have no host.
 
-With `send_prompt`, an owner's prompt is waited for and refused while the agent works, so a voice prompt can't
-interrupt a task. An agent's prompt is not waited for: it is typed at once, or queued if the
-agent is busy, and the agent takes it in at its next step. It reaches the agent prefixed
-`[from <sender>]`, so the agent knows where to reply. Nothing checks the sender beyond its
-form (`owner` or an agent id) and its host being one that is set up.
+With `send_prompt`, an owner's prompt is waited for and refused while the agent works, so a
+voice prompt can't interrupt a task. An agent's prompt is not waited for: it is typed at
+once, or queued if the agent is busy, and the agent takes it in at its next step. It reaches
+the agent prefixed `[from <sender>]`, so the agent knows where to reply. Nothing checks the
+sender beyond its form (`owner` or an agent id) and its host being one that is set up.
 
 On the other eight tools, `sender` only records who asked, for example in
 [webhook](mcp-gateway/webhook.md) events.
@@ -120,9 +120,9 @@ a question; the question then follows on the next line, after `  Asked: `. The f
 project as agent-bridge reports it (`webapp`), or the full path outside every project. The
 account is left out when agent-bridge doesn't know it.
 
-`send_prompt` from the owner, `wait_for_agent` and `answer_agent` with a wait return a report: a headline,
-the agent line, `---`, then the latest output. Output cut at the top starts with
-`(earlier output cut)`. The headline is one of:
+`send_prompt` from the owner, `wait_for_agent` and `answer_agent` with a wait return a
+report: a headline, the agent line, `---`, then the latest output. Output cut at the top
+starts with `(earlier output cut)`. The headline is one of:
 
 | Headline | Means |
 |---|---|
@@ -282,10 +282,11 @@ starts on the one that does. When several do, the reply names them and asks whic
 or none does, it also names the hosts it couldn't ask.
 
 The reply starts `Started`, or `Started on the <account> account:` when agent-bridge names
-the account, then gives the agent line. Remote Control that agent-bridge turns on is named like the agent at start; a later rename doesn't reach it. The reply says
-when Remote Control ended up off (the organization doesn't allow it) or on though not asked
-(the host turns it on for every agent). agent-bridge refuses a start, for example when too many agents
-already run, the folder is not allowed or the account is unknown.
+the account, then gives the agent line. Remote Control that agent-bridge turns on is named
+like the agent at start; a later rename doesn't reach it. The reply says when Remote Control
+ended up off (the organization doesn't allow it) or on though not asked (the host turns it
+on for every agent). agent-bridge refuses a start, for example when too many agents already
+run, the folder is not allowed or the account is unknown.
 
 ### rename_agent
 
