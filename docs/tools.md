@@ -54,7 +54,7 @@ order.
 
 An agent id is herdr's pane id with the host's name in front, such as `mac/w1:p1`. While one host is set up, ids are shown without the host (`w1:p1`), and a bare
 id is accepted. With several hosts, a bare id is refused with a reply that names the hosts.
-Host names and agent ids come from enrollment; see [enrollment.md](enrollment.md).
+Host names come from enrollment; see [enrollment.md](enrollment.md).
 
 ### `sender`
 
@@ -204,13 +204,14 @@ terminal lines while the agent works.
 For the owner, it waits up to `wait_seconds` and returns a report. A working agent refuses
 the owner's prompt and says to wait with `wait_for_agent` first.
 
-For an agent sender, it returns at once with how the prompt went and the agent line:
+For an agent sender, it returns once the prompt is typed and the agent starts on it (at
+most about 5 s), with how the prompt went and the agent line:
 `Sent: the agent was idle …`, `Queued: the agent is busy …`, `Typed, but the agent hasn't
 started on it yet …`, or `Sent, and the agent now waits for an approval`.
 
 A blocked agent refuses prompts, because the Enter after the text would answer its
 question. When agent-bridge could read the question, the refusal starts `Not sent: the agent
-is waiting for an approval` and gives it with its options; otherwise it says to read the
+is waiting for an approval` and gives the question; otherwise it says to read the
 question with `read_output`.
 
 ### emergency_broadcast
@@ -288,19 +289,16 @@ already run, the folder is not allowed or the account is unknown.
 
 ### rename_agent
 
-Takes `agent_id` and `name`, any words. agent-bridge turns the name into a slug
-(`Webapp fix!` becomes `webapp-fix`, with `-2` if another agent has it), and the reply gives
-the name it got. agent-bridge renames only after an agent start under way, so during a slow
-start or a restore it can answer that the host didn't answer in time though the rename
-still happens. Check with `list_agents` before renaming again.
+Takes `agent_id` and `name`, any words. agent-bridge turns the name into a slug (see
+[http-api.md](agent-bridge/http-api.md)), and the reply gives the name it got. During a slow
+start or a restore, the reply can say the host didn't answer in time though the rename still
+happens. Check with `list_agents` before renaming again.
 
 ### stop_agent
 
 Takes `agent_id`. Closes the agent's pane, and agent-bridge won't restore it after a herdr
-restart (see [agent-restore.md](agent-bridge/agent-restore.md)). Its description tells
-Claude to ask the user first. agent-bridge stops an agent only
-after an agent start under way; if that outlasts the request, the reply says the agent may
-still stop.
+restart (see [agent-restore.md](agent-bridge/agent-restore.md)). During a slow start or a
+restore, the reply can say the agent may still stop.
 
 ## Server instructions
 
