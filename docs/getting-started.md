@@ -12,8 +12,8 @@ check, and hands-free voice use. How the pieces fit together is in
   with systemd; elsewhere, see [install-by-hand.md](mcp-gateway/install-by-hand.md).
 - **One or more agent hosts**: the machines where herdr and Claude Code run (macOS, Linux
   or Windows), each with [herdr](https://github.com/herdrdev/herdr) and the `claude` CLI
-  installed and logged in. An agent host has to stay awake while you use it, and on macOS
-  and Windows logged in: see [macos.md](agent-bridge/macos.md),
+  installed, and the CLI logged in. An agent host has to stay awake while you use it, and
+  on macOS and Windows logged in: see [macos.md](agent-bridge/macos.md),
   [linux.md](agent-bridge/linux.md) or [windows.md](agent-bridge/windows.md).
 - **[uv](https://docs.astral.sh/uv/)** on every host. It installs Python 3.11+ itself if
   needed.
@@ -27,7 +27,6 @@ check, and hands-free voice use. How the pieces fit together is in
 
 The tested versions of each piece are in the component READMEs:
 [mcp-gateway](../mcp-gateway/README.md) and [agent-bridge](../agent-bridge/README.md).
-The gateway host and the agent host can be one machine.
 
 ## 1. Pick a hostname on Cloudflare
 
@@ -40,21 +39,21 @@ hand: `mcp-gateway setup` makes the tunnel and the DNS record in the next step.
 On the gateway host, as your own user, not with `sudo` (setup asks for your password):
 
 ```sh
-curl -LsSf https://astral.sh/uv/install.sh | sh   # if uv isn't installed; then open a new shell
+curl -LsSf https://astral.sh/uv/install.sh | sh   # if uv is missing; then open a new shell
 uv tool install claude-remote-mcp-gateway
 PUBLIC_HOST=mcp.example.com mcp-gateway setup
 ```
 
-On the first run it prints a Cloudflare login URL. Open it in any browser, log in and
-pick the domain that contains your hostname: `example.com` for `mcp.example.com`. Setup
-waits until you do. It then installs cloudflared and mcp-gateway as services, creates
-the Cloudflare Tunnel and its DNS record, and generates the sign-in passphrase.
+Setup installs mcp-gateway, and cloudflared if it's missing, and generates the sign-in
+passphrase. On the first run it then prints a Cloudflare login URL. Open it in any
+browser, log in and pick the domain that contains your hostname: `example.com` for
+`mcp.example.com`. Setup waits until you do. It then creates the Cloudflare Tunnel and
+its DNS record, and starts mcp-gateway and cloudflared as services.
 
-At the end it checks the service and the tunnel. When every check passes, it prints:
-
-- the **sign-in passphrase**, which you need in step 4;
-- an **enrollment string** for the agent hosts, such as `crm1@192.168.1.10:8766#…`,
-  good for 30 minutes.
+At the end it checks the service and the tunnel, and prints the **sign-in passphrase** if
+it made a new one; you need it in step 4. When every check passes, it also prints an
+**enrollment string** for the agent hosts, such as `crm1@192.168.1.10:8766#…`, good for
+30 minutes.
 
 If only the tunnel checks fail, DNS for a new hostname may need a few more minutes: run
 setup again shortly. `curl -i -X POST https://mcp.example.com/mcp` answers `401` once the
@@ -131,8 +130,8 @@ On claude.ai, open **Customize → Connectors → Add → Add custom connector**
 
 Click **Add**, then **Connect**. A page from your gateway asks for the passphrase from
 step 2; after **Allow** you are back in claude.ai, connected. claude.ai keeps the
-connector signed in; if it is ever signed out, it asks you to connect again. Sign-in and
-token lifetimes are in [oauth.md](mcp-gateway/oauth.md).
+connector signed in while it's used; if it is ever signed out, it asks you to connect
+again. Sign-in and token lifetimes are in [oauth.md](mcp-gateway/oauth.md).
 
 ## 5. First check
 
@@ -144,10 +143,10 @@ agent hosts, agents are grouped by host and their ids name the host, such as
 Then ask it to start an agent in one of your projects, by the project's folder name, and
 send it a prompt.
 
-If Claude answers that the agent host is not reachable, the host is asleep, logged out,
-or agent-bridge isn't running. On the agent host, `agent-bridge check` checks herdr,
-the service and the gateway, one line each. More
-symptoms and fixes are in [troubleshooting.md](troubleshooting.md).
+If Claude answers that the agent host is not reachable, the host is asleep, logged out
+(macOS, Windows), or agent-bridge isn't running. On the agent host, `agent-bridge check`
+checks its settings, herdr and its server, the service and the gateway, one line each.
+More symptoms and fixes are in [troubleshooting.md](troubleshooting.md).
 
 ## 6. Use it hands-free
 
