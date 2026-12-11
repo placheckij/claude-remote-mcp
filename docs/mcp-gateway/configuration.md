@@ -24,8 +24,11 @@ naming the variable, e.g. `MCP_GATEWAY_STATE_DIR: must be set`.
 `mcp-gateway setup` also takes `MCP_GATEWAY_OAUTH_PASSPHRASE` and
 `MCP_GATEWAY_REFRESH_TOKEN_DAYS` from your environment, writes them to
 `/etc/mcp-gateway/env` and keeps them on later runs. Its other inputs (`PUBLIC_HOST`,
-`PORT`, `TUNNEL_NAME`, `AGENT_BRIDGE_URL`, `AGENT_BRIDGE_TOKEN`, `ROTATE_PASSPHRASE`) are
-described in [install.md](install.md).
+`PORT`, `TUNNEL_NAME`, `ROTATE_PASSPHRASE`) are described in [install.md](install.md).
+Optionally, `AGENT_BRIDGE_URL` makes setup add an agent-bridge set up by hand, as
+`bridges add` does (below), with its token from `AGENT_BRIDGE_TOKEN` or asked for. Setup
+fails on a token without that URL, or on a new token for a URL that is already an agent
+host.
 
 The server itself runs under uvicorn, which takes the listening address and port:
 
