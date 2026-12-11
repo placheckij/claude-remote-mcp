@@ -7,29 +7,25 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 
 ## Trust boundaries
 
-```text
-Claude app ──HTTPS, OAuth access token──▶ Cloudflare ──tunnel──▶ mcp-gateway
-                                                                     │
-          agent host ──LAN, enrollment secret (once)──▶ gateway ─────┤
-                                                                     ▼
-                                   agent-bridge ◀──LAN HTTP, the host's bearer token
-                                        │
-                                        ▼ allowed roots, agent limit, trust root
-                                  herdr ▶ Claude Code agents
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg">
+  <img src="assets/architecture-light.svg" width="100%" alt="Four trust boundaries. 01, internet to gateway: the Claude app reaches mcp-gateway over MCP over HTTPS, through a Cloudflare Tunnel, with an OAuth access token from the passphrase sign-in. 02, gateway to agent hosts: mcp-gateway calls agent-bridge over HTTP on the LAN with that host's bearer token. 03, LAN to gateway: agent hosts enroll with POST /enroll, LAN only, with the window's secret. 04, agents: agent-bridge drives herdr, which runs the Claude Code agents, each on its Claude account.">
+</picture>
 
-1. **Internet to gateway.** Cloudflare terminates TLS. The tunnel forwards only `/mcp`
-   and the OAuth paths, and `/mcp` needs an access token from the passphrase sign-in.
-2. **LAN to gateway.** The gateway listens on the LAN for enrollment and the webhook
-   only; everything else answers loopback (cloudflared) only.
-3. **Gateway to agent host.** Each agent host has its own bearer token, sent over plain
-   HTTP on the LAN. agent-bridge isn't reachable from the internet.
-4. **agent-bridge to agents.** Allowed roots, the agent limit and the trust root bound
-   what a request can start or change.
+1. [**Internet to gateway.**](#01-internet-to-gateway) Cloudflare terminates TLS. The
+   tunnel forwards only `/mcp` and the OAuth paths, and `/mcp` needs an access token
+   from the passphrase sign-in.
+2. [**Gateway to agent hosts.**](#02-gateway-to-agent-hosts) Each agent host has its own
+   bearer token, sent over plain HTTP on the LAN. agent-bridge isn't reachable from the
+   internet.
+3. [**LAN to gateway.**](#03-lan-to-gateway) The gateway listens on the LAN for
+   enrollment and the webhook only; everything else answers loopback (cloudflared) only.
+4. [**Agents.**](#04-agents) Allowed roots, the agent limit and the trust root bound what
+   a request can start or change.
 
 How the layers fit together: [architecture.md](architecture.md).
 
-## Internet to gateway
+## 01 Internet to gateway
 
 In order, from the outside in:
 
@@ -43,8 +39,7 @@ In order, from the outside in:
    uvicorn runs with `--no-proxy-headers`, so `X-Forwarded-For` can't make a remote
    caller look local.
 4. **OAuth access token.** Every `/mcp` request needs `Authorization: Bearer <token>`
-   with an unexpired access token the gateway issued. Refusals are logged with the
-   request's headers, values of unknown headers replaced by their length.
+   with an unexpired access token the gateway issued.
 5. **Host and Origin.** `/mcp` accepts only `MCP_GATEWAY_PUBLIC_HOST` (or `localhost`
    and `127.0.0.1` with a port) as `Host` (`421` otherwise), and only
    `https://claude.ai` or `https://claude.com` as `Origin`, or none (`403` otherwise).
@@ -60,16 +55,27 @@ mcp-gateway is its own OAuth authorization server, for one user with one passphr
 
 - **Callback.** Only `https://claude.ai/api/mcp/auth_callback` can be registered, so a
   sign-in can't hand a code to anyone else. Codes need PKCE (S256).
-- **Guessing.** A sign-in link dies after 5 wrong passphrases. An address with 10 within
-  15 minutes is refused until they age out; 100 from all addresses together stop every
-  sign-in for those 15 minutes, while tokens already issued keep working.
-- **Tokens.** Access tokens last 1 hour, refresh tokens 90 days by default, replaced on
-  every refresh. `oauth.json` (mode 600) holds SHA-256 hashes of them, never the tokens.
-  `/revoke` ends a token and its pair.
+- **Guessing.** Wrong passphrases are capped per sign-in link, per address and from all
+  addresses together; tokens already issued keep working.
+- **Tokens.** Access tokens are short-lived and both tokens are replaced on every
+  refresh. `oauth.json` holds only their hashes. `/revoke` ends a token and its pair.
 
-Lifetimes, storage and revocation in full: [mcp-gateway/oauth.md](mcp-gateway/oauth.md).
+Limits, lifetimes, storage and revocation: [mcp-gateway/oauth.md](mcp-gateway/oauth.md).
 
-## LAN to gateway
+## 02 Gateway to agent hosts
+
+- **Bearer token.** Every agent-bridge route needs `Authorization: Bearer
+  $AGENT_BRIDGE_TOKEN` (32 characters or more), compared in constant time. Each host has
+  its own; the gateway keeps them in `bridges.json` (mode 600).
+- **Listening.** agent-bridge listens on one LAN address (`AGENT_BRIDGE_HOST`), never
+  `0.0.0.0`; `127.0.0.1` when the gateway runs on the same machine. On Windows, setup
+  opens the port in the firewall on Private networks only.
+- **No TLS on the LAN.** Traffic between the gateway and agent-bridge is plain HTTP. It
+  carries each host's token, and the window's secret when a host enrolls.
+- **Arguments.** The gateway checks agent ids, prompt length and waits before calling a
+  host. agent-bridge resolves and checks project names and paths itself.
+
+## 03 LAN to gateway
 
 The gateway listens on every interface so agent hosts can enroll and a LAN service can
 register the webhook. Only those routes (`/enroll`, `/bridges/*`, `/webhook`) answer
@@ -81,14 +87,14 @@ callers other than loopback, and only callers that are:
 Everyone else gets `404`, before any secret is checked, so outsiders can't tell the
 routes exist. The tunnel doesn't publish them either.
 
-- **Enrollment.** `sudo mcp-gateway enroll` opens a 30-minute window with a 96-bit
-  secret, kept only as a hash in `enrollment.json` (mode 600). Three wrong strings lock
-  an address out of the window; ten in all close it. The gateway adds a host only once
-  its address answers `/info` with the id it enrolled with.
+- **Enrollment.** Needs the secret of a short window opened with `sudo mcp-gateway
+  enroll` on the gateway host, kept only as a hash. Repeated wrong strings lock an
+  address out and then close the window. The gateway adds a host only once its address
+  answers `/info` with the id it enrolled with.
 - **Changing a host's record** (its address, name, or removing it) needs that host's
   own token.
-- **Webhook.** Registering needs the gateway key, kept only as a hash in `webhook.json`
-  (mode 600). Five wrong keys lock an address out for 15 minutes.
+- **Webhook.** Registering needs the gateway key, kept only as a hash. Repeated wrong
+  keys lock an address out.
 
 Enrollment in full: [enrollment.md](enrollment.md). The webhook:
 [mcp-gateway/webhook.md](mcp-gateway/webhook.md).
@@ -105,20 +111,7 @@ Enrollment in full: [enrollment.md](enrollment.md). The webhook:
 Webhook events carry tool arguments and replies as they are, prompts included. Each is
 signed with HMAC-SHA256 under the registration's secret.
 
-## Gateway to agent host
-
-- **Bearer token.** Every agent-bridge route needs `Authorization: Bearer
-  $AGENT_BRIDGE_TOKEN` (32 characters or more), compared in constant time. Each host has
-  its own; the gateway keeps them in `bridges.json` (mode 600).
-- **Listening.** agent-bridge listens on one LAN address (`AGENT_BRIDGE_HOST`), never
-  `0.0.0.0`; `127.0.0.1` when the gateway runs on the same machine. On Windows, setup
-  opens the port in the firewall on Private networks only.
-- **No TLS on the LAN.** Traffic between the gateway and agent-bridge is plain HTTP. It
-  carries each host's token, and the window's secret when a host enrolls.
-- **Arguments.** The gateway checks agent ids, prompt length and waits before calling a
-  host. agent-bridge resolves and checks project names and paths itself.
-
-## agent-bridge to agents
+## 04 Agents
 
 - **Allowed roots.** A new agent starts only in a folder under
   `AGENT_BRIDGE_ALLOWED_ROOTS`, after symlinks and `..` are resolved (`403
@@ -133,9 +126,8 @@ signed with HMAC-SHA256 under the registration's secret.
   one (`~/.claude.json`, `~/.claude/`). It refuses to start, or refuses each start, if the
   config is the default one; folders are compared on disk, so letter case and symlinks
   don't get around this.
-- **Accounts.** An agent starts on the account the request names, else the one set up
-  for its folder. agent-bridge reads each agent's process environment to name its
-  account and keeps only `CLAUDE_CONFIG_DIR`.
+- **Process environment.** To name an agent's account, agent-bridge reads its Claude
+  Code process's environment and keeps only `CLAUDE_CONFIG_DIR`.
 
 Accounts and trust in full: [agent-bridge/claude-config.md](agent-bridge/claude-config.md).
 Routes and refusals: [agent-bridge/http-api.md](agent-bridge/http-api.md).
@@ -148,9 +140,7 @@ instead by what it restores:
 - only Claude agents that were running in herdr, from `agents.json` (mode 600 on macOS
   and Linux), each on its saved folder, account and arguments; never one stopped through
   agent-bridge;
-- never a folder Claude Code doesn't already trust;
-- it closes only a pane running a saved agent's conversation under other arguments or
-  another account, or the idle shell herdr left where an agent was.
+- never a folder Claude Code doesn't already trust.
 
 The exact rules: [agent-bridge/agent-restore.md](agent-bridge/agent-restore.md).
 
@@ -167,8 +157,7 @@ The exact rules: [agent-bridge/agent-restore.md](agent-bridge/agent-restore.md).
 | agent-bridge's token | its env file on the agent host | mode 600, folder mode 700 on macOS and Linux |
 
 `mcp-gateway setup` runs the service from a root-owned copy in `/opt/mcp-gateway`, as
-its own user. Keep tokens out of command lines: setup reads them from the environment
-or asks without echoing. Where each file is: [mcp-gateway/configuration.md](mcp-gateway/configuration.md),
+its own user. Where each file is: [mcp-gateway/configuration.md](mcp-gateway/configuration.md),
 [agent-bridge/configuration.md](agent-bridge/configuration.md).
 
 ## Out of scope
