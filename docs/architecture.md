@@ -60,8 +60,9 @@ The machine where Claude Code runs (an *agent host*: macOS, Linux or Windows).
   sees every agent of its user, including ones started by hand.
 - **Limits.** Every agent can be read; only those whose folder is under the allowed roots
   can be changed. New agents start only under the allowed roots, up to a set number.
-- **Claude Code sessions** run in herdr panes, each on the Claude account the request
-  names, else the one set up for its folder. agent-bridge's hooks and status line in
+- **Claude Code sessions** run in herdr panes. One that agent-bridge starts runs on the
+  Claude account the request names, else the one set up for its folder, else
+  agent-bridge's own Claude config. agent-bridge's hooks and status line in
   each non-default Claude config save every turn's reply and the context use, so a reply
   need not be read off the screen ([agent-bridge/claude-config.md](agent-bridge/claude-config.md)).
 - **Agent restore.** While it runs, agent-bridge saves the Claude agents in herdr to
