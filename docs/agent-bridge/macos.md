@@ -19,9 +19,9 @@ The plist holds no settings: `agent-bridge serve` reads them from the env file
 
 The herdr launch agent never restarts or stops a running server, so running agents stay.
 After `herdr server stop` it doesn't start one again until the next login. You can still
-open herdr, which attaches to that server. Agents in it get macOS folder permissions as
-herdr, not as your terminal app, so an agent working under Desktop, Documents or Downloads
-may wait on a permission prompt until you answer it at the Mac.
+open herdr, which attaches to the server the launch agent started. Agents in it get macOS
+folder permissions as herdr, not as your terminal app, so an agent working under Desktop,
+Documents or Downloads may wait on a permission prompt until you answer it at the Mac.
 
 `agent-bridge setup --no-herdr-service` removes the herdr launch agent without stopping
 herdr's server, for when you start it yourself; later runs of setup keep it off until
@@ -64,12 +64,6 @@ brew uninstall agent-bridge
 uv tool install claude-remote-mcp-agent-bridge
 agent-bridge setup
 ```
-
-Setup refuses to run from a checkout's `.venv` or under `uvx`, as the plist must run an
-installed agent-bridge. From a checkout, install it with
-`uv tool install --editable ./agent-bridge` and run that one's `agent-bridge setup`. On a
-Mac whose launch agent runs a checkout, setup takes the install over: it keeps the env
-file, the token and the enrollment, and points the plist at the package.
 
 ## Managing the service
 
@@ -115,7 +109,7 @@ What setup does, step by step. The examples use `/Users/me` for your home folder
 
 1. Write the env file, with at least `AGENT_BRIDGE_TOKEN` (generate it with
    `openssl rand -hex 32`), `AGENT_BRIDGE_ALLOWED_ROOTS`, `AGENT_BRIDGE_HOST` (the LAN
-   address, `ipconfig getifaddr en0` on Wi-Fi), `AGENT_BRIDGE_NAME` and
+   address, `ipconfig getifaddr en0` on a MacBook's Wi-Fi), `AGENT_BRIDGE_NAME` and
    `AGENT_BRIDGE_HERDR_BIN` (`command -v herdr`), and `chmod 600` it
    ([configuration](configuration.md)).
 2. Write `~/Library/LaunchAgents/dev.claude-remote.agent-bridge.plist` with the full path
@@ -166,9 +160,9 @@ steps 4 and 5 added to herdr's and Claude's configs.
 ## Keeping the Mac available
 
 While you're away, the Mac has to stay **awake**, **logged in** and running **herdr**. If
-it sleeps, agent-bridge and the agents pause, and every tool call answers "The agent host
-is not reachable". The gateway host can't wake it: "Wake for network access" doesn't
-reliably wake for a plain TCP connection.
+it sleeps, agent-bridge and the agents pause, and every tool call for its agents answers
+"The agent host is not reachable". The gateway host can't wake it: "Wake for network
+access" doesn't reliably wake for a plain TCP connection.
 
 - **Awake on power**: `sudo pmset -c sleep 0` (the display can still sleep), or System
   Settings → Energy → turn on "Prevent automatic sleeping when the display is off" (on a
