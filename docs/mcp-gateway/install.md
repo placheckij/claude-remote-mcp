@@ -35,8 +35,8 @@ uv tool install claude-remote-mcp-gateway
 PUBLIC_HOST=mcp.example.com mcp-gateway setup
 ```
 
-`PUBLIC_HOST` is the only question: left out, setup asks for it, and on later runs takes
-it from `/etc/mcp-gateway/env`. Setup passes the variables below on through sudo and
+Left out, `PUBLIC_HOST` is asked for, and on later runs taken from
+`/etc/mcp-gateway/env`. Setup passes the variables below on through sudo and
 prints the ones it found in your environment, naming secrets without their values.
 
 | Variable | Default | |
@@ -75,9 +75,8 @@ On the first run `cloudflared tunnel login` prints a URL. Open it in any browser
 to Cloudflare and pick the zone (domain) that contains `PUBLIC_HOST`: `example.com` for
 `mcp.example.com`. Setup waits until you do.
 
-The DNS record is created in the zone picked here. Picked another zone, the name comes
-out wrong (e.g. `mcp.example.com.other.org`): delete that record in the Cloudflare
-dashboard, delete `/etc/cloudflared/cert.pem` and re-run to log in again.
+The DNS record is created in the zone picked here; for a wrong pick, see
+[Troubleshooting](../troubleshooting.md).
 
 A cert left in `/root/.cloudflared/` by an earlier `cloudflared tunnel login` is used
 instead of logging in. Setup moves it to `/etc/cloudflared/cert.pem`, so other tools that
@@ -85,16 +84,16 @@ used it need `TUNNEL_ORIGIN_CERT=/etc/cloudflared/cert.pem`.
 
 Setup never overwrites a DNS record that already exists for `PUBLIC_HOST`. If one does,
 for example from a tunnel deleted before, setup prints the `--overwrite-dns` command that
-points it at the new tunnel; run it, or delete the record, and re-run.
+points it at the new tunnel ([Troubleshooting](../troubleshooting.md)).
 
 ## The checks
 
-At the end setup checks, and prints `ok` or `FAIL` for each:
+At the end setup checks, and prints `ok` or `FAIL` for each; a DNS route that wasn't
+made counts as a failed check too:
 
 | Check | Expected |
 |---|---|
 | mcp-gateway answers on `http://127.0.0.1:<port>/healthz` | `200`, waiting up to 30 s |
-| the DNS route for `PUBLIC_HOST` was made | |
 | `POST https://<PUBLIC_HOST>/mcp` without a token | `401` |
 | `https://<PUBLIC_HOST>/.well-known/oauth-protected-resource/mcp` | `200` |
 | `/healthz`, `POST /enroll` and `POST /webhook` through the tunnel | `404` |
@@ -107,14 +106,13 @@ made; otherwise they run once. If nothing failed before them, setup also adds
 [Getting started](../getting-started.md)), then opens a 30-minute
 [enrollment](../enrollment.md) window on the address of the interface the default route
 goes through, and prints the `agent-bridge enroll '<string>'` command for the agent
-hosts. That address must be private and reach the gateway. If it isn't, as on a VPS,
-setup prints `Couldn't open an enrollment window` and still succeeds; open one with
-`sudo mcp-gateway enroll --address <LAN IP>`.
+hosts. That address must be private and reach the gateway; if it isn't, setup prints
+`Couldn't open an enrollment window` and still succeeds (see
+[Troubleshooting](../troubleshooting.md)).
 
 **If any check fails**, setup lists the failed checks and exits with status 1. Fix the
-cause and re-run; it keeps the passphrase and tokens. DNS for a new hostname can take a
-few minutes: if only the tunnel checks failed, try again shortly.
-`curl -i -X POST https://mcp.example.com/mcp` should answer `401`.
+cause ([Troubleshooting](../troubleshooting.md)) and re-run; it keeps the passphrase and
+tokens.
 
 Either way setup says where the passphrase is: a new one is printed once saved and again
 at the end. It also prints the commands for agent hosts, the webhook key and the logs.
