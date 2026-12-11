@@ -58,7 +58,7 @@ Host names come from enrollment; see [enrollment.md](enrollment.md).
 
 ### `sender`
 
-`send_prompt` and `emergency_broadcast` require `sender`:
+Every tool requires `sender`:
 
 - `owner` when a person asked for it in the Claude app.
 - The calling agent's own id when a Claude Code agent calls the tool:
@@ -70,9 +70,8 @@ agent is busy, and the agent takes it in at its next step. It reaches the agent 
 `[from <sender>]`, so the agent knows where to reply. Nothing checks the sender beyond its
 form (`owner` or an agent id) and its host being one that is set up.
 
-The other eight tools take an optional `sender` in the same form. Any value is accepted and
-never checked; it only records who asked, for example in [webhook](mcp-gateway/webhook.md)
-events.
+On the other eight tools, `sender` only records who asked, for example in
+[webhook](mcp-gateway/webhook.md) events.
 
 ### Waits and time limits
 
@@ -161,7 +160,7 @@ Lists the agents on every host, one agent line each.
 | `platform` | `macos`, `linux` or `windows`, as each host reports it |
 | `project` | that folder and those below it, as listed (`webapp`) or by full path |
 | `account` | only agents on this Claude account, e.g. `work` |
-| `sender` | optional, recorded only |
+| `sender` | required, recorded only |
 
 With several hosts, agents are grouped by host, and the reply names the hosts with no
 agents, those that didn't answer within 8 s, and those that need an update. One host down
