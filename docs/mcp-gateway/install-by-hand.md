@@ -16,7 +16,6 @@ Then add the connector in claude.ai ([getting-started.md](../getting-started.md)
   - [Cloudflare Tunnel](#cloudflare-tunnel)
   - [Another reverse proxy](#another-reverse-proxy)
 - [5. Add the agent hosts](#5-add-the-agent-hosts)
-- [Optional: Cloudflare Access with a service token](#optional-cloudflare-access-with-a-service-token)
 <!-- /toc -->
 
 ## 1. Install the package
@@ -193,30 +192,3 @@ Without `--state-dir` the CLI uses `MCP_GATEWAY_STATE_DIR`, also from `.env`. `e
 puts port 8766 in the string; on another port pass `--port` or set `MCP_GATEWAY_PORT`.
 Host names and leaving the gateway: [enrollment.md](../enrollment.md); `bridges rename`
 and `bridges remove`: [configuration.md](configuration.md).
-
-## Optional: Cloudflare Access with a service token
-
-Cloudflare Access can sit in front of the hostname as a second gate, checked before a
-request reaches the gateway host. claude.ai can't complete an Access login page, so the
-connector sends a **service token** as request headers.
-
-It fits the OAuth sign-in poorly: `/authorize` and `/login` open in your browser, which
-has no service token, so those two paths need an Access **Bypass** policy (step 3). Leave
-Access off unless you need it.
-
-1. Zero Trust → **Access controls → Service credentials → Service Tokens → Create
-   Service Token**. Copy the Client ID and Client Secret.
-2. Zero Trust → **Access controls → Applications → Create new application →
-   Self-hosted and private**, public hostname `mcp.example.com`, with one policy: action
-   **Service Auth**, include **Service Token** = the token from step 1.
-3. Create a second application the same way for the paths `authorize` and `login` of
-   `mcp.example.com`, with one policy: action **Bypass**, include **Everyone**.
-4. In the claude.ai connector, add two request headers: `CF-Access-Client-Id` and
-   `CF-Access-Client-Secret`.
-
-Request headers in claude.ai connectors are a beta that only some accounts have. Custom
-header names like these are sent only once Anthropic has approved them (ask
-[Claude support](https://support.claude.com/en/articles/9015913-how-to-get-support));
-until then the connector can't be saved with them. A connector takes at most four
-headers. Without approval, leave Access off; the OAuth token and the path rules still
-apply.
