@@ -37,11 +37,11 @@ invitation**: only the people listed below can open them.
   group too: CI runs the root tests with
   `uv run --frozen --exact pytest`, which installs the root group alone; run that locally
   to check.
-- Set up and run the tests as in the README's [Development](README.md#development)
-  section, and install the hooks (`uv run --frozen pre-commit install`): they run CI's
+- Set up and run the tests as in [docs/development.md](docs/development.md),
+  and install the hooks (`uv run --frozen pre-commit install`): they run CI's
   lint checks on each commit and mypy and the tests before each push.
 - Don't change the packages' versions: the maintainer releases each package by tagging
-  `main` (see [Releasing](README.md#releasing)).
+  `main` (see [docs/releasing.md](docs/releasing.md)).
 - Tool output is read aloud to someone who may be driving: keep replies short and
   speakable, and refusals plain enough to act on.
 - Never commit tokens, personal paths, LAN addresses or real project names; examples use

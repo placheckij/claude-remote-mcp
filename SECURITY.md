@@ -19,7 +19,7 @@ and `claude-remote-mcp-agent-bridge` (also the Homebrew formula in `placheckij/t
 built from the same release). Fixes ship as a new release of the package
 affected, built from `main`; there are no maintained release branches. To get one,
 upgrade the package and run its setup again (`mcp-gateway setup`, `agent-bridge setup`;
-the gateway first, see [Updating](README.md#updating)).
+the gateway first, see [docs/upgrading.md](docs/upgrading.md)).
 
 ## In scope
 
