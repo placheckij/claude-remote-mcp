@@ -126,9 +126,11 @@ signed with HMAC-SHA256 under the registration's secret.
   serialized.
 - **Folder trust.** agent-bridge marks a folder trusted only under
   `AGENT_BRIDGE_TRUST_ROOT`, and only in a separate Claude config, never in the default
-  one (`~/.claude.json`, `~/.claude/`). It refuses to start, or refuses each start, if the
-  config is the default one; folders are compared on disk, so letter case and symlinks
-  don't get around this.
+  one (`~/.claude.json`, `~/.claude/`). It won't run with `AGENT_BRIDGE_CLAUDE_CONFIG_DIR`
+  set to the default config, and refuses each start under the trust root for an account
+  whose `config_dir` points at it; configs are compared on disk, so letter case and
+  symlinks don't get around this. An account with no `config_dir` gets no trust written:
+  its folders are trusted by hand.
 - **Process environment.** To name an agent's account, agent-bridge reads its Claude
   Code process's environment and keeps only `CLAUDE_CONFIG_DIR`.
 
