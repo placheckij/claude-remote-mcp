@@ -4,8 +4,6 @@
 ([install.md](install.md)). Install it by hand on any other system (another Linux,
 macOS, Windows), or to publish it through a different tunnel or reverse proxy.
 
-Then add the connector in claude.ai ([getting-started.md](../getting-started.md)).
-
 <!-- toc -->
 **Contents**
 
@@ -48,6 +46,8 @@ that holds the passphrase unreadable to other users.
 
 ## 3. Run it as a service
 
+Start it in the folder that holds `.env`, if you use one:
+
 ```sh
 <dir>/venv/bin/uvicorn mcp_gateway.server:main --factory --host 0.0.0.0 --port 8766 --no-server-header --no-proxy-headers
 ```
@@ -67,8 +67,9 @@ that holds the passphrase unreadable to other users.
   is using …*. On Windows nothing stops a second one.
 
 Keep it running with your system's service manager (systemd, launchd, NSSM, …), and
-restart it on failure. A systemd unit, as the server's own system user, with the
-variables in `/etc/mcp-gateway/env`:
+restart it on failure. A systemd unit, with `<dir>` = `/opt/mcp-gateway`, the server's
+own system user `mcp-gateway`, the variables in `/etc/mcp-gateway/env`, and the state
+folder `/var/lib/mcp-gateway` (`StateDirectory=`, so set `MCP_GATEWAY_STATE_DIR` to it):
 
 ```ini
 [Unit]
@@ -156,8 +157,9 @@ cloudflared --no-autoupdate tunnel --config /etc/cloudflared/claude-remote.yml r
 ```
 
 Run the last command as a service too, as its own system user that can read the
-credentials file, started after the gateway's service. In the Cloudflare dashboard the tunnel and its connection status are under
-**Networking → Tunnels** (or **Zero Trust → Networks → Connectors**).
+credentials file, started after the gateway's service. In the Cloudflare dashboard the
+tunnel and its connection status are under **Networking → Tunnels** (or **Zero Trust →
+Networks → Connectors**).
 
 Check it from anywhere: `curl -i -X POST https://mcp.example.com/mcp` answers `401`, and
 `https://mcp.example.com/healthz` answers `404`. DNS for a new hostname can take a few
@@ -175,14 +177,16 @@ Any reverse proxy on the gateway host that terminates TLS for the hostname works
 
 ## 5. Add the agent hosts
 
-Run the CLI as the user the server runs as, on its state folder. Open an enrollment window
-and run the `agent-bridge enroll '…'` command it prints on each agent host:
+Run the CLI as the user the server runs as, with the server's state folder. `enroll`
+lets agent-bridges on the LAN add themselves for 30 minutes; run the `agent-bridge
+enroll '…'` command it prints on each agent host:
 
 ```sh
 <dir>/venv/bin/mcp-gateway --state-dir <state dir> enroll
 ```
 
-Or add an agent-bridge by its URL; the command asks for its token:
+Or add an agent-bridge by its URL; the command asks for its token (`AGENT_BRIDGE_TOKEN`
+on the agent host):
 
 ```sh
 <dir>/venv/bin/mcp-gateway --state-dir <state dir> bridges add http://192.168.1.20:8765
@@ -192,3 +196,5 @@ Without `--state-dir` the CLI uses `MCP_GATEWAY_STATE_DIR`, also from `.env`. `e
 puts port 8766 in the string; on another port pass `--port` or set `MCP_GATEWAY_PORT`.
 Host names and leaving the gateway: [enrollment.md](../enrollment.md); `bridges rename`
 and `bridges remove`: [configuration.md](configuration.md).
+
+Then add the connector in claude.ai ([getting-started.md](../getting-started.md)).
