@@ -85,7 +85,8 @@ Tests never touch real agents, a real herdr, the real Claude config or the netwo
   servers on loopback, with a fake herdr, and enrolls the bridges with the commands the
   setups run. `tests/test_docs.py` checks the public Markdown pages: every link into the
   repository names a file that exists and, in a page, a heading it has; a page over 200
-  lines needs a table of contents block, and a failure prints the block to paste. `tests/test_ci_scope.py` covers CI's path rules.
+  lines needs a table of contents block, and a failure prints the block to paste.
+  `tests/test_ci_scope.py` covers CI's path rules.
 
 ### Surface snapshots
 
