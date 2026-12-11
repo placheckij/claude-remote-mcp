@@ -16,13 +16,16 @@ Installing each side is in [mcp-gateway/install.md](mcp-gateway/install.md) and
    the window closes.
    `mcp-gateway setup` opens one too once its checks pass.
 
-2. On each agent host, with agent-bridge set up and running:
+2. On each agent host, with agent-bridge set up and running, run the command step 1
+   printed, e.g.:
 
    ```sh
    agent-bridge enroll 'crm1@192.168.1.10:8766#…'
    ```
 
-   `agent-bridge setup` asks for the string and runs this step itself.
+   The string holds the gateway's address and port and the window's secret
+   ([below](#the-enrollment-string-and-window)). `agent-bridge setup` asks for the string
+   and runs this step itself.
 
 agent-bridge sends the gateway its id, its address (`AGENT_BRIDGE_HOST` and
 `AGENT_BRIDGE_PORT`), its token and its name (`AGENT_BRIDGE_NAME`). The gateway asks that
