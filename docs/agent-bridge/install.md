@@ -95,6 +95,10 @@ are changed in the env file ([Configuration](configuration.md)), then by re-runn
 - A new `--name` that another host has stops setup with nothing changed; run it again with
   another `--name`. One the gateway refuses otherwise, or can't receive, makes setup ask
   for an enrollment string instead: enrolling again renames the host too.
+- Rename with `--name` rather than `agent-bridge rename`: a bare `agent-bridge enroll`
+  sends `AGENT_BRIDGE_NAME`, which setup updates and `agent-bridge rename` doesn't, so it
+  gives a host renamed that way its old name back
+  ([#388](https://github.com/placheckij/claude-remote-mcp/issues/388)).
 - With `--rotate-token`, if enrolling fails the old token is put back.
 - `--no-herdr-service` removes the herdr service without stopping herdr's server.
 - `--no-agent-restore` gives herdr its own resume back, which brings agents back without
