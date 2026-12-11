@@ -12,7 +12,7 @@ drives its agents through herdr. These pages are grouped by what you want to do.
 - [Installing mcp-gateway](mcp-gateway/install.md): what `mcp-gateway setup` does and
   creates.
 - [Installing mcp-gateway by hand](mcp-gateway/install-by-hand.md): manual install,
-  service manager, proxy, Cloudflare Tunnel and optional Cloudflare Access.
+  service manager, Cloudflare Tunnel or another reverse proxy, adding the agent hosts.
 - [Installing agent-bridge](agent-bridge/install.md): what `agent-bridge setup` asks
   and does, its flags, upgrade and uninstall.
 - [Enrollment](enrollment.md): join agent hosts to the gateway, name, rename and
