@@ -67,6 +67,9 @@ organization turns Remote Control off). Refused at `AGENT_BRIDGE_MAX_AGENTS` run
 **`DELETE /agents/{id}`**: closes the agent's pane. A pane that isn't an agent (a shell, a
 dev server) is `404`.
 
+Renames and stops wait for any start under way, a restore's included, so a slow start can
+outlast the request though the rename or stop still happens.
+
 ## Prompts and waits
 
 `POST /agents/{id}/prompt` `{text, timeout_s?, lines?, sender?, message_type?}` and
