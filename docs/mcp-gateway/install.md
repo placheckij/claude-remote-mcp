@@ -13,7 +13,7 @@ On any other system, see [Installing mcp-gateway by hand](install-by-hand.md).
 ## Before you start
 
 - **A Debian-based Linux with systemd** (e.g. Debian 12+, Ubuntu 22.04+). Elsewhere
-  `mcp-gateway setup` refuses to run. It coexists with other services:
+  `mcp-gateway setup` refuses to run. It shares the host with other services:
   - mcp-gateway listens on port 8766 on every interface. If another process holds the
     port, setup stops before starting the services; re-run with `PORT=<another port>`.
   - The tunnel runs as its own `cloudflared-claude-remote` service, next to any other
@@ -23,9 +23,9 @@ On any other system, see [Installing mcp-gateway by hand](install-by-hand.md).
   and unenroll; webhook consumers use it to register.
 - **A domain whose DNS is on Cloudflare** (any plan, including Free). The MCP server gets
   a subdomain of it, e.g. `mcp.example.com`.
-- **Fixed LAN addresses** for the gateway host and the agent hosts (DHCP reservations on
-  the router): agent hosts and the gateway reach each other at the addresses they recorded.
-  You set up the agent hosts after the gateway, with the string setup prints.
+- **A fixed LAN address for the gateway host** (a DHCP reservation on the router): agent
+  hosts reach the gateway at the address in the enrollment string setup prints. You set
+  up the agent hosts after the gateway.
 
 ## Run it
 
@@ -75,8 +75,8 @@ It must be at least 16 characters from letters, digits, spaces and
 ### Cloudflare login and DNS
 
 On the first run `cloudflared tunnel login` prints a URL. Open it in any browser, log in
-to Cloudflare and pick the zone (domain) that contains `PUBLIC_HOST`: `example.com` for
-`mcp.example.com`. Setup waits until you do.
+to Cloudflare, pick the zone (domain) that contains `PUBLIC_HOST` (`example.com` for
+`mcp.example.com`) and click Authorize. Setup waits until you do.
 
 A cert left in `/root/.cloudflared/` by an earlier `cloudflared tunnel login` is used
 instead of logging in. Setup moves it to `/etc/cloudflared/cert.pem`, so other tools that
@@ -131,7 +131,7 @@ tunnel's files and service.
 | `/usr/local/bin/mcp-gateway` | Runs `mcp-gateway enroll`, `bridges …`, `webhook …` and `--version` from `/opt/mcp-gateway` as the `mcp-gateway` user on the state folder. It refuses `setup`, which stays the tool's |
 | `/etc/systemd/system/mcp-gateway.service` | Runs mcp-gateway as the `mcp-gateway` system user on `0.0.0.0:<port>`, sandboxed |
 | `/usr/local/bin/uv`, `/usr/local/bin/uvx` | Root's uv, only if root had none. Setup updates root's uv on every run |
-| `/etc/apt/sources.list.d/cloudflared.list`, `/usr/share/keyrings/cloudflare-main.gpg` | Cloudflare's apt repository and its key, only if cloudflared wasn't installed |
+| `/etc/apt/sources.list.d/cloudflared.list`, `/usr/share/keyrings/cloudflare-main.gpg` | Cloudflare's apt repository and its key, only if no cloudflared was on the `PATH` |
 | `/etc/cloudflared/cert.pem` | The Cloudflare account cert from `tunnel login`; only needed to manage tunnels, root-only. Treat it like a password: it can create tunnels and DNS records in that zone |
 | `/etc/cloudflared/claude-remote.json` | The tunnel's credentials (owned by the `cloudflared` user) |
 | `/etc/cloudflared/claude-remote.yml` | The tunnel config. It publishes only `/mcp` and the OAuth paths; everything else answers `404` |
