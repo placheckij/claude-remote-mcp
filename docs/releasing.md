@@ -1,3 +1,86 @@
 # Releasing
 
-<!-- Stub, content to come. Covers: Version policy, tags, release workflows, PyPI, Homebrew tap. -->
+How the maintainer releases the two packages. Contributors don't change versions; see
+[CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Version policy
+
+Each package has its own version in its `pyproject.toml`, its own tag and its own release
+workflow:
+
+| Package | Tag | Workflow |
+|---|---|---|
+| `claude-remote-mcp-gateway` | `mcp-gateway-vX.Y.Z` | [release-mcp-gateway.yml](../.github/workflows/release-mcp-gateway.yml) |
+| `claude-remote-mcp-agent-bridge` | `agent-bridge-vX.Y.Z` | [release.yml](../.github/workflows/release.yml) |
+
+The two packages share a major version. When a change breaks the MCP tools, or how a
+gateway and an agent-bridge work together, bump both majors and release both. Otherwise
+release each one on its own. How mixed versions work together and in which order to
+upgrade: [upgrading.md](upgrading.md).
+
+Releases are cut from `main`; there are no release branches. Only the latest release of
+each package is supported ([SECURITY.md](../SECURITY.md)).
+
+## Release steps
+
+1. Set the version and merge that to `main`:
+
+   ```sh
+   uv version --package claude-remote-mcp-agent-bridge 0.3.0
+   ```
+
+2. Tag that commit on `main` and push the tag:
+
+   ```sh
+   git tag agent-bridge-v0.3.0
+   git push origin agent-bridge-v0.3.0
+   ```
+
+3. Approve the run in the `pypi` environment when it waits (see below).
+4. Add version-specific notes (anything a user must do when upgrading) as an
+   "Upgrade notes" section to the GitHub Release the workflow created. The docs describe
+   the current version only.
+
+For mcp-gateway, the same with `claude-remote-mcp-gateway` and `mcp-gateway-vX.Y.Z`.
+
+## What the workflow does
+
+Both workflows run on a pushed tag and share these jobs:
+
+1. **tests**: the CI workflow for that component.
+2. **audit**: `pip-audit` on the versions `uv.lock` pins; a known vulnerability stops the
+   release.
+3. **build**: checks that the tag is the version in the package's `pyproject.toml`, builds
+   the wheel and sdist, and checks that the built wheel's `--version` prints that version.
+4. **publish**: waits for approval in the `pypi` environment, then publishes to PyPI.
+5. **github-release**: creates the GitHub Release for the tag, with generated notes and
+   the wheel and sdist attached.
+
+agent-bridge's workflow then updates the Homebrew tap (below).
+
+## PyPI
+
+Publishing uses Trusted Publishing: PyPI trusts the workflow file and the `pypi`
+environment, so no token is stored. Renaming a release workflow file or the environment
+breaks publishing until the trusted publisher on pypi.org is changed to match.
+
+| Package | PyPI page |
+|---|---|
+| `claude-remote-mcp-gateway` | [pypi.org/project/claude-remote-mcp-gateway](https://pypi.org/project/claude-remote-mcp-gateway/) |
+| `claude-remote-mcp-agent-bridge` | [pypi.org/project/claude-remote-mcp-agent-bridge](https://pypi.org/project/claude-remote-mcp-agent-bridge/) |
+
+## Homebrew tap
+
+agent-bridge is also served on macOS as `placheckij/tap/agent-bridge` from
+[placheckij/homebrew-tap](https://github.com/placheckij/homebrew-tap). The formula's source
+is [.github/homebrew/agent-bridge.rb](../.github/homebrew/agent-bridge.rb). After publishing,
+the release workflow:
+
+1. **homebrew-formula** (macOS runner, no secrets): points the formula's `url` and `sha256`
+   at the sdist just published to PyPI, adds the Python dependencies as resources, then
+   audits (`brew audit --strict`), installs from source and tests it.
+2. **homebrew-tap**: pushes the tested formula to the tap with a deploy key that can write
+   to that repository only (secret `HOMEBREW_TAP_DEPLOY_KEY` in the `homebrew-tap`
+   environment). If the tap already has that formula, nothing is pushed.
+
+mcp-gateway has no Homebrew formula.
