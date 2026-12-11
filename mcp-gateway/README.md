@@ -596,8 +596,9 @@ reverse proxy:
    ```
    Keep it running with your system's service manager (systemd, launchd, NSSM, …), as
    [one process](#one-process): no `--workers`. On Windows nothing stops a second one.
-   Keep `--no-proxy-headers`: without it uvicorn takes the caller from the proxy's
-   `X-Forwarded-For`, and the gateway answers 404 to whatever doesn't come from 127.0.0.1.
+   Keep `--no-proxy-headers`: without it uvicorn takes the caller from the
+   `X-Forwarded-For` the tunnel or proxy adds, so every forwarded request seems to come
+   from outside the host, and the gateway answers it with 404.
 3. Publish over HTTPS at `MCP_GATEWAY_PUBLIC_HOST` only `/mcp` and the OAuth paths:
    `/authorize`, `/login`, `/token`, `/register`, `/revoke`,
    `/.well-known/oauth-authorization-server` and
@@ -663,16 +664,18 @@ a request ever reaches the gateway host. claude.ai can't complete an Access logi
 **service token** and have the connector send it as headers.
 
 This doesn't fit the OAuth sign-in well: `/authorize` and `/login` open in your browser,
-which has no service token, so those two paths need an Access **Bypass** policy, and the
-connector still needs request headers (below) for the rest. With OAuth on, leave Access
-off unless you need it.
+which has no service token, so those two paths need an Access **Bypass** policy (step 3),
+and the connector still needs request headers (below) for the rest. Leave Access off
+unless you need it.
 
 1. Zero Trust → **Access controls → Service credentials → Service Tokens → Create
    Service Token**. Copy the Client ID and Client Secret.
 2. Zero Trust → **Access controls → Applications → Create new application →
    Self-hosted and private**, public hostname `mcp.example.com`, with one policy: action
    **Service Auth**, include **Service Token** = the token from step 1.
-3. In the claude.ai connector, add two more request headers:
+3. Create a second application the same way for the paths `authorize` and `login` of
+   `mcp.example.com`, with one policy: action **Bypass**, include **Everyone**.
+4. In the claude.ai connector, add two more request headers:
    `CF-Access-Client-Id` and `CF-Access-Client-Secret`.
 
 Two catches, both from claude.ai's request headers, a beta only some accounts have:
