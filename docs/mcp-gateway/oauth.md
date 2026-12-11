@@ -10,9 +10,9 @@ sign-in. Adding the connector in claude.ai is covered in
 
 When the connector is added, claude.ai:
 
-1. gets a `401` from `/mcp` with
-   `WWW-Authenticate: Bearer resource_metadata="https://<host>/.well-known/oauth-protected-resource/mcp"`,
-   reads that document, then `/.well-known/oauth-authorization-server`;
+1. gets a `401` from `/mcp` with `WWW-Authenticate: Bearer resource_metadata=` pointing
+   to `https://<host>/.well-known/oauth-protected-resource/mcp`, reads that document,
+   then `/.well-known/oauth-authorization-server`;
 2. registers itself at `/register` (dynamic client registration, as a public client);
 3. opens `/authorize` in the browser, which forwards to the sign-in page `/login`. The
    page names the client and the site the browser returns to (claude.ai), and asks for
@@ -21,13 +21,8 @@ When the connector is added, claude.ai:
    `/token` (PKCE, S256), and calls `/mcp` with the access token.
 
 The issuer is `https://<host>` and the only resource is `https://<host>/mcp`, where
-`<host>` is `MCP_GATEWAY_PUBLIC_HOST` (for example `mcp.example.com`). A request for
-tokens for any other resource is refused (`invalid_target`). There is one scope,
-`agents`.
-
-These are the paths the tunnel publishes besides `/mcp`: `/authorize`, `/login`,
-`/token`, `/register`, `/revoke`, `/.well-known/oauth-authorization-server` and
-`/.well-known/oauth-protected-resource/mcp`.
+`<host>` is `MCP_GATEWAY_PUBLIC_HOST` (for example `mcp.example.com`). A sign-in for
+any other resource is refused (`invalid_target`). There is one scope, `agents`.
 
 ## Token lifetimes
 
@@ -50,7 +45,7 @@ the refresh token's lifetime is signed out, and claude.ai asks you to connect ag
 | Wrong passphrase, per sign-in link | the link dies after 5 (`403`); connect again from the Claude app |
 | Wrong passphrase, per source address | 10 within 15 minutes and the address is refused (`429`) until they age out, so one stranger guessing doesn't lock you out |
 | Wrong passphrase, all sources | 100 within 15 minutes stop every sign-in until they age out; tokens already issued keep working |
-| Pending state | at most 100 each of registrations that haven't signed in yet, sign-ins in progress and unused codes; the oldest is dropped for a new one |
+| Pending state | at most 100 each of new registrations, sign-ins in progress and unused codes; the oldest is dropped for a new one |
 
 Each wrong passphrase is logged with the source address and the client's name. The
 source address is Cloudflare's `CF-Connecting-IP` when the request comes from the local
