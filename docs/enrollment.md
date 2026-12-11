@@ -148,18 +148,9 @@ The running gateway picks up each change before its next request.
 A host added by hand doesn't report its address. When its address or token changes,
 `bridges remove` it and `bridges add` it again.
 
-## Hosts on a VPN
+## Who may enroll
 
 Enrolling and reporting an address are taken only from a caller on an IP address in a
-private (10/8, 172.16/12, 192.168/16, fc00::/7), loopback or link-local range, and the
-address given must be a plain `http://` URL with such an IP, so the gateway calls nothing
-else. Calls through the tunnel are refused too (see [security-model.md](security-model.md)).
-A VPN address outside these ranges, such as Tailscale's 100.64/10, is refused. Add such a
-host on the gateway host with `bridges add`, which takes any `http://` or `https://` URL,
-hostnames included:
-
-```sh
-sudo mcp-gateway bridges add http://100.101.102.103:8765
-```
-
-The same goes for a gateway host that reaches agent hosts only over a VPN, such as a VPS.
+private (10/8, 172.16/12, 192.168/16, fc00::/7), loopback or link-local range, and not
+through the tunnel (see [security-model.md](security-model.md)). The address given must be
+a plain `http://` URL with such an IP, so the gateway calls nothing else.
