@@ -18,7 +18,8 @@ MCP_PATH = "/mcp"
 # claude.ai calls the connector from Anthropic's servers and may send no Origin at all
 # (accepted); Anthropic also serves Claude from claude.com.
 ALLOWED_ORIGINS = ("https://claude.ai", "https://claude.com")
-# Hosts taken with any port, besides the public one: checks from the gateway's host itself.
+# Hosts taken with a port (any port, but not none), besides the public one: checks from the
+# gateway's host itself.
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
 # The transport's own Host and Origin checks (DNS-rebinding protection) are off: McpFront
 # makes them, once, and logs what it refuses. The transport still checks the Content-Type.
@@ -58,8 +59,8 @@ class McpFront:
 
     - a request without a valid token (an OAuth access token) is refused, and logged with
       its headers, secrets redacted. The SDK checks the token again behind this;
-    - a Host other than `public_host`, or a loopback host with a port, is refused: the
-      request may come through DNS rebinding;
+    - a Host other than `public_host` or a loopback host with a port is refused (a
+      loopback host without one too): the request may come through DNS rebinding;
     - a refused Origin is logged as an error: the request had a valid token, so it most
       likely came from the Claude app, and every call will fail the same way;
     - GET answers 405, as the spec allows: stateless mode never sends anything on a GET
