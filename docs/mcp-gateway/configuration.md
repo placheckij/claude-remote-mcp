@@ -25,15 +25,12 @@ naming the variable, e.g. `MCP_GATEWAY_STATE_DIR: must be set`.
 `MCP_GATEWAY_REFRESH_TOKEN_DAYS` from your environment, writes them to
 `/etc/mcp-gateway/env` and keeps them on later runs. Its other inputs (`PUBLIC_HOST`,
 `PORT`, `TUNNEL_NAME`, `ROTATE_PASSPHRASE`) are described in [install.md](install.md).
-Optionally, `AGENT_BRIDGE_URL` makes setup add an agent-bridge set up by hand, as
-`bridges add` does (below), with its token from `AGENT_BRIDGE_TOKEN` or asked for. Setup
-fails on a token without that URL, or on a new token for a URL that is already an agent
-host.
 
 The server itself runs under uvicorn, which takes the listening address and port:
 
 ```sh
-uvicorn mcp_gateway.server:main --factory --host 0.0.0.0 --port 8766 --no-server-header --no-proxy-headers
+uvicorn mcp_gateway.server:main --factory --host 0.0.0.0 --port 8766 \
+  --no-server-header --no-proxy-headers
 ```
 
 Run one process only (no `--workers`), and `--no-proxy-headers`, so the tunnel's requests
@@ -51,13 +48,14 @@ either the old file or the new one.
 | `bridges.json` | The agent hosts: for each, its id, name, URL and bearer token, its last `GET /info` answer, and when it enrolled. The running gateway picks up changes before its next request. See [enrollment.md](../enrollment.md). |
 | `enrollment.json` | The gateway's id and the open enrollment window: a hash of its secret and when it closes. |
 | `webhook.json` | A hash of the webhook key and the current registration. See [webhook.md](webhook.md). |
-| `oauth.lock` | Held by the running gateway for as long as it runs, so a second gateway process on the same folder refuses to start. |
+| `oauth.lock` | Held by the running gateway for as long as it runs, so a second gateway process on the same folder refuses to start (not on Windows, where nothing is locked). |
 | `<file>.lock` | One beside each of `bridges.json`, `enrollment.json` and `webhook.json`; taken while that file is changed, by the gateway or the command line. |
 | `bridges.lock`, `enrollment.lock`, `webhook.lock` | Older locks, still taken alongside the `<file>.lock` ones so an older gateway on the same folder stays locked out. Don't delete them while mcp-gateway runs. |
 
-A damaged state file stops the gateway at startup with a message naming the file. To sign
-every connector out, stop the gateway, delete `oauth.json` and start it again; see
-[operations.md](operations.md).
+A damaged `oauth.json` or `bridges.json` stops the gateway at startup with a message
+naming the file; a damaged `enrollment.json` or `webhook.json` is logged and started over
+empty. To sign every connector out, stop the gateway, delete `oauth.json` and start it
+again; see [operations.md](operations.md).
 
 ## Command line
 
@@ -80,11 +78,12 @@ user who owns the state folder before touching it.
 | `enroll [--address ADDR] [--port PORT]` | Opens a 30-minute window for agent hosts to enroll and prints the `agent-bridge enroll '<string>'` command to run on each. `--address` is this host's LAN address (default: the one the default route uses); it must be a private, loopback or link-local IP without a zone, and the gateway must answer there. `--port` defaults to `MCP_GATEWAY_PORT`, else 8766. A new window replaces the previous one. See [enrollment.md](../enrollment.md). |
 | `webhook key` | Prints a new webhook key once, keeping only its hash; replaces any previous key. See [webhook.md](webhook.md). |
 | `bridges add URL [--name NAME]` | Adds an agent-bridge by its URL, e.g. `http://192.168.1.20:8765`. Asks for its token, or takes an exported `AGENT_BRIDGE_TOKEN` (`sudo --preserve-env=AGENT_BRIDGE_TOKEN`). The name comes from the bridge's `/info` unless `--name` gives one. |
-| `bridges list` | Lists the agent hosts with their URLs, after asking each one's `/info` (5 s at most): its version, or why it didn't answer. |
+| `bridges list` | Lists the agent hosts with their URLs, after asking each one's `/info` (5 s at most): its last known version and, if it didn't answer, why. |
 | `bridges rename NAME NEW_NAME` | Renames an agent host; the name is the host part of its agent ids. |
 | `bridges remove NAME` | Removes an agent host. |
 
-Host names, ids and the rules for `bridges` commands are in [enrollment.md](../enrollment.md).
+Host names, ids and the rules for `bridges` commands are in
+[enrollment.md](../enrollment.md).
 
 ### Exit codes
 
