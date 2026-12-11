@@ -28,7 +28,7 @@ A restored agent is idle: no prompt is sent. Each conversation comes back once.
 ## What doesn't come back
 
 - The turn a busy agent was in the middle of.
-- Panes that weren't Claude agents, and herdr's layout.
+- What ran in panes that weren't Claude agents, and the agents' places in herdr's layout.
 - An agent stopped through agent-bridge (`stop_agent`), nor its conversation from another
   entry until it runs again.
 - An agent that had already disappeared before the restart and whose pane herdr didn't
@@ -46,15 +46,16 @@ While `serve` runs, it saves every herdr pane running Claude Code to `agents.jso
 session id, and pane and terminal ids. On macOS and Linux the file has mode 0600.
 [Configuration](configuration.md) says where it is.
 
-- An agent drops out after two saves in a row without it. Saves after a restart count no
-  misses.
+- An agent drops out after two saves in a row without it. The first save after a restore,
+  and `save-agents`, count no misses.
 - `stop_agent` drops the agent, and any other entry for its conversation, at once.
 - A pane whose processes can't be read is left out of that save. An agent whose account
   can't be read keeps the account saved for it before.
 - `start_agent` adds `--session-id <uuid>` (unless `AGENT_BRIDGE_CLAUDE_ARGS` already picks
   the conversation), so a new agent's conversation is known from its first save.
 - An agent a restore couldn't start stays in the file, unchanged by the saves, until a later
-  restore starts it, its conversation runs elsewhere, or it is stopped through agent-bridge.
+  restore starts it or finds its conversation running elsewhere, or it is stopped through
+  agent-bridge.
 
 ## When a restore runs
 
@@ -86,8 +87,8 @@ restore off it saves nothing. Exit codes are in [Configuration](configuration.md
 `agent-bridge setup` prepares herdr for the restore:
 
 - **Turns herdr's own resume off.** herdr resumes agents itself, without their account or
-  arguments. The restore replaces those it finds, but one that comes up after the restore
-  ran would be a second copy. Setup adds `resume_agents_on_restore = false` under
+  arguments. The restore keeps or replaces those it finds, but one that comes up after the
+  restore ran would be a second copy. Setup adds `resume_agents_on_restore = false` under
   `[session]` on a line it marks with a comment, only if you haven't set the key yourself.
   It edits `HERDR_CONFIG_PATH`, else both `$XDG_CONFIG_HOME/herdr/config.toml` and
   `~/.config/herdr/config.toml` when they differ (on Windows `%APPDATA%\herdr\config.toml`
@@ -95,9 +96,8 @@ restore off it saves nothing. Exit codes are in [Configuration](configuration.md
 - **Installs herdr's Claude hook** (`herdr integration install claude`) in each
   non-default Claude config agent-bridge uses: `AGENT_BRIDGE_CLAUDE_CONFIG_DIR` and the
   accounts'. The hook tells herdr which conversation each agent is in, also after `/clear`
-  or `/resume`. Setup never changes the default `~/.claude`; it warns when that lacks the
-  hook, and `agent-bridge check` notes it. Install it there yourself with
-  `herdr integration install claude`.
+  or `/resume`. On the default `~/.claude`, install it yourself
+  ([Claude config](claude-config.md)).
 
 Without the hook, an agent `start_agent` started comes back as the conversation it was
 started with (its `--session-id`), and one started by hand as the conversation its command
@@ -125,21 +125,23 @@ it, herdr resumes agents too, and one it brings back late can run twice.
 A conversation can still start twice when the restore doesn't see it running, for example:
 
 - outside herdr;
-- in a pane whose process can't be read and that herdr's hook gives no conversation for;
+- in a pane whose process can't be read and that herdr's hook gives no conversation for,
+  outside its folder or not shown as a Claude agent;
 - in a Claude Code stopped with ctrl-Z outside the shell herdr left;
 - under `--continue` or `/resume` without the hook;
 - when it's resumed by hand after the restore's last look.
 
 An agent stopped through agent-bridge can come back in two cases: `agents.json` couldn't be
 written at the stop and agent-bridge restarted before it could be; or, for its conversation
-from another entry, herdr's hook didn't give that conversation.
+from another entry, neither herdr's hook nor its command line named that conversation.
 
 ## Reading the log
 
-The restore logs one line per saved agent, naming it by name or folder: `restored in <pane>,
-resuming <id>`, `still running in <pane>, left as it is`, `not restored, and forgotten: …`
-or `not restored, kept for the next restart: …`. A line that says a pane was closed names
-the pane and why. Where the logs are: [Troubleshooting](../troubleshooting.md).
+The restore logs one line per saved agent, naming it by name or folder, such as
+`restored in <pane>, resuming <id>`, `still running in <pane>, left as it is`,
+`not restored, and forgotten: …` or `not restored, kept for the next restart: …`. A line
+that says a pane was closed names the pane and why. Where the logs are:
+[Troubleshooting](../troubleshooting.md).
 
 ## Reference: decision rules
 
@@ -174,21 +176,24 @@ or else its Claude Code command line names the session id.
       restart; if the pane is gone, the agent is started;
    5. otherwise (idle or done, with other arguments or another account): its status is read
       again; busy now, it is kept as the agent's; idle or done, it is closed and the agent
-      started; status unreadable, it isn't closed, and if it is still there it is kept as
-      the agent's.
+      started (if it can't be closed and is still there, it is kept as the agent's); no
+      agent now, as in 4; status unreadable, it isn't closed, and if it is still there it
+      is kept as the agent's.
 
    In 2 and 4, when this restore just closed a pane running the conversation, the agent is
-   started anyway. In every "kept for the next restart" case the idle shell is closed.
+   started anyway. In every "kept for the next restart" case above the idle shell is
+   closed.
 7. **No pane runs it, but the shell herdr left has a Claude Code stopped with ctrl-Z** (or
-   that shell's jobs can't be read): kept for the next restart, the shell left.
+   that shell's jobs can't be read): kept for the next restart, the shell left. Otherwise
+   the idle shell is closed.
 8. **How it starts:** session id with a conversation on disk: `--resume <id>`; session id
    without one: `--session-id <id>`; no session id: `--continue`, or a fresh conversation
    if another saved agent shares its folder and account.
 9. **Last look:** herdr's panes are listed again. A pane that appeared or changed since and
    runs its conversation is handled as in step 6. A Claude agent in its folder whose
    process can't be read and that the hook gives no conversation for: kept for the next
-   restart.
+   restart, unless this restore just closed a pane running the conversation.
 10. **Stopped through agent-bridge while the restore ran:** forgotten.
-11. **Start** in a new workspace under its saved name, else its folder's (`-2`, `-3`, … if taken), the idle
-    shell closed first. If the start fails because Claude Code doesn't trust the folder:
-    forgotten. Any other failure: kept for the next restart.
+11. **Start** in a new workspace under its saved name, else its folder's (`-2`, `-3`, … if
+    taken). If the start fails because Claude Code doesn't trust the folder: forgotten.
+    Any other failure: kept for the next restart.
