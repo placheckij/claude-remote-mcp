@@ -23,7 +23,7 @@ again, which restarts it too.
 | `AGENT_BRIDGE_PORT` | `8765` | The port to listen on. |
 | `AGENT_BRIDGE_NAME` | none | This host's name in agent ids (`mac/w1:p1`): a lowercase letter, then up to 31 lowercase letters, digits or `-`. |
 | `AGENT_BRIDGE_HERDR_BIN` | `herdr` | The herdr binary, as a full path, e.g. `/Users/me/.local/bin/herdr`. A `~` isn't expanded. |
-| `AGENT_BRIDGE_CLAUDE_CONFIG_DIR` | unset | `CLAUDE_CONFIG_DIR` for new agents that no account applies to. Unset uses Claude Code's default config. It can't be the default config folder itself. |
+| `AGENT_BRIDGE_CLAUDE_CONFIG_DIR` | unset | `CLAUDE_CONFIG_DIR` for new agents that no account applies to. Unset uses Claude Code's default config. It can't be the default config folder, a folder inside it, or the home folder. |
 | `AGENT_BRIDGE_ACCOUNTS` | none | Named Claude logins and the folders they're for, as JSON, e.g. `{"work": {"config_dir": "/Users/me/.claude-work", "folders": ["/Users/me/projects/work"]}}`. Names are lowercase letters, digits, `-` or `_`, starting with a letter. A folder may belong to one account only. See [Claude configs](claude-config.md). |
 | `AGENT_BRIDGE_CLAUDE_ARGS` | `--permission-mode auto` | Extra `claude` arguments, shell-quoted. Set it empty for none. |
 | `AGENT_BRIDGE_TRUST_ROOT` | unset | New agents' folders under it are marked trusted in their Claude config. Needs `AGENT_BRIDGE_CLAUDE_CONFIG_DIR`. Absolute, and like the allowed roots never `/` or the home folder. See [Claude configs](claude-config.md). |
@@ -71,12 +71,12 @@ Service managers, log rotation and the rest per OS: [macOS](macos.md), [Linux](l
 | `agent-bridge enroll <string>` | Joins the gateway that printed the string (`sudo mcp-gateway enroll`). See [enrollment](../enrollment.md). |
 | `agent-bridge rename <name>` | Renames this host on its gateway. |
 | `agent-bridge unenroll` | Leaves the gateway. |
-| `agent-bridge check` | Checks the settings, the files' modes, herdr, herdr's server, the running service and the gateway, one line each. A herdr server still on an older version than the installed herdr passes with a note. |
+| `agent-bridge check` | Checks the settings, the files' modes, herdr, herdr's server, the running service and the gateway, one line each. A herdr server still on an older version than the installed herdr passes with a note, unless herdr says it must restart. |
 | `agent-bridge check --token-format <token>` | Checks whether a value can be `AGENT_BRIDGE_TOKEN`, before it goes in the env file. |
 | `agent-bridge check --name-format <name>` | Checks whether a value can be `AGENT_BRIDGE_NAME`. |
 | `agent-bridge setup [flags]` | Installs or updates the service and enrolls it. Flags and questions: [install](install.md). |
 | `agent-bridge upgrade` | Upgrades the installed package to the latest release and runs its setup again. On Windows run it as `uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade`. See [upgrading](../upgrading.md). |
-| `agent-bridge uninstall` | Leaves the gateway, then removes the service, its settings, state, `agents.json` and log (on Windows also the firewall rule). Their folders go too, except one holding other files, which it names. |
+| `agent-bridge uninstall` | Leaves the gateway, then removes the service, its settings, state, `agents.json` and log (on Linux the journal keeps the log; on Windows it also removes the firewall rule). Their folders go too, except one holding other files, which it names. |
 | `agent-bridge save-agents` | Saves the Claude agents running in herdr now, for the [agent restore](agent-restore.md) after a planned restart. |
 | `agent-bridge start-herdr [--herdr-bin PATH] [--log-file PATH]` | Starts herdr's server in the background unless one runs, and waits up to 15 s until it answers. The macOS launch agent and the Windows task run it at login. `--herdr-bin` defaults to `AGENT_BRIDGE_HERDR_BIN`. |
 | `agent-bridge --version` | Prints the installed version. |
@@ -89,7 +89,7 @@ Service managers, log rotation and the rest per OS: [macOS](macos.md), [Linux](l
 | 1 | Failed; the reason is printed |
 | 2 | A value won't do (`rename`, `check --token-format`, `check --name-format`), or a usage error |
 | 3 | The name is taken (`enroll`, `rename`); for `serve`, it couldn't start serving, e.g. the port is taken or the address isn't this host's yet |
-| 4 | The gateway can't be reached (`enroll`, `rename`); the command to retry is printed |
+| 4 | The gateway can't be reached (`enroll`, `rename`); `enroll` prints the command to retry, `rename` the command to rename by hand on the gateway host |
 | 5 | The gateway took the change but the state file couldn't be saved (`enroll`, `rename`, `unenroll`) |
 
 Per command:
