@@ -19,8 +19,8 @@ The examples use the default tunnel name, `claude-remote`.
 | Linux agent host | agent-bridge, herdr's server | `journalctl --user -u agent-bridge -f`, `journalctl --user -u agent-bridge-herdr` |
 | Windows agent host | agent-bridge and `start-herdr` | `%LOCALAPPDATA%\agent-bridge\agent-bridge.log` (moved to `agent-bridge.log.1` past 1 MB) |
 
-agent-bridge logs errors and one line per request. On Windows an exception is logged by
-its type only, without the message, which could include a setting.
+agent-bridge logs errors and one line per request. On Windows an unexpected exception is
+logged by its type only, without the message, which could include a setting.
 
 ## The Claude app and the connector
 
@@ -42,7 +42,7 @@ its type only, without the message, which could include a setting.
 | *The agent host is not reachable* | The host sleeps, is logged out (macOS, Windows), or agent-bridge isn't running; or the network or a firewall blocks the port (8765) | Run `agent-bridge check` on the host. Keep it awake and logged in: see [macOS](agent-bridge/macos.md), [Linux](agent-bridge/linux.md), [Windows](agent-bridge/windows.md) |
 | Windows host unreachable while agent-bridge runs | Windows treats the network as Public; setup's firewall rule covers Private networks only | Make the network Private, or re-run `agent-bridge setup`, which offers to |
 | *The agent host didn't answer in time.* | agent-bridge was slow, e.g. behind an agent start or a restore | The call may still have gone through: check with `list_agents` or `read_output` before repeating it |
-| *`<host>` needs an update: its agent-bridge is too old for this gateway.* | The gateway calls only its own bridge API version and the one before | Upgrade that host's agent-bridge ([Upgrading](upgrading.md)) |
+| *`<host>` needs an update: its agent-bridge is too old for this gateway.* | The gateway calls agent-bridges at its own bridge API version; after a bump, also one version behind | Upgrade that host's agent-bridge ([Upgrading](upgrading.md)) |
 | *… is newer than this gateway, so update the gateway.* | The host was upgraded before the gateway | Upgrade the gateway first ([Upgrading](upgrading.md)) |
 | *The agent host has no /info* or *answer couldn't be used* | The host runs an agent-bridge older than the gateway supports | Upgrade its agent-bridge |
 | *No agent hosts are set up.* | Nothing has enrolled yet, or the gateway was reinstalled | Enroll each host ([Enrollment](enrollment.md)) |
@@ -57,7 +57,7 @@ its type only, without the message, which could include a setting.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A start fails with `folder_not_trusted` | Claude Code's folder-trust dialog showed. In a git repository only the repository's own folder counts, and agent-bridge never trusts folders in Claude Code's default config | Open `claude` in the folder once and accept, or set a separate config and trust root ([Claude configuration](agent-bridge/claude-config.md)) |
+| A start fails with `folder_not_trusted` | Claude Code's folder-trust dialog showed. A trusted parent folder doesn't count, and agent-bridge never trusts folders in Claude Code's default config | Open `claude` in the folder once and accept, or set a separate config and trust root ([Claude configuration](agent-bridge/claude-config.md)) |
 | A start fails with `trust_refused` | The separate config isn't logged in yet, or it is the default config | Run `CLAUDE_CONFIG_DIR=<config dir> claude` once and log in |
 | A start fails with `agent_limit_reached` | `AGENT_BRIDGE_MAX_AGENTS` (10) or more herdr agents exist; every herdr agent counts | Stop an agent, or raise the limit ([configuration](agent-bridge/configuration.md)) |
 | A start fails with `project_not_found` or `path_not_allowed` | The folder isn't under `AGENT_BRIDGE_ALLOWED_ROOTS` | Add its root to the allowed roots, or use another folder |
@@ -79,15 +79,15 @@ its type only, without the message, which could include a setting.
 |---|---|---|
 | `mcp-gateway setup`: only the tunnel checks fail | DNS for a new hostname takes a few minutes | Try `curl -i -X POST https://mcp.example.com/mcp` again shortly; it should answer `401` |
 | The DNS record came out as `mcp.example.com.other.org` | The Cloudflare login picked another zone | Delete that record, delete `/etc/cloudflared/cert.pem` and re-run setup to log in again |
-| A reinstall fails its checks and prints an `--overwrite-dns` command | The old tunnel's CNAME is still there | Run that command, or delete the record and re-run |
+| A reinstall fails its checks and prints an `--overwrite-dns` command | The old tunnel's CNAME is still there | Run that command or delete the record, then re-run setup |
 | `mcp-gateway setup` stops: port 8766 is taken | Another program uses the port | Re-run with `PORT=<port>` |
 | *invalid choice: 'setup'*, or setup says to run it from the tool | `/usr/local/bin/mcp-gateway` comes first in `PATH` | Run `~/.local/bin/mcp-gateway setup` |
 | mcp-gateway stops: *Another mcp-gateway process is using …* | A second process on the same state folder, e.g. uvicorn `--workers` | Run one process only ([Installing by hand](mcp-gateway/install-by-hand.md)) |
-| mcp-gateway stops at startup naming `oauth.json` | The file is damaged | Stop it, delete `oauth.json` and start it; every connector signs in again |
+| mcp-gateway stops at startup: *Can't read the OAuth state in …/oauth.json* | The file is damaged | Stop it, delete `oauth.json` and start it; every connector signs in again |
 | `agent-bridge serve` exits 1 | A setting, the state file or the log file is refused | Fix what the message names ([configuration](agent-bridge/configuration.md)) |
 | `agent-bridge serve` exits 3 | The port is taken, or `AGENT_BRIDGE_HOST` isn't this host's address yet | Free the port or change `AGENT_BRIDGE_PORT`; give the host a fixed LAN address |
-| `agent-bridge setup` refuses on macOS: two installs | agent-bridge is installed with both Homebrew and uv | Remove one with the command it names ([macOS](agent-bridge/macos.md)) |
+| `agent-bridge setup` refuses on macOS: two installs | agent-bridge is installed twice (Homebrew, uv or pipx) | Remove one with the command it names ([macOS](agent-bridge/macos.md)) |
 | `agent-bridge setup` refuses on Windows: `AGENT_BRIDGE_*` variables | They are set in the user or machine environment and would win over the env file | Remove them as it says |
-| A Windows upgrade fails and `agent-bridge` is gone | `uv tool upgrade` ran while agent-bridge ran | Stop it, then `uv tool install --reinstall claude-remote-mcp-agent-bridge` and `agent-bridge setup` ([Windows](agent-bridge/windows.md)) |
+| A Windows upgrade fails and `agent-bridge` is gone | `uv tool upgrade` ran while agent-bridge ran | Stop it, then `uv tool install --reinstall claude-remote-mcp-agent-bridge` and `agent-bridge setup` ([Upgrading](upgrading.md)) |
 | macOS: `launchctl bootstrap` fails with *5: Input/output error* | The launch agent is disabled | `launchctl enable gui/$(id -u)/dev.claude-remote.agent-bridge`, or re-run `agent-bridge setup` |
-| Setup refuses to run from a checkout's `.venv` or under `uvx` | The service must run an installed agent-bridge | `uv tool install --editable ./agent-bridge`, then that one's `agent-bridge setup` |
+| Setup refuses to run from a checkout's `.venv` or under `uvx` | The service must run an installed agent-bridge | `uv tool install claude-remote-mcp-agent-bridge` (from a checkout: `uv tool install --editable ./agent-bridge`), then that one's `agent-bridge setup` |
