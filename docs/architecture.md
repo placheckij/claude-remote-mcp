@@ -109,13 +109,6 @@ agent host sends it the window's secret with its own token and address, and the 
 records the host in `bridges.json` while the host records the gateway in `state.json`
 ([enrollment.md](enrollment.md)).
 
-### After a herdr restart
-
-herdr's agents end with its server. agent-bridge sees the restart and starts each saved
-agent that isn't running again from `agents.json`
-([agent-bridge/agent-restore.md](agent-bridge/agent-restore.md)). An agent-bridge
-restart changes nothing: it sees the same agents through herdr.
-
 ## Where state lives
 
 | State | Where |
@@ -135,6 +128,10 @@ restart changes nothing: it sees the same agents through herdr.
 | Each conversation's last turn and context use | `agent-bridge/turns/` and `agent-bridge/context/` in each non-default Claude config |
 | Agents, their workspaces and output | herdr on the agent host |
 | Claude logins and trusted folders | each account's Claude config on the agent host |
+
+herdr owns the agents: an agent-bridge restart changes nothing, and after a herdr restart
+agent-bridge starts the saved ones again from `agents.json`
+([agent-bridge/agent-restore.md](agent-bridge/agent-restore.md)).
 
 The gateway's files are in `MCP_GATEWAY_STATE_DIR`, mode 600. What each file holds,
 where it is, and the settings: [mcp-gateway/configuration.md](mcp-gateway/configuration.md),
