@@ -45,7 +45,7 @@ directory. Three are required:
 | `MCP_GATEWAY_PUBLIC_HOST` | the public hostname in lowercase, e.g. `mcp.example.com` |
 
 All variables and the state files: [configuration.md](configuration.md). Keep the file
-that holds the passphrase readable only by the server's user.
+that holds the passphrase unreadable to other users.
 
 ## 3. Run it as a service
 
@@ -57,16 +57,19 @@ that holds the passphrase readable only by the server's user.
   their address. If you add every agent host by hand, `--host 127.0.0.1` is enough. A
   firewall on the host must let the LAN reach the port.
 - `--no-proxy-headers` is required. Without it uvicorn takes the caller from the
-  tunnel's or proxy's `X-Forwarded-For`, and the gateway answers 404 to everything that
-  isn't from 127.0.0.1. The log then says *Start it with --no-proxy-headers*.
+  `X-Forwarded-For` the tunnel or proxy adds, so every forwarded request seems to come
+  from outside the host, and the gateway answers it with 404. Behind a Cloudflare Tunnel
+  the log then says *Start it with --no-proxy-headers*.
 - Run one process: no `--workers`, and no second instance on the same state folder. The
   gateway keeps sign-ins in progress and wrong-passphrase counts in memory, and reads
-  `oauth.json` only at startup. On Linux and macOS the running gateway locks the state
+  `oauth.json` only at startup, so a second process would refuse the first one's tokens
+  and overwrite them. On Linux and macOS the running gateway locks the state
   folder, and a second process there stops at startup with *Another mcp-gateway process
   is using …*. On Windows nothing stops a second one.
 
 Keep it running with your system's service manager (systemd, launchd, NSSM, …), and
-restart it on failure. A systemd unit, as the server's own system user:
+restart it on failure. A systemd unit, as the server's own system user, with the
+variables in `/etc/mcp-gateway/env`:
 
 ```ini
 [Unit]
@@ -108,9 +111,9 @@ serves the published paths only to callers on the same host (loopback), so the t
 proxy runs on the gateway host and connects to `127.0.0.1`. It must pass the original
 `Host` header: `/mcp` refuses any other host than `MCP_GATEWAY_PUBLIC_HOST`.
 
-Give requests a timeout of about 60 s. claude.ai gives up on a tool call after about that
-long, and the gateway keeps each call within it: a wait takes up to 25 s, starting an
-agent up to 25 s.
+Give requests a timeout of about 60 s: claude.ai gives up on a tool call after about that
+long, and the gateway's slowest calls come close to it (`answer_agent` with a wait, up to
+about 55 s).
 
 ### Cloudflare Tunnel
 
@@ -153,8 +156,8 @@ cloudflared tunnel --config /etc/cloudflared/claude-remote.yml ingress rule http
 cloudflared --no-autoupdate tunnel --config /etc/cloudflared/claude-remote.yml run
 ```
 
-Run the last command as a service too, as its own system user, after the gateway's
-service. In the Cloudflare dashboard the tunnel and its connection status are under
+Run the last command as a service too, as its own system user that can read the
+credentials file, started after the gateway's service. In the Cloudflare dashboard the tunnel and its connection status are under
 **Networking → Tunnels** (or **Zero Trust → Networks → Connectors**).
 
 Check it from anywhere: `curl -i -X POST https://mcp.example.com/mcp` answers `401`, and
@@ -174,7 +177,7 @@ Any reverse proxy on the gateway host that terminates TLS for the hostname works
 ## 5. Add the agent hosts
 
 Run the CLI as the user the server runs as, on its state folder. Open an enrollment window
-and run the string it prints on each agent host:
+and run the `agent-bridge enroll '…'` command it prints on each agent host:
 
 ```sh
 <dir>/venv/bin/mcp-gateway --state-dir <state dir> enroll
@@ -188,7 +191,8 @@ Or add an agent-bridge by its URL; the command asks for its token:
 
 Without `--state-dir` the CLI uses `MCP_GATEWAY_STATE_DIR`, also from `.env`. `enroll`
 puts port 8766 in the string; on another port pass `--port` or set `MCP_GATEWAY_PORT`.
-Names, rename, unenroll and the VPN case: [enrollment.md](../enrollment.md).
+Host names and leaving the gateway: [enrollment.md](../enrollment.md); `bridges rename`
+and `bridges remove`: [configuration.md](configuration.md).
 
 ## Optional: Cloudflare Access with a service token
 
@@ -197,15 +201,17 @@ request reaches the gateway host. claude.ai can't complete an Access login page,
 connector sends a **service token** as request headers.
 
 It fits the OAuth sign-in poorly: `/authorize` and `/login` open in your browser, which
-has no service token, so those two paths need an Access **Bypass** policy. With OAuth on,
-leave Access off unless you need it.
+has no service token, so those two paths need an Access **Bypass** policy (step 3). Leave
+Access off unless you need it.
 
 1. Zero Trust → **Access controls → Service credentials → Service Tokens → Create
    Service Token**. Copy the Client ID and Client Secret.
 2. Zero Trust → **Access controls → Applications → Create new application →
    Self-hosted and private**, public hostname `mcp.example.com`, with one policy: action
    **Service Auth**, include **Service Token** = the token from step 1.
-3. In the claude.ai connector, add two request headers: `CF-Access-Client-Id` and
+3. Create a second application the same way for the paths `authorize` and `login` of
+   `mcp.example.com`, with one policy: action **Bypass**, include **Everyone**.
+4. In the claude.ai connector, add two request headers: `CF-Access-Client-Id` and
    `CF-Access-Client-Secret`.
 
 Request headers in claude.ai connectors are a beta that only some accounts have. Custom
