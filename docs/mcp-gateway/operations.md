@@ -132,8 +132,6 @@ Then:
   ([enrollment.md](../enrollment.md)).
 - **claude.ai:** remove the custom connector (Customize → Connectors; on Team and
   Enterprise, an Owner removes it in Organization settings → Connectors).
-- **Cloudflare Access**, if you set it up ([install-by-hand.md](install-by-hand.md)):
-  delete the application and the service token in Zero Trust.
 - **Only if nothing else on the host uses them:** the Cloudflare login cert, the
   `cloudflared` user, cloudflared itself, and root's uv and its cache. setup reuses a
   `cloudflared` user that already exists, so first check that no other service runs as
