@@ -46,8 +46,9 @@ folder.
    agent-bridge setup --accounts '{\"work\": {\"config_dir\": null, \"folders\": [\"C:\\Users\\me\\work\"]}}'
    ```
 
-   By hand, add it to the env file in single quotes and restart agent-bridge. A mistake
-   stops startup with a line naming it, e.g.
+   By hand, add it to the env file in single quotes, with each `\` in a Windows path
+   written as `\\\\`, and restart agent-bridge. A mistake stops startup with a line
+   naming it, e.g.
    `AGENT_BRIDGE_ACCOUNTS (work.config): Extra inputs are not permitted`.
 4. **Trust the default config's folders by hand.** An account with
    `"config_dir": null` gets no folder trusted automatically (see
@@ -66,10 +67,10 @@ A new agent gets, in this order:
    counts as the account with the same `config_dir`, if exactly one has it.
 
 The agent starts with `CLAUDE_CONFIG_DIR` set to that config (none for the default
-config), and the reply names the account.
+config), and the reply names the account, if it has one.
 
 A listed agent's `account`, also for one started by hand, is the account whose
-`config_dir` is the `CLAUDE_CONFIG_DIR` of its `claude` process (read with
+`config_dir` is the `CLAUDE_CONFIG_DIR` of its `claude` process (found with
 `herdr pane process-info`; none set is the default config). Config folders are compared
 on disk, so another spelling or a symlink of the same folder matches. It is `null` when
 no account or several have that config, when the process can't be read or its
@@ -84,8 +85,8 @@ defaults to "No, exit", so a prompt sent into it would quit Claude. If the dialo
 after a start, the start fails with `409 folder_not_trusted`, its message says what
 would fix it, and the new workspace is closed.
 
-Trust is per folder. In a git repository Claude Code checks the repository's own folder:
-trusting a folder above it, such as the one holding all your projects, doesn't count.
+Trust is per folder: trusting a folder above it, such as the one holding all your
+projects, doesn't count.
 So either trust each project folder once by hand (open `claude` in it and accept), or
 let agent-bridge do it by setting both:
 
@@ -96,7 +97,8 @@ let agent-bridge do it by setting both:
   trusted. It is absolute, and never `/` or the home folder.
 
 `agent-bridge setup` asks for both once (default `~/.claude-agents`, and the first
-folder agents may start in); answer `-` to skip both. See [install.md](install.md).
+folder agents may start in); answer `-` to the first to skip both. See
+[install.md](install.md).
 
 Before each start under the trust root, agent-bridge sets
 `projects[<folder>].hasTrustDialogAccepted` in `<config dir>/.claude.json`, the
@@ -150,12 +152,12 @@ after `--no-agent-restore`.
 
 For agents on the default config, add these by hand to `~/.claude/settings.json`:
 
-1. herdr's hook: run `herdr integration install claude`. Without it, setup warns and
-   `agent-bridge check` notes it, and an agent started there by hand comes back as its
-   folder's latest conversation.
+1. herdr's hook: run `herdr integration install claude`. Without it, when agent-bridge
+   restores agents, setup warns and `agent-bridge check` notes it, and an agent started
+   there by hand comes back as its folder's latest conversation.
 2. The status line relay: set `statusLine.command` to the full path of
-   `agent-bridge-statusline`, followed by `--then <base64 of the old command>` if there
-   was one.
+   `agent-bridge-statusline`, followed by `--then <URL-safe base64 of the old command>`
+   if there was one.
 3. agent-bridge's hooks: under `"hooks"`, add this entry to the `UserPromptSubmit`,
    `Stop` and `PermissionRequest` lists, beside any already there:
 
