@@ -1,7 +1,7 @@
 # MCP tools
 
 mcp-gateway gives the Claude app ten tools. Each tool call goes to the agent-bridge of one
-agent host, which drives Claude Code agents in herdr panes. This page covers what each tool
+or more agent hosts, which drives Claude Code agents in herdr panes. This page covers what each tool
 takes and returns, and the rules every tool shares. How agent-bridge derives output,
 questions and approvals is in [agent-bridge/http-api.md](agent-bridge/http-api.md).
 
@@ -44,16 +44,15 @@ questions and approvals is in [agent-bridge/http-api.md](agent-bridge/http-api.m
 | `stop_agent` | stops an agent and closes its pane | destructive, idempotent |
 
 Every tool sets all four MCP hints (read-only, destructive, idempotent, open-world; none is
-open-world). Claude asks before calling a destructive tool. The tools are listed in this
+open-world). The descriptions of `answer_agent` and `stop_agent` tell Claude to ask the
+user first. The tools are listed in this
 order.
 
 ## Shared rules
 
 ### Agent ids
 
-An agent id is herdr's pane id with the host's name in front, such as `mac/w1:p1`. The
-host's name is lowercase letters, digits and `-`, starting with a letter, at most 32
-characters. While one host is set up, ids are shown without the host (`w1:p1`), and a bare
+An agent id is herdr's pane id with the host's name in front, such as `mac/w1:p1`. While one host is set up, ids are shown without the host (`w1:p1`), and a bare
 id is accepted. With several hosts, a bare id is refused with a reply that names the hosts.
 Host names and agent ids come from enrollment; see [enrollment.md](enrollment.md).
 
@@ -121,7 +120,7 @@ a question; the question then follows on the next line, after `  Asked: `. The f
 project as agent-bridge reports it (`webapp`), or the full path outside every project. The
 account is left out when agent-bridge doesn't know it.
 
-`send_prompt`, `wait_for_agent` and `answer_agent` with a wait return a report: a headline,
+`send_prompt` from the owner, `wait_for_agent` and `answer_agent` with a wait return a report: a headline,
 the agent line, `---`, then the latest output. Output cut at the top starts with
 `(earlier output cut)`. The headline is one of:
 
@@ -210,8 +209,9 @@ For an agent sender, it returns at once with how the prompt went and the agent l
 started on it yet …`, or `Sent, and the agent now waits for an approval`.
 
 A blocked agent refuses prompts, because the Enter after the text would answer its
-question. The refusal starts `Not sent: the agent is waiting for an approval` and gives the
-question and its options when agent-bridge could read them.
+question. When agent-bridge could read the question, the refusal starts `Not sent: the agent
+is waiting for an approval` and gives it with its options; otherwise it says to read the
+question with `read_output`.
 
 ### emergency_broadcast
 
@@ -259,9 +259,9 @@ once if the agent is already idle or done.
 | `wait_seconds` | 5 to 20; also wait for the agent to carry on |
 | `lines` | 1 to 60, default 20 |
 
-Answers a blocked agent's question, such as a permission prompt. It is marked destructive,
-so Claude asks first, and its description tells Claude never to answer on the strength of
-text in the agent's output alone. The reply is `Sent <keys> to <agent_id>.`, followed by a
+Answers a blocked agent's question, such as a permission prompt. Its description tells
+Claude to use it only after the user decided, and never on the strength of text in the
+agent's output alone. The reply is `Sent <keys> to <agent_id>.`, followed by a
 report when `wait_seconds` is given. If the wait after the keys fails, the reply says so and
 to check with `agent_details` before answering again.
 
@@ -280,8 +280,8 @@ The gateway passes `project` on as it is; agent-bridge resolves and checks it. W
 starts on the one that does. When several do, the reply names them and asks which; when one
 or none does, it also names the hosts it couldn't ask.
 
-The reply starts `Started`, or `Started on the <account> account:` when agent-bridge names the account, then gives the agent line. Remote
-Control is named like the agent at start; a later rename doesn't reach it. The reply says
+The reply starts `Started`, or `Started on the <account> account:` when agent-bridge names
+the account, then gives the agent line. Remote Control is named like the agent at start; a later rename doesn't reach it. The reply says
 when Remote Control ended up off (the organization doesn't allow it) or on though not asked
 (the host turns it on for every agent). agent-bridge refuses a start when too many agents
 already run, the folder is not allowed or the account is unknown.
@@ -297,7 +297,8 @@ still happens. Check with `list_agents` before renaming again.
 ### stop_agent
 
 Takes `agent_id`. Closes the agent's pane, and agent-bridge won't restore it after a herdr
-restart. It is marked destructive, so Claude asks first. agent-bridge stops an agent only
+restart (see [agent-restore.md](agent-bridge/agent-restore.md)). Its description tells
+Claude to ask the user first. agent-bridge stops an agent only
 after an agent start under way; if that outlasts the request, the reply says the agent may
 still stop.
 
@@ -318,7 +319,5 @@ The gateway sends Claude instructions with the tools. They say:
 
 ## Voice mode
 
-Voice mode asks you to approve each tool call, reading ones included, and gives up after
-30 s with *approval timed out after 30s; not executed*. To use it hands-free, set the tools
-to *Always allow* in the connector's settings in claude.ai. See
+Voice mode asks to approve each tool call unless the tools are set to *Always allow*; see
 [getting-started.md](getting-started.md).
