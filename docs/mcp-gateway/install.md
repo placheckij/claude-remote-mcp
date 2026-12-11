@@ -18,12 +18,14 @@ On any other system, see [Installing mcp-gateway by hand](install-by-hand.md).
     port, setup stops before starting the services; re-run with `PORT=<another port>`.
   - The tunnel runs as its own `cloudflared-claude-remote` service, next to any other
     cloudflared setup.
-  - A firewall on the host must let the LAN reach the port: agent hosts use it to enroll
-    and, afterwards, to report their address, rename and unenroll.
+- **The LAN can reach port 8766 on the gateway host** (allow it in the host's firewall,
+  if any): agent hosts use it to enroll and, afterwards, to report their address, rename
+  and unenroll; webhook consumers use it to register.
 - **A domain whose DNS is on Cloudflare** (any plan, including Free). The MCP server gets
   a subdomain of it, e.g. `mcp.example.com`.
 - **Fixed LAN addresses** for the gateway host and the agent hosts (DHCP reservations on
-  the router). Agent hosts are set up afterwards, with the string setup prints.
+  the router): agent hosts and the gateway reach each other at the addresses they recorded.
+  You set up the agent hosts after the gateway, with the string setup prints.
 
 ## Run it
 
@@ -52,9 +54,10 @@ prints the ones it found in your environment, naming secrets without their value
 
 Keep secrets out of the command line, where they end up in your shell history and, while
 setup runs, in the process list: export them, or let setup ask without echoing.
-`AGENT_BRIDGE_URL` is added only once the earlier steps succeeded. A token without the
-URL, or a new token for a URL that is already an agent host, fails the run; to change a
-host's URL or token, see [Enrolling agent hosts](../enrollment.md).
+
+A token without `AGENT_BRIDGE_URL`, or a new token for a URL that is already an agent
+host, fails the run; to change a host's URL or token, see
+[Enrolling agent hosts](../enrollment.md).
 
 ### The sign-in passphrase
 
@@ -69,22 +72,20 @@ PUBLIC_HOST=mcp.example.com mcp-gateway setup
 It must be at least 16 characters from letters, digits, spaces and
 `. _ ~ + / = : , ! ? @ # % ^ & * ( ) -`, and can't start or end with a space.
 
-### Logging in to Cloudflare
+### Cloudflare login and DNS
 
 On the first run `cloudflared tunnel login` prints a URL. Open it in any browser, log in
 to Cloudflare and pick the zone (domain) that contains `PUBLIC_HOST`: `example.com` for
 `mcp.example.com`. Setup waits until you do.
 
-The DNS record is created in the zone picked here; for a wrong pick, see
-[Troubleshooting](../troubleshooting.md).
-
 A cert left in `/root/.cloudflared/` by an earlier `cloudflared tunnel login` is used
 instead of logging in. Setup moves it to `/etc/cloudflared/cert.pem`, so other tools that
 used it need `TUNNEL_ORIGIN_CERT=/etc/cloudflared/cert.pem`.
 
-Setup never overwrites a DNS record that already exists for `PUBLIC_HOST`. If one does,
-for example from a tunnel deleted before, setup prints the `--overwrite-dns` command that
-points it at the new tunnel ([Troubleshooting](../troubleshooting.md)).
+Setup creates the DNS record for `PUBLIC_HOST` in the zone picked at login and never
+overwrites a record that already exists. If one does, for example from a tunnel deleted
+before, setup prints the `--overwrite-dns` command that points it at the new tunnel. For
+both a wrong zone and an existing record, see [Troubleshooting](../troubleshooting.md).
 
 ## The checks
 
@@ -99,15 +100,15 @@ made counts as a failed check too:
 | `/healthz`, `POST /enroll` and `POST /webhook` through the tunnel | `404` |
 
 The tunnel checks wait up to 30 s each only if mcp-gateway is up and the DNS route was
-made; otherwise they run once. If nothing failed before them, setup also adds
+made; otherwise they run once. Before them, if nothing has failed yet, setup adds
 `AGENT_BRIDGE_URL` and lists the agent hosts.
 
 **If all pass**, setup prints the connector settings (add them as in
 [Getting started](../getting-started.md)), then opens a 30-minute
 [enrollment](../enrollment.md) window on the address of the interface the default route
 goes through, and prints the `agent-bridge enroll '<string>'` command for the agent
-hosts. That address must be private and reach the gateway; if it isn't, setup prints
-`Couldn't open an enrollment window` and still succeeds (see
+hosts. That address must be a private one the gateway answers on; if it isn't, setup
+prints `Couldn't open an enrollment window` and still succeeds (see
 [Troubleshooting](../troubleshooting.md)).
 
 **If any check fails**, setup lists the failed checks and exits with status 1. Fix the
@@ -129,7 +130,7 @@ tunnel's files and service.
 | `/var/lib/mcp-gateway/` | The state folder: signed-in clients, agent hosts, the enrollment window and the webhook (owned by `mcp-gateway`, mode 700; see [Configuration](configuration.md)) |
 | `/usr/local/bin/mcp-gateway` | Runs `mcp-gateway enroll`, `bridges …`, `webhook …` and `--version` from `/opt/mcp-gateway` as the `mcp-gateway` user on the state folder. It refuses `setup`, which stays the tool's |
 | `/etc/systemd/system/mcp-gateway.service` | Runs mcp-gateway as the `mcp-gateway` system user on `0.0.0.0:<port>`, sandboxed |
-| `/usr/local/bin/uv`, `/usr/local/bin/uvx` | Root's uv, only if it had none (updated on later runs) |
+| `/usr/local/bin/uv`, `/usr/local/bin/uvx` | Root's uv, only if root had none. Setup updates root's uv on every run |
 | `/etc/apt/sources.list.d/cloudflared.list`, `/usr/share/keyrings/cloudflare-main.gpg` | Cloudflare's apt repository and its key, only if cloudflared wasn't installed |
 | `/etc/cloudflared/cert.pem` | The Cloudflare account cert from `tunnel login`; only needed to manage tunnels, root-only. Treat it like a password: it can create tunnels and DNS records in that zone |
 | `/etc/cloudflared/claude-remote.json` | The tunnel's credentials (owned by the `cloudflared` user) |
