@@ -43,6 +43,7 @@ The service moves to the new version only when you run setup again. To print the
 the service runs, use `sudo mcp-gateway --version`. Setup keeps the following:
 
 - `PUBLIC_HOST`, read from `/etc/mcp-gateway/env`
+- `MCP_GATEWAY_REFRESH_TOKEN_DAYS`, if set
 - the sign-in passphrase, the OAuth tokens and the agent hosts
 - the existing tunnel
 
@@ -60,8 +61,8 @@ for the gateway's other maintenance tasks.
 
 `agent-bridge upgrade` finds the install (uv or Homebrew), upgrades it and runs the new
 `agent-bridge setup`, which restarts the service. Setup keeps the token and the
-enrollment, and doesn't ask anything on a host that is already installed. If an older
-agent-bridge has no `upgrade` command, run the latest release with uvx instead:
+enrollment, and doesn't ask again for settings it already has. If an older agent-bridge
+has no `upgrade` command, run the latest release with uvx instead:
 
 ```sh
 uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade
@@ -75,7 +76,7 @@ To upgrade by hand, run the command for your install, then `agent-bridge setup`:
 | Homebrew (macOS) | `brew upgrade placheckij/tap/agent-bridge` |
 
 On Linux, the upgrade restarts agent-bridge but not herdr's server. Setup also adds any
-agent-bridge hooks that a Claude config is missing (see
+agent-bridge hooks that a Claude config the agents use is missing (see
 [agent-bridge/claude-config.md](agent-bridge/claude-config.md)). Platform details are in
 [macOS](agent-bridge/macos.md) and [Linux](agent-bridge/linux.md).
 
