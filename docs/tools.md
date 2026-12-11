@@ -1,9 +1,9 @@
 # MCP tools
 
 mcp-gateway gives the Claude app ten tools. Each tool call goes to the agent-bridge of one
-or more agent hosts, which drives Claude Code agents in herdr panes. This page covers what each tool
-takes and returns, and the rules every tool shares. How agent-bridge derives output,
-questions and approvals is in [agent-bridge/http-api.md](agent-bridge/http-api.md).
+or more agent hosts, which drives Claude Code agents in herdr panes. This page covers what
+each tool takes and returns, and the rules every tool shares. How agent-bridge derives
+output, questions and approvals is in [agent-bridge/http-api.md](agent-bridge/http-api.md).
 
 <!-- toc -->
 **Contents**
@@ -45,34 +45,33 @@ questions and approvals is in [agent-bridge/http-api.md](agent-bridge/http-api.m
 
 Every tool sets all four MCP hints (read-only, destructive, idempotent, open-world; none is
 open-world). The descriptions of `answer_agent` and `stop_agent` tell Claude to ask the
-user first. The tools are listed in this
-order.
+user first. The tools are listed in this order.
 
 ## Shared rules
 
 ### Agent ids
 
-An agent id is herdr's pane id with the host's name in front, such as `mac/w1:p1`. While one host is set up, ids are shown without the host (`w1:p1`), and a bare
-id is accepted. With several hosts, a bare id is refused with a reply that names the hosts.
-Host names come from enrollment; see [enrollment.md](enrollment.md).
+An agent id is herdr's pane id with the host's name in front, such as `mac/w1:p1`. While one
+host is set up, ids are shown without the host (`w1:p1`), and a bare id is accepted. With
+several hosts, a bare id is refused with a reply that names the hosts. Host names come from
+enrollment; see [enrollment.md](enrollment.md).
 
 ### `sender`
 
-`send_prompt` and `emergency_broadcast` require `sender`:
+Every tool requires `sender`:
 
 - `owner` when a person asked for it in the Claude app.
 - The calling agent's own id when a Claude Code agent calls the tool:
   `<host>/$HERDR_PANE_ID`, or `$HERDR_PANE_ID` alone while ids have no host.
 
-An owner's prompt is waited for and refused while the agent works, so a voice prompt can't
-interrupt a task. An agent's prompt is not waited for: it is typed at once, or queued if the
-agent is busy, and the agent takes it in at its next step. It reaches the agent prefixed
-`[from <sender>]`, so the agent knows where to reply. Nothing checks the sender beyond its
-host being one that is set up.
+With `send_prompt`, an owner's prompt is waited for and refused while the agent works, so a
+voice prompt can't interrupt a task. An agent's prompt is not waited for: it is typed at
+once, or queued if the agent is busy, and the agent takes it in at its next step. It reaches
+the agent prefixed `[from <sender>]`, so the agent knows where to reply. Nothing checks the
+sender beyond its form (`owner` or an agent id) and its host being one that is set up.
 
-The other eight tools take an optional `sender` in the same form. Any value is accepted and
-never checked; it only records who asked, for example in [webhook](mcp-gateway/webhook.md)
-events.
+On the other eight tools, `sender` only records who asked, for example in
+[webhook](mcp-gateway/webhook.md) events.
 
 ### Waits and time limits
 
@@ -86,10 +85,11 @@ So waits are capped at 20 s:
 
 - `wait_seconds` is 5 to 20 on `send_prompt`, `wait_for_agent` and `answer_agent`; the
   default is 20 on the first two. For longer work, Claude calls `wait_for_agent` again.
-- agent-bridge's answer gets `wait_seconds` + 5 s before mcp-gateway gives up on it.
+- agent-bridge's answer gets `wait_seconds` + 5 s before mcp-gateway gives up on it; an
+  agent's prompt gets 20 + 5 s.
 - `emergency_broadcast` gets 20 s for the whole call.
 - `start_agent` gets 25 s for the whole call, asking the hosts included.
-- `list_agents` with several hosts gives each host 8 s; a slower host is named as not
+- `list_agents` asking several hosts gives each host 8 s; a slower host is named as not
   answering.
 
 ### Arguments
@@ -120,9 +120,9 @@ a question; the question then follows on the next line, after `  Asked: `. The f
 project as agent-bridge reports it (`webapp`), or the full path outside every project. The
 account is left out when agent-bridge doesn't know it.
 
-`send_prompt` from the owner, `wait_for_agent` and `answer_agent` with a wait return a report: a headline,
-the agent line, `---`, then the latest output. Output cut at the top starts with
-`(earlier output cut)`. The headline is one of:
+`send_prompt` from the owner, `wait_for_agent` and `answer_agent` with a wait return a
+report: a headline, the agent line, `---`, then the latest output. Output cut at the top
+starts with `(earlier output cut)`. The headline is one of:
 
 | Headline | Means |
 |---|---|
@@ -140,7 +140,7 @@ screen's tail is the approval.
 ### Errors and unconfirmed calls
 
 A refusal from agent-bridge, such as an unknown agent, comes back as a tool error with
-agent-bridge's message unchanged after `Error executing tool <name>: `.
+agent-bridge's message after `Error executing tool <name>: `.
 
 When agent-bridge doesn't answer an action in time, the action may still happen, so the tool
 doesn't fail. It replies that the action may have happened and which tool to check with
@@ -160,7 +160,7 @@ Lists the agents on every host, one agent line each.
 | `platform` | `macos`, `linux` or `windows`, as each host reports it |
 | `project` | that folder and those below it, as listed (`webapp`) or by full path |
 | `account` | only agents on this Claude account, e.g. `work` |
-| `sender` | optional, recorded only |
+| `sender` | required, recorded only |
 
 With several hosts, agents are grouped by host, and the reply names the hosts with no
 agents, those that didn't answer within 8 s, and those that need an update. One host down
@@ -188,8 +188,8 @@ line, so its shape stays fixed.
 | `terminal` | `true` reads the terminal (earlier messages, tool output) instead of the final reply; default `false` |
 | `lines` | lines of terminal to return, 1 to 60, default 20 |
 
-Without `terminal`, it returns a finished agent's final reply, and the latest meaningful
-terminal lines while the agent works.
+Without `terminal`, it returns a finished agent's final reply, and otherwise the latest
+meaningful terminal lines.
 
 ### send_prompt
 
@@ -205,7 +205,7 @@ For the owner, it waits up to `wait_seconds` and returns a report. A working age
 the owner's prompt and says to wait with `wait_for_agent` first.
 
 For an agent sender, it returns once the prompt is typed and the agent starts on it (at
-most about 5 s), with how the prompt went and the agent line:
+most 25 s), with how the prompt went and the agent line:
 `Sent: the agent was idle …`, `Queued: the agent is busy …`, `Typed, but the agent hasn't
 started on it yet …`, or `Sent, and the agent now waits for an approval`.
 
@@ -220,7 +220,7 @@ question with `read_output`.
 |---|---|
 | `text` | required |
 | `sender` | required |
-| `project` | only agents in this project folder |
+| `project` | that folder and those below it, as in `list_agents` |
 | `host` | only this host's agents |
 
 Queues one prompt into every matching agent at once, minus the sender. It is only for a
@@ -282,17 +282,18 @@ starts on the one that does. When several do, the reply names them and asks whic
 or none does, it also names the hosts it couldn't ask.
 
 The reply starts `Started`, or `Started on the <account> account:` when agent-bridge names
-the account, then gives the agent line. Remote Control is named like the agent at start; a later rename doesn't reach it. The reply says
-when Remote Control ended up off (the organization doesn't allow it) or on though not asked
-(the host turns it on for every agent). agent-bridge refuses a start when too many agents
-already run, the folder is not allowed or the account is unknown.
+the account, then gives the agent line. Remote Control that agent-bridge turns on is named
+like the agent at start; a later rename doesn't reach it. The reply says when Remote Control
+ended up off (the organization doesn't allow it) or on though not asked (the host turns it
+on for every agent). agent-bridge refuses a start, for example when too many agents already
+run, the folder is not allowed or the account is unknown.
 
 ### rename_agent
 
 Takes `agent_id` and `name`, any words. agent-bridge turns the name into a slug (see
 [http-api.md](agent-bridge/http-api.md)), and the reply gives the name it got. During a slow
-start or a restore, the reply can say the host didn't answer in time though the rename still
-happens. Check with `list_agents` before renaming again.
+start or a restore, the call can fail because the host didn't answer in time though the
+rename still happens. Check with `list_agents` before renaming again.
 
 ### stop_agent
 
@@ -304,12 +305,13 @@ restore, the reply can say the agent may still stop.
 
 The gateway sends Claude instructions with the tools. They say:
 
-- The user is probably driving: keep replies short and speakable, don't read out code or
+- The user is often driving: keep replies short and speakable, don't read out long code or
   logs, and summarize what an agent did.
 - The typical flow: `list_agents`, then `send_prompt`, then `read_output` with
   `terminal=true` for detail, and `wait_for_agent` when a wait ends.
 - How to handle `waiting for an answer` and `blocked`, and that approvals are answered only
-  after the user decides, naming anything that deletes, overwrites, pushes or sends data.
+  after the user decides, saying what one that runs a command does and naming anything that
+  deletes, overwrites, pushes or sends data.
 - That a call that failed without saying why may still have gone through.
 - What agent ids look like, and how to give `sender`.
 - The agent hosts, or that none is set up yet. The list follows changes to the gateway's
