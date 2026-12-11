@@ -29,9 +29,9 @@ Installing each side is in [mcp-gateway/install.md](mcp-gateway/install.md) and
 
 agent-bridge sends the gateway its id (random, made once and kept in its `state.json`),
 its address (`AGENT_BRIDGE_HOST` and `AGENT_BRIDGE_PORT`), its token and its name
-(`AGENT_BRIDGE_NAME`). The gateway calls the bridge's `GET /info` at that address, checks that it answers with the same id, and adds the host to
-`bridges.json`. The bridge saves the gateway in its `state.json`. Each enrollment is logged
-on the gateway as a warning.
+(`AGENT_BRIDGE_NAME`). The gateway calls the bridge's `GET /info` at that address, checks
+that it answers with the same id, and adds the host to `bridges.json`. The bridge saves the
+gateway in its `state.json`. Each enrollment is logged on the gateway as a warning.
 
 Enrolling a host that is already enrolled replaces its record, e.g. after a new token.
 Any other host recorded at the same URL is dropped, as it is left from before (a
