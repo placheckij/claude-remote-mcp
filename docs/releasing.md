@@ -26,14 +26,14 @@ each package is supported ([SECURITY.md](../SECURITY.md)).
 1. Set the version and merge that to `main`:
 
    ```sh
-   uv version --package claude-remote-mcp-agent-bridge 0.3.0
+   uv version --package claude-remote-mcp-agent-bridge 1.2.0
    ```
 
 2. Tag that commit on `main` and push the tag:
 
    ```sh
-   git tag agent-bridge-v0.3.0
-   git push origin agent-bridge-v0.3.0
+   git tag agent-bridge-v1.2.0
+   git push origin agent-bridge-v1.2.0
    ```
 
 3. Approve the run in the `pypi` environment when it waits (see below).
@@ -56,7 +56,7 @@ Both workflows run on a pushed tag and share these jobs:
 5. **github-release**: creates the GitHub Release for the tag, with generated notes and
    the wheel and sdist attached.
 
-agent-bridge's workflow then updates the Homebrew tap (below).
+agent-bridge's workflow also updates the Homebrew tap (below).
 
 ## PyPI
 
@@ -73,8 +73,8 @@ breaks publishing until the trusted publisher on pypi.org is changed to match.
 
 agent-bridge is also served on macOS as `placheckij/tap/agent-bridge` from
 [placheckij/homebrew-tap](https://github.com/placheckij/homebrew-tap). The formula's source
-is [.github/homebrew/agent-bridge.rb](../.github/homebrew/agent-bridge.rb). After publishing,
-the release workflow:
+is [.github/homebrew/agent-bridge.rb](../.github/homebrew/agent-bridge.rb). After
+publishing, the release workflow:
 
 1. **homebrew-formula** (macOS runner, no secrets): points the formula's `url` and `sha256`
    at the sdist just published to PyPI, adds the Python dependencies as resources, then
