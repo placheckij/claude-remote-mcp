@@ -21,15 +21,12 @@ mobile and CarPlay. Claude decides which tool to call; nothing in this repo runs
 
 What this layer imposes on the others:
 
-- **Time.** Voice mode gives up on a tool call after about 30 s, other clients after
-  about 60 s (measured; Claude's docs say 240 s). Tools therefore wait for an agent at
-  most 20 s (a start at most 25 s), and longer work is followed with `wait_for_agent`.
+- **Time.** Claude gives up on a tool call that runs too long, so tools wait for an
+  agent only briefly and longer work is followed with `wait_for_agent`.
 - **Speech.** Replies are read aloud, so tool results are a few short lines of plain
   text, never code or logs.
-- **Approval.** Voice mode asks before each tool call unless the tools are set to
-  *Always allow* in the connector's settings.
 
-The tools and their limits: [tools.md](tools.md).
+The tools, their wait caps and voice behaviour: [tools.md](tools.md).
 
 ### Orchestration layer: mcp-gateway
 
@@ -44,9 +41,8 @@ internet only through a Cloudflare Tunnel. One gateway serves several agent host
   becomes calls to that host's agent-bridge. `list_agents` and `emergency_broadcast`
   ask every host at once; `start_agent` without a host, among several, asks each one
   for the project by name.
-- **Versions.** Hosts say about themselves at `GET /info`. The gateway calls only those
-  at its API version; at the next API version it also calls bridges one behind, so
-  hosts can be updated one at a time.
+- **Versions.** Hosts say about themselves at `GET /info`, and the gateway calls only
+  those at an API version it supports ([upgrading.md](upgrading.md)).
 - **Enrollment.** Agent hosts add themselves over the LAN during a window the gateway
   opens, or are added by hand ([enrollment.md](enrollment.md)).
 - **Webhook.** A service on the LAN can register to get each tool call's arguments and
@@ -85,25 +81,21 @@ The machine where Claude Code runs (an *agent host*: macOS, Linux or Windows).
 A `send_prompt` from the Claude app, end to end:
 
 1. **Claude app to Cloudflare.** claude.ai sends an MCP `tools/call` over HTTPS to
-   `https://mcp.example.com/mcp` with the connector's access token. Cloudflare terminates
-   TLS and forwards it through the tunnel, which publishes only `/mcp` and the OAuth
-   paths.
+   `https://mcp.example.com/mcp` with the connector's access token, and Cloudflare
+   forwards it through the tunnel.
 2. **cloudflared to mcp-gateway.** cloudflared on the gateway host calls mcp-gateway on
-   loopback. mcp-gateway sorts each request by caller first: `/mcp` and the sign-in
-   answer loopback only, the enrollment and webhook routes the LAN only.
-3. **Checks.** mcp-gateway checks the access token, then the `Host` and `Origin`
-   headers, then brings its agent hosts up to date with `bridges.json`.
-4. **Tool.** The call runs through a chain around the tool: webhook events outermost,
-   then one plain sentence for invalid arguments. The tool checks its arguments (agent
-   id, prompt length, wait), finds the host from the agent id, and asks that host's
-   `GET /info` first if its recorded API version isn't one the gateway calls.
-5. **mcp-gateway to agent-bridge.** An HTTP request over the LAN with that host's token,
+   loopback, and mcp-gateway checks the request
+   ([security-model.md](security-model.md)).
+3. **Tool.** The tool checks its arguments (agent id, prompt length, wait), finds the
+   host from the agent id, and asks that host's `GET /info` first if its recorded API
+   version isn't one the gateway calls.
+4. **mcp-gateway to agent-bridge.** An HTTP request over the LAN with that host's token,
    here `POST /agents/{id}/prompt` with the wait; the gateway gives it the wait plus 5 s.
-6. **agent-bridge to herdr.** agent-bridge checks the token and the allowed roots, types
+5. **agent-bridge to herdr.** agent-bridge checks the token and the allowed roots, types
    the prompt with herdr, and waits until the agent is idle, done or blocked. The output
    is the reply the turn's hook saved, else the screen's last meaningful lines; a
    blocked agent's question and options come with it.
-7. **Back.** agent-bridge answers JSON; mcp-gateway turns it into a few short lines and
+6. **Back.** agent-bridge answers JSON; mcp-gateway turns it into a few short lines and
    returns them as the tool result. Nothing reaches the Claude app before the tool
    returns, so a wait that runs out says the agent is still working, and Claude calls
    `wait_for_agent`.
@@ -112,25 +104,17 @@ A prompt from another agent (`sender` is its id) is queued instead, and not wait
 
 ### Enrollment
 
-All of it on the LAN; nothing goes through the tunnel.
-
-1. `sudo mcp-gateway enroll` on the gateway host opens a 30-minute window and prints a
-   string with the gateway's LAN address and a secret.
-2. `agent-bridge enroll '<string>'` (or `agent-bridge setup`) sends the secret with the
-   host's id, address, token and name to the gateway's `POST /enroll`.
-3. The gateway calls that address's `GET /info`, checks that it answers with the same
-   id, and records the host in `bridges.json`; the agent host records the gateway in
-   `state.json`.
-4. Afterwards each agent-bridge reports its address on every start, and renames or
-   removes itself, with its own token.
+All of it on the LAN; nothing goes through the tunnel. The gateway opens a window, the
+agent host sends it the window's secret with its own token and address, and the gateway
+records the host in `bridges.json` while the host records the gateway in `state.json`
+([enrollment.md](enrollment.md)).
 
 ### After a herdr restart
 
-herdr's agents end with its server. agent-bridge sees the restart (a saved agent's pane
-id back with a new terminal id, or herdr answering again with none of the saved agents'
-terminals there) and starts each saved agent that isn't running again from
-`agents.json`. An agent-bridge restart changes nothing: it sees the same agents through
-herdr.
+herdr's agents end with its server. agent-bridge sees the restart and starts each saved
+agent that isn't running again from `agents.json`
+([agent-bridge/agent-restore.md](agent-bridge/agent-restore.md)). An agent-bridge
+restart changes nothing: it sees the same agents through herdr.
 
 ## Where state lives
 
