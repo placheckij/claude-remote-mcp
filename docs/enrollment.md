@@ -27,9 +27,9 @@ Installing each side is in [mcp-gateway/install.md](mcp-gateway/install.md) and
    ([below](#the-enrollment-string-and-window)). `agent-bridge setup` asks for the string
    and runs this step itself.
 
-agent-bridge sends the gateway its id, its address (`AGENT_BRIDGE_HOST` and
-`AGENT_BRIDGE_PORT`), its token and its name (`AGENT_BRIDGE_NAME`). The gateway asks that
-address's `GET /info`, checks that it answers with the same id, and adds the host to
+agent-bridge sends the gateway its id (random, made once and kept in its `state.json`),
+its address (`AGENT_BRIDGE_HOST` and `AGENT_BRIDGE_PORT`), its token and its name
+(`AGENT_BRIDGE_NAME`). The gateway calls the bridge's `GET /info` at that address, checks that it answers with the same id, and adds the host to
 `bridges.json`. The bridge saves the gateway in its `state.json`. Each enrollment is logged
 on the gateway as a warning.
 
@@ -95,14 +95,15 @@ agent-bridge setup --name linux-box   # renames on the gateway and saves AGENT_B
 agent-bridge rename linux-box         # renames on the gateway and in state.json only
 ```
 
-When the gateway can't be reached, or refuses for another reason than a taken name,
-`agent-bridge rename` prints the `bridges rename` command to run on the gateway host
-instead. When the gateway no longer has the host, or has another token for it, it says to
-enroll again. Exit codes:
+When the gateway no longer has the host, or has another token for it, `agent-bridge rename`
+says to enroll again. When the gateway can't be reached, or refuses for any other reason
+than a taken name, it prints the `bridges rename` command to run on the gateway host
+instead. Exit codes:
 [agent-bridge configuration](agent-bridge/configuration.md).
 
-Prefer `setup --name`: enrolling again sends `AGENT_BRIDGE_NAME`, so a host renamed only
-on the gateway or with `agent-bridge rename` goes back to its old name then.
+Prefer `setup --name`: `agent-bridge enroll` sends `AGENT_BRIDGE_NAME`, so a host renamed
+only on the gateway or with `agent-bridge rename` goes back to its old name when enrolled
+again that way. Enrolling through `agent-bridge setup` keeps the gateway's name.
 
 Renaming a host changes the ids of its agents. It doesn't rename the agents.
 
@@ -114,8 +115,9 @@ On the agent host:
 agent-bridge unenroll
 ```
 
-It removes the host from the gateway, then the gateway from `state.json`. When the gateway
-can't be reached or refuses, `state.json` stays as it was and it prints the
+It removes the host from the gateway, then the gateway from `state.json`; a gateway that
+no longer has the host counts as done. When the gateway can't be reached or refuses for
+another reason, `state.json` stays as it was and it prints the
 `bridges remove` command to run on the gateway host. Exit codes:
 [agent-bridge configuration](agent-bridge/configuration.md).
 
@@ -151,7 +153,8 @@ A host added by hand doesn't report its address. When its address or token chang
 Enrolling and reporting an address are taken only from a caller on an IP address in a
 private (10/8, 172.16/12, 192.168/16, fc00::/7), loopback or link-local range, and the
 address given must be a plain `http://` URL with such an IP, so the gateway calls nothing
-else. A VPN address outside them, such as Tailscale's 100.64/10, is refused. Add such a
+else. Calls through the tunnel are refused too (see [security-model.md](security-model.md)).
+A VPN address outside these ranges, such as Tailscale's 100.64/10, is refused. Add such a
 host on the gateway host with `bridges add`, which takes any `http://` or `https://` URL,
 hostnames included:
 
@@ -160,8 +163,3 @@ sudo mcp-gateway bridges add http://100.101.102.103:8765
 ```
 
 The same goes for a gateway host that reaches agent hosts only over a VPN, such as a VPS.
-
-## Who may call the enrollment routes
-
-Only LAN callers, not through the tunnel; see
-[security-model.md](security-model.md).
