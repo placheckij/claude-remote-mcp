@@ -9,6 +9,8 @@ by hand.
 ## Before you start
 
 - herdr is installed on the agent host.
+- The agent host has a fixed LAN address (a DHCP reservation on the router): agent-bridge
+  listens on the address setup records, and won't start once the host has another.
 - On the gateway host, run `sudo mcp-gateway enroll` for an enrollment string
   ([Enrollment](../enrollment.md)). You can also enroll later.
 - Run setup as your own user, the one that runs herdr: not with `sudo`, and on Windows not
