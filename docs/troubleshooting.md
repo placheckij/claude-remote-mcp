@@ -50,7 +50,7 @@ its type only, without the message, which could include a setting.
 | `agent-bridge enroll` exits 4 (gateway unreachable) | The host can't reach the gateway on port 8766, e.g. a firewall on the gateway host | Let the LAN reach port 8766, then run the command it printed |
 | `agent-bridge enroll` exits 3 (name taken) | Another host has that name | Pick another `AGENT_BRIDGE_NAME` and enroll again |
 | Enrolling with a VPN address is refused | Enrollment takes private LAN addresses only (not e.g. 100.64/10) | Add the host with `sudo mcp-gateway bridges add <url>` ([Enrollment](enrollment.md)) |
-| `mcp-gateway setup` prints *Couldn't open an enrollment window* | The gateway host's default route isn't a private address, e.g. on a VPS | `sudo mcp-gateway enroll --address <LAN IP>` |
+| `mcp-gateway setup` prints *Couldn't open an enrollment window* | The address of the default route's interface isn't a private address the gateway answers on, e.g. on a VPS | `sudo mcp-gateway enroll --address <LAN IP>` |
 | An enrollment string is refused | The window lasts 30 minutes; three wrong strings lock out an address, ten close the window; a new `enroll` replaces the secret | Run `sudo mcp-gateway enroll` for a new string |
 
 ## Agents
