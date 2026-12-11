@@ -88,7 +88,8 @@ A `send_prompt` from the Claude app, end to end:
 4. **mcp-gateway to agent-bridge.** An HTTP request over the LAN with that host's token,
    here `POST /agents/{id}/prompt` with the wait.
 5. **agent-bridge to herdr.** agent-bridge checks the token and the allowed roots, types
-   the prompt with herdr, and waits until the agent is idle, done or blocked.
+   the prompt with herdr, and waits until the agent is idle, done or blocked. Another
+   agent's prompt is handed over without waiting ([tools.md](tools.md)).
 6. **Back.** agent-bridge answers JSON; mcp-gateway turns it into a few short lines and
    returns them as the tool result. Nothing reaches the Claude app before the tool
    returns, so a wait that runs out says the agent is still working, and Claude calls
