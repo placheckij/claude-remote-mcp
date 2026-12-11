@@ -33,8 +33,8 @@ On macOS, install it one way only; setup refuses while it finds both
 It asks only for what isn't installed yet, in this order:
 
 1. The folders agents may start in (`AGENT_BRIDGE_ALLOWED_ROOTS`), default `~/Projects`.
-2. This host's name in agent ids (`AGENT_BRIDGE_NAME`, as in `mac/w1:p1`), default the
-   hostname.
+2. This host's name in agent ids (`AGENT_BRIDGE_NAME`, as in `mac/w1:p1`), default made
+   from the hostname.
 3. A port, only when another program holds 8765; it names that program and offers a free
    port.
 4. Once, folder trust: a separate Claude config for the agents (default
@@ -44,16 +44,15 @@ It asks only for what isn't installed yet, in this order:
 5. The enrollment string, until the host is enrolled. Enter installs without enrolling.
 
 It finds the LAN address and `herdr` itself, and generates the token (64 hex characters)
-on the first run. A re-run on an installed host asks nothing and keeps the token and the
-enrollment.
+on the first run. A re-run on an installed host keeps the token and the enrollment.
 
 ## What setup does
 
 1. Refuses to go on when run with `sudo`, from a checkout's `.venv` or under `uvx`: the
    service must run an installed agent-bridge.
 2. Checks every setting, then renames the host on the gateway if `--name` changed.
-3. Writes the env file, readable only by you. Other settings in it stay; its comments
-   don't.
+3. Writes the env file, on macOS and Linux readable only by you. Other settings in it
+   stay; its comments don't.
 4. Installs the service and a second one that starts herdr's server at login or boot
    unless one runs. It never restarts a running herdr server, so running agents stay.
    The per-OS pages say what these are.
@@ -67,8 +66,7 @@ enrollment.
    another one.
 
 The last lines say whether the host is enrolled and under which name. Nothing needs
-copying to the gateway host. If setup stops partway, run it again: it picks up from
-there.
+copying to the gateway host. If setup stops partway, run it again.
 
 A host whose service runs a checkout is taken over: setup keeps its env file, token and
 enrollment and points the service at the package. To set up from a checkout, install it
@@ -132,7 +130,8 @@ uvx --from claude-remote-mcp-agent-bridge@latest agent-bridge upgrade
 Keep `@latest`: without it uvx runs the installed copy. The same command works on macOS
 and Linux, also from a version without `upgrade`. On Windows, agent-bridge is stopped
 until the new setup starts it; agents keep running in herdr, but the gateway can't reach
-them meanwhile. [Windows](windows.md) covers what else it does and upgrading by hand.
+them meanwhile. [Upgrading](../upgrading.md) covers what else it does and upgrading by
+hand.
 
 An agent-bridge installed from a checkout or a wheel stays that version under a plain
 `uv tool install`. `agent-bridge upgrade` moves it to the published package and leaves the
@@ -155,11 +154,12 @@ gateway can't be reached, it prints the command to remove the host there. Then i
 - the status line relay and hooks from the agents' Claude configs, and gives herdr its own
   resume back;
 - the env file, the state file, `agents.json` and the log (on Linux the log is in the
-  journal, which systemd ages out), and their folders unless they hold other files, which
-  it names.
+  journal, which systemd ages out), and their folders unless they hold other files; it
+  names the folders it leaves.
 
 It leaves herdr's server running with its agents until you stop it (`herdr server stop`)
-or log out, and the folder-trust entries it added, which are ordinary trust entries.
+or log out (on Linux, reboot), and the folder-trust entries it added, which are ordinary
+trust entries.
 
 Exit codes: 0 removed, also when leaving the gateway failed; 1 when run with `sudo`, on
 Linux without a systemd user manager, or on Windows as another account than the desktop's
