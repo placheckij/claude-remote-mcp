@@ -15,7 +15,8 @@ removing, a new URL or token), see [enrollment.md](../enrollment.md).
 systemctl status mcp-gateway cloudflared-claude-remote
 sudo mcp-gateway --version            # the version the service runs
 sudo mcp-gateway bridges list         # the agent hosts
-curl -i -X POST https://mcp.example.com/mcp   # through the tunnel: answers 401 without a token
+# through the tunnel: answers 401 without a token
+curl -i -X POST https://mcp.example.com/mcp
 ```
 
 ## Logs
@@ -49,8 +50,7 @@ sudo systemctl restart mcp-gateway cloudflared-claude-remote
 ```
 
 A restart keeps the connectors signed in; a sign-in that was in progress is lost and
-starts again from the Claude app. mcp-gateway runs as one process only: don't start a
-second one on the same state folder (see [oauth.md](oauth.md)).
+starts again from the Claude app.
 
 ## Rotate the passphrase
 
@@ -63,7 +63,8 @@ ROTATE_PASSPHRASE=1 mcp-gateway setup   # generates a new one and prints it
 
 ```sh
 # your own, read without echoing
-IFS= read -rsp 'Passphrase: ' MCP_GATEWAY_OAUTH_PASSPHRASE && export MCP_GATEWAY_OAUTH_PASSPHRASE && echo
+IFS= read -rsp 'Passphrase: ' MCP_GATEWAY_OAUTH_PASSPHRASE &&
+  export MCP_GATEWAY_OAUTH_PASSPHRASE && echo
 mcp-gateway setup
 ```
 
@@ -80,7 +81,9 @@ Stop the service, delete `oauth.json` and start it again, in that order: a runni
 gateway writes the file back from memory on its next save.
 
 ```sh
-sudo systemctl stop mcp-gateway && sudo rm -f /var/lib/mcp-gateway/oauth.json && sudo systemctl start mcp-gateway
+sudo systemctl stop mcp-gateway &&
+  sudo rm -f /var/lib/mcp-gateway/oauth.json &&
+  sudo systemctl start mcp-gateway
 ```
 
 Every connector then has to sign in again with the passphrase. Token lifetimes and
@@ -105,7 +108,8 @@ PUBLIC_HOST=mcp2.example.com mcp-gateway setup
 ```sh
 # 1. Stop and remove both services
 sudo systemctl disable --now cloudflared-claude-remote mcp-gateway
-sudo rm /etc/systemd/system/mcp-gateway.service /etc/systemd/system/cloudflared-claude-remote.service
+sudo rm /etc/systemd/system/mcp-gateway.service \
+  /etc/systemd/system/cloudflared-claude-remote.service
 sudo systemctl daemon-reload
 
 # 2. Delete the tunnel at Cloudflare (it must have no running connections, hence step 1)
@@ -115,7 +119,8 @@ sudo TUNNEL_ORIGIN_CERT=/etc/cloudflared/cert.pem cloudflared tunnel delete clau
 # 3. Remove the code, configuration, tokens (also the agent-bridges' tokens in
 #    bridges.json) and tunnel credentials
 sudo rm -rf /opt/mcp-gateway /etc/mcp-gateway /var/lib/mcp-gateway
-sudo rm -f /usr/local/bin/mcp-gateway /etc/cloudflared/claude-remote.json /etc/cloudflared/claude-remote.yml
+sudo rm -f /usr/local/bin/mcp-gateway \
+  /etc/cloudflared/claude-remote.json /etc/cloudflared/claude-remote.yml
 
 # 4. Remove the service user and the tool
 sudo userdel mcp-gateway
