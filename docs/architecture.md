@@ -23,13 +23,14 @@ What this layer imposes on the others:
 - **Time.** Claude gives up on a tool call that runs too long, so tools wait for an
   agent only briefly and longer work is followed with `wait_for_agent`.
 - **Speech.** Replies are read aloud, so tool results are a few short lines of plain
-  text, never code or logs.
+  text, with detail only on request, and Claude is told never to read out long code or
+  logs.
 
 The tools, their wait caps and voice behaviour: [tools.md](tools.md).
 
 ### Orchestration layer: mcp-gateway
 
-An MCP server on an always-on Debian-based host (the *gateway host*), reachable from the
+An MCP server on an always-on host (the *gateway host*), reachable from the
 internet only through a Cloudflare Tunnel. One gateway serves several agent hosts.
 
 - **Sign-in.** It is its own OAuth authorization server for one user: claude.ai
@@ -60,13 +61,12 @@ The machine where Claude Code runs (an *agent host*: macOS, Linux or Windows).
 - **Limits.** Every agent can be read; only those whose folder is under the allowed roots
   can be changed. New agents start only under the allowed roots, up to a set number.
 - **Claude Code sessions** run in herdr panes. One that agent-bridge starts runs on the
-  Claude account the request names, else the one set up for its folder, else
-  the config set for all agents. agent-bridge's hooks and status line in
+  Claude account chosen for it. agent-bridge's hooks and status line in
   each non-default Claude config save every turn's reply and the context use, so a reply
   need not be read off the screen ([agent-bridge/claude-config.md](agent-bridge/claude-config.md)).
-- **Agent restore.** While it runs, agent-bridge saves the Claude agents in herdr to
-  `agents.json`; when herdr's server restarts, it starts them again, idle, each on its
-  account with its arguments, resuming its conversation
+- **Agent restore.** Unless turned off, agent-bridge saves the Claude agents in herdr to
+  `agents.json` while it runs; when herdr's server restarts, it starts them again, idle,
+  each on its account with its arguments, resuming its conversation when it can
   ([agent-bridge/agent-restore.md](agent-bridge/agent-restore.md)).
 
 ## Request flow
@@ -113,7 +113,7 @@ records the host in `bridges.json` while the host records the gateway in `state.
 | The gateway's id and the enrollment window | `enrollment.json` on the gateway host |
 | Wrong enrollment strings per address | mcp-gateway's memory |
 | The webhook's key hash and registration | `webhook.json` on the gateway host |
-| The lock that keeps a second gateway process off the state folder | `oauth.lock` on the gateway host |
+| The lock that keeps a second gateway process off the state folder | `oauth.lock` on the gateway host (not on Windows) |
 | mcp-gateway's settings: the passphrase, the public hostname | its env file on the gateway host |
 | agent-bridge's settings | its env file on the agent host |
 | agent-bridge's id and the gateway it enrolled with | its `state.json` on the agent host |
@@ -123,7 +123,7 @@ records the host in `bridges.json` while the host records the gateway in `state.
 | Claude logins and trusted folders | each account's Claude config on the agent host |
 
 herdr owns the agents: an agent-bridge restart changes nothing, and after a herdr restart
-agent-bridge starts the saved ones again from `agents.json`
+agent-bridge starts the saved ones again from `agents.json`, unless restore is off
 ([agent-bridge/agent-restore.md](agent-bridge/agent-restore.md)).
 
 What each file holds,
