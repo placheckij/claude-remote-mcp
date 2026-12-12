@@ -10,6 +10,11 @@ calls to list, prompt, start and stop agents. It drives the agents through herdr
 them back after herdr restarts, and it changes only agents whose folder is under its
 allowed roots. It is one half of [claude-remote-mcp](https://github.com/placheckij/claude-remote-mcp/blob/main/README.md).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/placheckij/claude-remote-mcp/main/docs/assets/architecture-agent-bridge-dark.svg">
+  <img src="https://raw.githubusercontent.com/placheckij/claude-remote-mcp/main/docs/assets/architecture-agent-bridge-light.svg" width="100%" alt="Three layers and four trust boundaries. The Claude app reaches mcp-gateway on the gateway host over MCP over HTTPS, through a Cloudflare Tunnel, with an OAuth access token; mcp-gateway keeps clients and token hashes in oauth.json, its agent hosts in bridges.json and the enrollment window in enrollment.json. mcp-gateway reaches agent-bridge on each agent host (macOS, Linux, Windows) over HTTP on the LAN with that host's bearer token, and agent hosts enroll with the gateway over the LAN with the window's secret. Each agent-bridge keeps its id and gateway in state.json and the agents to restore after herdr restarts in agents.json, only changes agents under its allowed roots on request, and drives herdr through the herdr CLI; herdr runs Claude Code sessions, one per pane, each on its Claude account, with ids that name the host, such as mac/w1:p1. Highlighted: the agent hosts and agent-bridge, this package.">
+</picture>
+
 ## Requirements
 
 - macOS, Linux or Windows, with [herdr](https://github.com/herdrdev/herdr) and Claude Code

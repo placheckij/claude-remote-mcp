@@ -18,9 +18,11 @@ ROOT = Path(__file__).parent.parent
 START, END = "<!-- toc -->", "<!-- /toc -->"
 # A page longer than this needs a table of contents; a shorter one may have one.
 TOC_LINES = 200
-# The repository's own pages on GitHub, which the PyPI pages link to by absolute URL.
+# The repository's own pages and images on GitHub, which the PyPI pages link to by
+# absolute URL.
 REPO_URL = re.compile(
-    r"https://github\.com/placheckij/claude-remote-mcp/(?:blob|tree)/main/(?P<path>[^?#]*)"
+    r"https://(?:github\.com/placheckij/claude-remote-mcp/(?:blob|tree)/main"
+    r"|raw\.githubusercontent\.com/placheckij/claude-remote-mcp/main)/(?P<path>[^?#]*)"
 )
 # Links inside raw HTML, such as the diagram's <picture>.
 HTML_LINK = re.compile(r"""\b(?:href|src|srcset)\s*=\s*["']([^"']*)["']""")
@@ -405,6 +407,8 @@ def test_a_link_to_a_missing_file_or_heading_is_broken() -> None:
             "[gone](c.md) [gone](a.md#step-two) [gone](#there) [gone](../../README.md)",
             "[gone](https://github.com/placheckij/claude-remote-mcp/blob/main/docs/c.md)",
             '<img src="assets/y.svg">',
+            '<img src="https://raw.githubusercontent.com/placheckij/claude-remote-mcp/main/docs/assets/x.svg">',
+            '<img src="https://raw.githubusercontent.com/placheckij/claude-remote-mcp/main/docs/assets/y.svg">',
         ]
     )
     pages["docs/b.md"] = markdown
@@ -416,6 +420,7 @@ def test_a_link_to_a_missing_file_or_heading_is_broken() -> None:
         "../../README.md: no file <outside the repository>",
         "https://github.com/placheckij/claude-remote-mcp/blob/main/docs/c.md: no file docs/c.md",
         "assets/y.svg: no file docs/assets/y.svg",
+        "https://raw.githubusercontent.com/placheckij/claude-remote-mcp/main/docs/assets/y.svg: no file docs/assets/y.svg",
     ]
 
 
