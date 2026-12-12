@@ -11,6 +11,7 @@ from agent_bridge.install.common import Refused
 from agent_bridge.install.upgrade.discover import (
     FORMULA,
     PACKAGE,
+    TAP,
     UVX,
     Install,
     InstallKind,
@@ -96,6 +97,11 @@ def _replace(
     ready: Callable[[], None] = lambda: None,
 ) -> int:
     """Upgrades the package, then runs the new setup, after `ready`."""
+    if install.refresh and system.run(*install.refresh) != 0:
+        print(
+            "warning: brew update failed (see above); upgrading from the tap as it is",
+            file=sys.stderr,
+        )
     upgraded = system.run(*install.upgrade) == 0
     if not upgraded and install.kind is InstallKind.UV:
         # The plain package: a pin or other options in the receipt (--with, --python, an index) aren't
@@ -158,6 +164,11 @@ def _failed(
     ready: Callable[[], None],
 ) -> int:
     print("error: the upgrade failed (see above).", file=sys.stderr)
+    if install.kind is InstallKind.HOMEBREW:
+        print(
+            f"If brew refused an untrusted tap, trust it, then run the upgrade again:\n  brew trust {TAP}",
+            file=sys.stderr,
+        )
     if after is None:
         _how_to_start(install, gone=True, stopped=windows)
         return ExitCode.FAILED

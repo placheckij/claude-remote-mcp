@@ -29,13 +29,16 @@ by hand.
 Install the package, then run setup:
 
 ```sh
-brew install placheckij/tap/agent-bridge        # macOS with Homebrew, or:
+brew trust placheckij/tap                        # macOS with Homebrew,
+brew install placheckij/tap/agent-bridge         # or:
 uv tool install claude-remote-mcp-agent-bridge   # any OS
 agent-bridge setup
 ```
 
 On macOS, install it one way only; setup refuses while it finds both
-([macOS](macos.md)).
+([macOS](macos.md)). Homebrew refuses to load a formula from a tap you haven't trusted,
+hence `brew trust`. If `brew info placheckij/tap/agent-bridge` shows an older version than
+the latest release, run `brew update` before installing.
 
 ## What setup asks
 
@@ -125,8 +128,8 @@ On macOS and Linux:
 agent-bridge upgrade
 ```
 
-It upgrades the install there is (Homebrew's with `brew upgrade`, uv's with
-`uv tool upgrade`) and runs the new `agent-bridge setup`, which restarts the service but
+It upgrades the install there is (Homebrew's with `brew update` then `brew upgrade`, uv's
+with `uv tool upgrade`) and runs the new `agent-bridge setup`, which restarts the service but
 not herdr's server. By hand: upgrade the package, then `agent-bridge setup`.
 
 On Windows, run it from uvx's copy of the latest release, as Windows can't replace the

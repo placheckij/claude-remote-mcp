@@ -71,7 +71,8 @@ enrollment string from step 2 when setup asks for it.
 **macOS**, with Homebrew or uv (one of the two, not both):
 
 ```sh
-brew install placheckij/tap/agent-bridge        # with Homebrew, or:
+brew trust placheckij/tap                        # with Homebrew,
+brew install placheckij/tap/agent-bridge         # or:
 uv tool install claude-remote-mcp-agent-bridge   # with uv
 agent-bridge setup
 ```

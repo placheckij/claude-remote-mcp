@@ -90,7 +90,7 @@ To upgrade by hand, run the command for your install, then `agent-bridge setup`:
 | Install | Upgrade command |
 |---|---|
 | uv (macOS, Linux) | `uv tool upgrade claude-remote-mcp-agent-bridge` |
-| Homebrew (macOS) | `brew upgrade placheckij/tap/agent-bridge` |
+| Homebrew (macOS) | `brew update`, then `brew upgrade placheckij/tap/agent-bridge` |
 
 On Linux, the upgrade restarts agent-bridge but not herdr's server. Setup also adds any
 agent-bridge hooks that a Claude config the agents use is missing (see
