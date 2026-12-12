@@ -3,6 +3,7 @@
 import argparse
 import getpass
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -10,7 +11,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from mcp_gateway.bridge import AgentBridge
-from mcp_gateway.cli import bridges, enroll, setup, webhook
+from mcp_gateway.cli import bridges, enroll, setup, upgrade, webhook
 from mcp_gateway.cli.common import Refused
 from mcp_gateway.enrollment.window import WINDOW_S, Enrollment
 from mcp_gateway.infra.settings import state_dir_from_env
@@ -26,11 +27,15 @@ def main(
     reachable: Callable[[str, int], bool] = enroll.reachable,
     run: Callable[[list[str]], int] = subprocess.call,
     site_packages: Callable[[], list[str]] = setup.site_packages,
+    capture: Callable[[list[str]], str | None] = upgrade.capture,
+    which: Callable[[str], str | None] = shutil.which,
 ) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.group == "setup":
             return setup.setup(run, site_packages())
+        if args.group == "upgrade":
+            return upgrade.upgrade(run, capture, which("uv"))
         state_dir = _state_dir(args.state_dir)
         _become_owner_of(state_dir)
         if args.group == "enroll":
@@ -80,6 +85,11 @@ def _parser() -> argparse.ArgumentParser:
         "setup",
         help="install or update the service, the tunnel and the settings on this Debian-based host, "
         "with sudo; keeps what is installed",
+    )
+    groups.add_parser(
+        "upgrade",
+        help="upgrade the mcp-gateway uv tool installed to the latest release, also one from git or a "
+        "checkout, then run its setup",
     )
     enroll_ = groups.add_parser(
         "enroll",
