@@ -933,6 +933,118 @@
           "title": "RenameRequest",
           "type": "object"
         },
+        "RenamedAgent": {
+          "properties": {
+            "account": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account"
+            },
+            "context": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ContextUse"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cwd": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cwd"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            },
+            "project": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            },
+            "question": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Question"
+            },
+            "session_renamed": {
+              "title": "Session Renamed",
+              "type": "boolean"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Title"
+            },
+            "workspace_id": {
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "title",
+            "status",
+            "cwd",
+            "workspace_id",
+            "label",
+            "session_renamed"
+          ],
+          "title": "RenamedAgent",
+          "type": "object"
+        },
         "StartRequest": {
           "properties": {
             "account": {
@@ -1352,7 +1464,7 @@
               "content": {
                 "application/json": {
                   "schema": {
-                    "$ref": "#/components/schemas/AgentSummary"
+                    "$ref": "#/components/schemas/RenamedAgent"
                   }
                 }
               },

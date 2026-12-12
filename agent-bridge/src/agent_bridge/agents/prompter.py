@@ -147,6 +147,26 @@ class Prompter:
             approval=approval,
         )
 
+    async def rename_session(self, agent_id: str, name: str) -> bool:
+        """Type `/rename <name>` into an idle agent's Claude Code, so the Claude app shows the
+        session by `name` (one line, names.display_name). False, and nothing typed, while it
+        works or a prompt is being typed (the text would be queued as a message) or it waits
+        for an approval (the Enter would answer it)."""
+        if self._locked(self._prompt_locks, agent_id):
+            return False
+        async with self._send_locks.setdefault(agent_id, asyncio.Lock()):
+            status = (await self.roster.controllable(agent_id)).status
+            if status in (AgentStatus.WORKING, AgentStatus.BLOCKED):
+                return False
+            try:
+                await self.herdr.prompt(agent_id, f"/rename {name}", None)
+            except HerdrError as error:
+                # herdr checks again before typing; blocked since the check above.
+                if error.code == HerdrErrorCode.AGENT_BLOCKED:
+                    return False
+                raise
+        return True
+
     async def _blocked(self, agent_id: str) -> AgentBlocked:
         """The refusal for a blocked agent, with what it asks when its screen can be read."""
         try:

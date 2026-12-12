@@ -66,9 +66,12 @@ VARIADIC = frozenset(
         "--tools",
     }
 )
-# Flags that pick a session or a command-line prompt: a restore must not carry them.
+# Flags that pick a session or a command-line prompt, or name the session (a resumed one
+# keeps its name, also one a later /rename gave it): a restore must not carry them.
 DROPPED = frozenset(
     {
+        "-n",
+        "--name",
         "-r",
         "--resume",
         "-c",
@@ -148,6 +151,11 @@ def picks_session(args: Sequence[str]) -> bool:
     """Whether these arguments already choose the conversation (--continue, --resume or
     --session-id, in any form)."""
     return any(name in PICKS_SESSION for name, _, _ in _flags(args))
+
+
+def names_session(args: Sequence[str]) -> bool:
+    """Whether these arguments already name the session (-n or --name, in any form)."""
+    return any(name in ("-n", "--name") for name, _, _ in _flags(args))
 
 
 def session_id_in(args: Sequence[str]) -> str | None:

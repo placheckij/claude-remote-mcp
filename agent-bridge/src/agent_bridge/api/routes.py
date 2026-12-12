@@ -18,6 +18,7 @@ from agent_bridge.api.schemas import (
     ProjectFolder,
     PromptRequest,
     PromptResult,
+    RenamedAgent,
     RenameRequest,
     StartedAgent,
     StartRequest,
@@ -131,9 +132,14 @@ async def start_agent(body: StartRequest, lifecycle: LifecycleDep) -> StartedAge
 
 @router.patch("/agents/{agent_id}")
 async def rename_agent(
-    agent_id: AgentId, body: RenameRequest, lifecycle: LifecycleDep
-) -> AgentSummary:
-    return await lifecycle.rename_agent(agent_id, body.name)
+    agent_id: AgentId,
+    body: RenameRequest,
+    lifecycle: LifecycleDep,
+    prompter: PrompterDep,
+) -> RenamedAgent:
+    renamed, label = await lifecycle.rename_agent(agent_id, body.name)
+    session = await prompter.rename_session(agent_id, label)
+    return RenamedAgent(**renamed.model_dump(), label=label, session_renamed=session)
 
 
 @router.delete("/agents/{agent_id}", status_code=204)

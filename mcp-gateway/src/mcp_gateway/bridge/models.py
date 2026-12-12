@@ -56,6 +56,15 @@ class Agent(_Answer):
     account: str | None
 
 
+class RenamedAgent(Agent):
+    """PATCH /agents/{id}. An older agent-bridge sends neither field."""
+
+    # The name as given, which its workspace (and session, when renamed) shows.
+    label: str | None = None
+    # Whether its Claude Code session took the name too: not while it works or is blocked.
+    session_renamed: bool | None = None
+
+
 class Context(_Answer):
     """How full an agent's context window is."""
 

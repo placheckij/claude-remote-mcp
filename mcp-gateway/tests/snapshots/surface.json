@@ -522,6 +522,8 @@
           "name": {
             "anyOf": [
               {
+                "maxLength": 200,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -529,7 +531,7 @@
               }
             ],
             "default": null,
-            "description": "Short agent name, any words; turned into a slug like \"my-agent\". Defaults to the folder name.",
+            "description": "Short agent name, as the user said or typed it. The workspace and the Claude Code session (what the Claude app shows) keep it as given, case, \"|\", \"/\" and \":\" too; herdr's agent name becomes a slug like \"my-agent\". Defaults to the folder name, with the session left unnamed.",
             "title": "Name"
           },
           "project": {
@@ -578,7 +580,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Rename an agent and its workspace. The name is turned into a slug like\n\"my-agent\" (with \"-2\" if another agent has it); the reply gives the name it got.",
+      "description": "Rename an agent, its workspace and its Claude Code session (what the Claude app\nshows). The workspace and session keep the name as given, case, \"|\", \"/\" and \":\"\ntoo; herdr's agent name becomes a slug like \"my-agent\" (with \"-2\" if another agent\nhas it). The session keeps its old name while the agent works or waits for an\napproval. The reply gives the names it got.",
       "inputSchema": {
         "properties": {
           "agent_id": {
@@ -588,7 +590,7 @@
             "type": "string"
           },
           "name": {
-            "description": "New name, any words, as the user said it.",
+            "description": "New name, as the user said or typed it.",
             "maxLength": 200,
             "minLength": 1,
             "title": "Name",

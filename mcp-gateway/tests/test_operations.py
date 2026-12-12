@@ -1153,23 +1153,14 @@ def test_start_agent_passes_an_unknown_account_refusal_through(
     assert refused(StartAgent(fleet).run("webapp", account="private")) == message
 
 
-@pytest.mark.parametrize(
-    ("name", "slug"),
-    [
-        ("my agent", "my-agent"),
-        ("  Fix the login bug! ", "Fix-the-login-bug"),
-        ("łódź", "łódź"),
-        ("a/b\\c", "a-b-c"),
-        ("...", "agent"),
-        ("x" * 80, "x" * 64),
-    ],
-)
-def test_start_agent_turns_spoken_names_into_slugs(
-    fleet: Fleet, hosts: Hosts, name: str, slug: str
+@pytest.mark.parametrize("name", ["my agent", "N|Stick/with:me|w7r:p1", "łódź"])
+def test_start_agent_passes_the_name_on_as_given(
+    fleet: Fleet, hosts: Hosts, name: str
 ) -> None:
+    # agent-bridge makes herdr's slug and keeps the name for the workspace and session.
     hosts.route("mac", "POST", "/agents", STARTED)
     assert isinstance(started(fleet, name=name), Reply)
-    assert start_body(hosts)["name"] == slug
+    assert start_body(hosts)["name"] == name
 
 
 def test_refusals_from_the_bridge_reach_the_model_verbatim(
@@ -1207,6 +1198,41 @@ def test_rename_agent_passes_the_spoken_name_and_reports_the_slug(
         "Renamed w1:p1 to webapp-fix-2."
     )
     assert json.loads(hosts.fakes["mac"].requests[0].content) == {"name": "Webapp fix!"}
+
+
+@pytest.mark.parametrize(
+    ("session_renamed", "reply"),
+    [
+        (
+            True,
+            'Renamed w1:p1 to "N|Stick/with:me|w7r:p1" (herdr name n-stick-with-me-w7r-p1).',
+        ),
+        (
+            False,
+            'Renamed w1:p1 to "N|Stick/with:me|w7r:p1" (herdr name n-stick-with-me-w7r-p1).'
+            " Its Claude Code session kept its old name, as the agent is busy or waiting"
+            " for an approval: rename it again when it is idle.",
+        ),
+    ],
+)
+def test_rename_agent_reports_the_name_as_given_and_whether_the_session_took_it(
+    fleet: Fleet, hosts: Hosts, session_renamed: bool, reply: str
+) -> None:
+    hosts.route(
+        "mac",
+        "PATCH",
+        "/agents/w1:p1",
+        httpx.Response(
+            200,
+            json={
+                **AGENT,
+                "name": "n-stick-with-me-w7r-p1",
+                "label": "N|Stick/with:me|w7r:p1",
+                "session_renamed": session_renamed,
+            },
+        ),
+    )
+    assert run(RenameAgent(fleet).run("w1:p1", "N|Stick/with:me|w7r:p1")) == reply
 
 
 def test_rename_agent_passes_refusals_through(fleet: Fleet, hosts: Hosts) -> None:

@@ -17,7 +17,12 @@ from agent_bridge.agents.policy.limit import check_agent_limit
 from agent_bridge.agents.policy.projects import Projects
 from agent_bridge.agents.policy.trust import Trust
 from agent_bridge.agents.roster import Roster
-from agent_bridge.claude_args import has_remote_control, picks_session, session_id_in
+from agent_bridge.claude_args import (
+    has_remote_control,
+    names_session,
+    picks_session,
+    session_id_in,
+)
 from agent_bridge.claude_process import claude_process
 from agent_bridge.herdr import (
     REMOTE_CONTROL_BLOCKED_TEXT,
@@ -30,7 +35,7 @@ from agent_bridge.herdr.models import (
     HerdrErrorCode,
     Started,
 )
-from agent_bridge.names import herdr_name, is_project_name
+from agent_bridge.names import display_name, herdr_name, is_project_name
 from agent_bridge.saved.models import SavedAgent
 from agent_bridge.saved.store import SavedAgentsStore
 from agent_bridge.settings import Settings
@@ -82,14 +87,20 @@ class Lifecycle:
         default_name = given if is_project_name(given) else folder.name
         async with self._start_lock:
             running = await self._check_agent_limit()
-            name = herdr_name(name or default_name, {agent.name for agent in running})
+            slug = herdr_name(name or default_name, {agent.name for agent in running})
+            # The name as given, for the workspace and the session; herdr's is a slug.
+            label = display_name(name or default_name) or slug
             await self.trust.ensure(folder, config_dir)
             args = list(self.settings.claude_args)
+            # A name given names the session too, unless AGENT_BRIDGE_CLAUDE_ARGS does
+            # already: Claude Code takes one. Unnamed, Claude Code names it after the work.
+            if name is not None and not names_session(args):
+                args += ["--name", label]
             # AGENT_BRIDGE_CLAUDE_ARGS may turn it on for every agent already.
             on = has_remote_control(args)
             if remote_control and not on:
-                # Named like the agent, so the Claude app lists the session by that name.
-                args += ["--remote-control", name]
+                # Named like the session, so the Claude app lists it by that name.
+                args += ["--remote-control", label]
                 on = True
             # Its own conversation id, so a restore resumes exactly this conversation even
             # when other agents work in the same folder. Not when AGENT_BRIDGE_CLAUDE_ARGS
@@ -98,7 +109,7 @@ class Lifecycle:
                 args += ["--session-id", str(uuid.uuid4())]
             notice = REMOTE_CONTROL_BLOCKED_TEXT if on else None
             agent, blocked = await self._start_with_one_retry(
-                name, folder, config_dir, args, notice
+                slug, folder, config_dir, args, notice, label
             )
         state = RemoteControl.ON if on else RemoteControl.OFF
         if blocked:
@@ -140,6 +151,7 @@ class Lifecycle:
         config_dir: Path | None,
         args: list[str],
         notice: str | None,
+        label: str | None = None,
     ) -> Started:
         # herdr 0.8.0 once failed a start with "expected claude, detected " (no agent seen
         # in the pane yet); 20 later tries all worked. The failed attempt's workspace is
@@ -153,6 +165,7 @@ class Lifecycle:
                     claude_env(config_dir),
                     args,
                     notice=notice,
+                    label=label,
                 )
             except HerdrError as error:
                 if error.code == HerdrErrorCode.FOLDER_NOT_TRUSTED:
@@ -170,15 +183,17 @@ class Lifecycle:
                     ) from error
         raise AssertionError("unreachable")
 
-    async def rename_agent(self, agent_id: str, name: str) -> AgentSummary:
-        """Give the agent and its workspace the same new name, as start_agent does."""
+    async def rename_agent(self, agent_id: str, name: str) -> tuple[AgentSummary, str]:
+        """Name the agent and its workspace as start_agent does: herdr's name a slug, the
+        workspace's the name as given (names.display_name), which comes back with it."""
         agent = await self.roster.controllable(agent_id)
         async with self._start_lock:
             running = await self.herdr.list_agents()
-            name = herdr_name(name, {a.name for a in running if a.pane_id != agent_id})
-            renamed = await self.herdr.rename_agent(agent_id, name)
-            await self.herdr.rename_workspace(agent.workspace_id, name)
-        return await self.roster.detailed(self.roster.summary(renamed))
+            slug = herdr_name(name, {a.name for a in running if a.pane_id != agent_id})
+            label = display_name(name) or slug
+            renamed = await self.herdr.rename_agent(agent_id, slug)
+            await self.herdr.rename_workspace(agent.workspace_id, label)
+        return await self.roster.detailed(self.roster.summary(renamed)), label
 
     async def stop_agent(self, agent_id: str) -> None:
         # After any start under way: a restore's start whose pane closed under it would keep

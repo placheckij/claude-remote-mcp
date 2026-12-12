@@ -524,7 +524,7 @@ def test_start_uses_auto_mode_and_the_default_config(root: Path) -> None:
     assert response.json()["id"] == "w5:p1"
     create = runner.called("workspace", "create")[0]
     assert not any(arg.startswith("CLAUDE_CONFIG_DIR=") for arg in create)
-    assert claude_args(runner) == ["--permission-mode", "auto"]
+    assert claude_args(runner) == ["--permission-mode", "auto", "--name", "probe"]
     assert not runner.called("workspace", "close")
 
 
@@ -595,8 +595,10 @@ def test_start_turns_on_remote_control_named_like_the_agent(root: Path) -> None:
     assert claude_args(runner) == [
         "--permission-mode",
         "auto",
+        "--name",
+        "Probe",
         "--remote-control",
-        "probe",
+        "Probe",
     ]
     # The trust dialog and the policy notice are looked for in one wait.
     probe = runner.called("pane", "wait-output")[0]
@@ -609,7 +611,7 @@ def test_start_turns_on_remote_control_named_like_the_agent(root: Path) -> None:
 def test_start_without_remote_control_passes_no_flag(root: Path) -> None:
     runner = FakeRunner(start_responses(trust_dialog=False))
     assert start_with_remote_control(root, runner, False)["remote_control"] == "off"
-    assert claude_args(runner) == ["--permission-mode", "auto"]
+    assert claude_args(runner) == ["--permission-mode", "auto", "--name", "Probe"]
     assert "--match" in runner.called("pane", "wait-output")[0]
 
 
@@ -624,7 +626,7 @@ def test_remote_control_in_the_claude_args_is_not_passed_twice(
     body = start_with_remote_control(root, runner, asked, claude_args=configured)
     # On for every agent, asked or not: the start says so.
     assert body["remote_control"] == "on"
-    assert claude_args(runner) == [*configured]
+    assert claude_args(runner) == [*configured, "--name", "Probe"]
 
 
 def test_a_start_whose_organization_disables_remote_control_says_so(root: Path) -> None:
@@ -1717,30 +1719,58 @@ def test_with_restore_off_stopping_an_agent_leaves_agents_json_alone(
     assert (agents_file().read_bytes() if agents_file().exists() else None) == before
 
 
-def rename_responses(root: Path, others: list[dict] = ()) -> dict:
-    mine = agent(cwd=str(root / "project"))
+def rename_responses(root: Path, others: list[dict] = (), status: str = "idle") -> dict:
+    mine = agent(cwd=str(root / "project"), status=status)
     return {
         ("agent", "get"): ok({"agent": mine}),
         ("agent", "list"): ok({"agents": [mine, *others]}),
         ("agent", "rename"): ok({"agent": {**mine, "name": "renamed"}}),
         ("workspace", "rename"): ok({"workspace": {"workspace_id": "w1"}}),
         ("agent", "read"): (0, "", ""),
+        ("agent", "prompt"): ok({"agent": mine}),
     }
 
 
-def test_rename_names_the_agent_and_its_workspace_alike(root: Path) -> None:
+def test_rename_keeps_the_name_as_given_for_the_workspace_and_session(
+    root: Path,
+) -> None:
+    # herdr takes only slugs; the workspace label and Claude Code take the name as said.
     runner = FakeRunner(rename_responses(root))
+    response = client(runner, root).patch(
+        "/agents/w1:p1", headers=AUTH, json={"name": "N|Stick/with:me|w7r:p1\n"}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["name"], body["label"], body["session_renamed"]) == (
+        "renamed",
+        "N|Stick/with:me|w7r:p1",
+        True,
+    )
+    assert runner.called("agent", "rename") == [
+        ["agent", "rename", "w1:p1", "n-stick-with-me-w7r-p1"]
+    ]
+    assert runner.called("workspace", "rename") == [
+        ["workspace", "rename", "w1", "N|Stick/with:me|w7r:p1"]
+    ]
+    assert runner.called("agent", "prompt") == [
+        ["agent", "prompt", "w1:p1", "/rename N|Stick/with:me|w7r:p1"]
+    ]
+
+
+@pytest.mark.parametrize("status", ["working", "blocked"])
+def test_rename_leaves_a_busy_or_blocked_session_alone(root: Path, status: str) -> None:
+    # Typed into a working agent it would be queued as a message; into a blocked one, its
+    # Enter would answer the approval.
+    runner = FakeRunner(rename_responses(root, status=status))
     response = client(runner, root).patch(
         "/agents/w1:p1", headers=AUTH, json={"name": "Webapp fix!"}
     )
     assert response.status_code == 200, response.text
-    assert response.json()["name"] == "renamed"
-    assert runner.called("agent", "rename") == [
-        ["agent", "rename", "w1:p1", "webapp-fix"]
-    ]
+    assert response.json()["session_renamed"] is False
     assert runner.called("workspace", "rename") == [
-        ["workspace", "rename", "w1", "webapp-fix"]
+        ["workspace", "rename", "w1", "Webapp fix!"]
     ]
+    assert runner.called("agent", "prompt") == []
 
 
 def test_rename_picks_a_free_name_but_may_keep_its_own(root: Path) -> None:
@@ -2062,8 +2092,48 @@ def test_start_turns_any_name_into_one_herdr_accepts(
     assert response.status_code == 201, response.text
     assert re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", herdr_name)
     assert runner.called("agent", "start")[0][2] == herdr_name
+
+
+def test_start_keeps_the_name_as_given_for_the_workspace_and_session(
+    root: Path,
+) -> None:
+    runner = FakeRunner(start_responses(trust_dialog=False))
+    response = client(runner, root).post(
+        "/agents",
+        headers=AUTH,
+        json={
+            "project": str(root / "project"),
+            "name": "N|Stick/with:me|w7r:p1",
+            "remote_control": True,
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert runner.called("agent", "start")[0][2] == "n-stick-with-me-w7r-p1"
     created = runner.called("workspace", "create")[0]
-    assert created[created.index("--label") + 1] == herdr_name
+    assert created[created.index("--label") + 1] == "N|Stick/with:me|w7r:p1"
+    assert claude_args(runner) == [
+        "--permission-mode",
+        "auto",
+        "--name",
+        "N|Stick/with:me|w7r:p1",
+        "--remote-control",
+        "N|Stick/with:me|w7r:p1",
+    ]
+
+
+@pytest.mark.parametrize("configured", [("--name", "mine"), ("-nmine",)])
+def test_start_names_no_session_the_claude_args_name(
+    root: Path, configured: tuple[str, ...]
+) -> None:
+    # Claude Code takes one name.
+    runner = FakeRunner(start_responses(trust_dialog=False))
+    response = client(runner, root, claude_args=configured).post(
+        "/agents",
+        headers=AUTH,
+        json={"project": str(root / "project"), "name": "Probe"},
+    )
+    assert response.status_code == 201, response.text
+    assert claude_args(runner) == [*configured]
 
 
 def test_start_picks_a_free_name_when_it_is_taken(root: Path) -> None:

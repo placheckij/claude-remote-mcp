@@ -34,7 +34,7 @@ wrong token gets `401 unauthorized`. There are no documentation routes (`/docs`,
 | `POST /agents/{id}/wait` | `agent wait` | a [prompt result](#prompts-and-waits) |
 | `POST /agents/{id}/keys` | `agent send-keys` | `204` |
 | `POST /agents` | `workspace create`, `agent start` | `201`, the agent |
-| `PATCH /agents/{id}` | `agent rename`, `workspace rename` | the agent |
+| `PATCH /agents/{id}` | `agent rename`, `workspace rename`, `agent prompt` | the agent, `label`, `session_renamed` |
 | `DELETE /agents/{id}` | `agent get`, `pane close` | `204` |
 
 **`GET /info`**: `api_version` (2), `bridge_id` (from the state file), `name`
@@ -67,10 +67,12 @@ workspace.
   ASCII letters, digits, `-` and `_`, starting with a letter (else `agent-` goes in front), at
   most 32 characters with a `-2`, `-3`, … suffix when a live agent has it
   (`Webapp fix!` → `webapp-fix`).
-- The agent runs `claude` with `AGENT_BRIDGE_CLAUDE_ARGS`, in a workspace of its own named
-  like it.
-- `remote_control: true` adds `--remote-control <name>`, so the session shows in the Claude
-  app under the agent's name; a later rename doesn't rename the session. When
+- The label is the name as given, case, `|`, `/` and `:` kept, on one line and without
+  leading `-` (`N|Webapp:p1` stays `N|Webapp:p1`). It labels the workspace, and a given name
+  names the session too: `--name <label>`, unless `AGENT_BRIDGE_CLAUDE_ARGS` has `--name`.
+- The agent runs `claude` with `AGENT_BRIDGE_CLAUDE_ARGS`, in a workspace of its own.
+- `remote_control: true` adds `--remote-control <label>`, so the session shows in the Claude
+  app under that name. When
   `AGENT_BRIDGE_CLAUDE_ARGS` already has `--remote-control`, it isn't added again and every
   agent has it.
 - The reply adds `account` and `remote_control` (`on`, `off`, or `blocked` when Claude Code
@@ -81,8 +83,11 @@ workspace.
   `409 trust_refused`) are in [claude-config.md](claude-config.md); `502 agent_not_detected`
   means Claude Code didn't come up, twice.
 
-**`PATCH /agents/{id}`** `{name}`: renames the agent and its workspace, the name made as
-`POST /agents` makes it; a suffix only when another live agent has it.
+**`PATCH /agents/{id}`** `{name}`: renames the agent and its workspace as `POST /agents`
+names them (a suffix only when another live agent has the slug), and types
+`/rename <label>` into its Claude Code, so the Claude app shows the new name. Not while the
+agent works or waits for an approval: the text would be queued as a message, or its Enter
+would answer the approval. The reply is the agent with `label` and `session_renamed`.
 
 **`DELETE /agents/{id}`**: closes the agent's pane and drops it from the saved agents, so a
 restore doesn't bring it back ([agent-restore.md](agent-restore.md)). A pane that isn't an

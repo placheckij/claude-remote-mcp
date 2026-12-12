@@ -2,7 +2,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 
 import pytest
 
-from agent_bridge.names import is_project_name, project_of
+from agent_bridge.names import display_name, is_project_name, project_of
 
 
 @pytest.mark.parametrize(
@@ -68,3 +68,20 @@ def test_projects_of_windows_folders(cwd: str, project: str | None) -> None:
 def test_project_names_are_one_folder_on_any_platform(name: str, valid: bool) -> None:
     # Separators and drive letters of both kinds are refused, whatever the bridge runs on.
     assert is_project_name(name) is valid
+
+
+@pytest.mark.parametrize(
+    ("spoken", "shown"),
+    [
+        ("N|Stick/with:me|w7r:p1", "N|Stick/with:me|w7r:p1"),
+        ("  Webapp\n fix!\t", "Webapp fix!"),
+        ("a\x1b[2Jb\x00c", "a [2Jb c"),
+        ("--name x", "name x"),
+        ("- -", ""),
+        ("Łódź\u2028api", "Łódź api"),
+    ],
+)
+def test_display_names_keep_case_and_punctuation_on_one_line(
+    spoken: str, shown: str
+) -> None:
+    assert display_name(spoken) == shown
