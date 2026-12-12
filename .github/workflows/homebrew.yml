@@ -97,15 +97,19 @@ jobs:
       - name: Audit, install and test the bottle
         run: |
           brew audit --strict --formula "$TAP/agent-bridge"
+          # Also removes the build dependencies, which pouring the bottle must not bring back.
           brew uninstall "$TAP/agent-bridge"
-          brew install bottle/*.bottle.tar.gz
+          # brew installs only by name: from its download cache, checking the bottle's sha256.
+          cp bottle/*.bottle*.tar.gz "$(brew --cache "$TAP/agent-bridge")"
+          brew install "$TAP/agent-bridge"
+          if brew list --versions rust; then echo "::error::the bottle installed rust"; exit 1; fi
           brew test "$TAP/agent-bridge"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: formula
           path: |
             agent-bridge.rb
-            bottle/*.bottle.tar.gz
+            bottle/*.bottle*.tar.gz
           if-no-files-found: error
 
   homebrew-tap:
@@ -134,7 +138,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release upload "agent-bridge-v$VERSION" formula/bottle/*.bottle.tar.gz
+          gh release upload "agent-bridge-v$VERSION" formula/bottle/*.bottle*.tar.gz
           --repo "$GITHUB_REPOSITORY" --clobber
       - name: Push the formula
         working-directory: tap

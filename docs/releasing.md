@@ -87,8 +87,9 @@ publishing, the release workflow calls [homebrew.yml](../.github/workflows/homeb
    formula, nothing is pushed.
 
 If these jobs fail after the package is on PyPI, fix the formula on `main`, then run the
-workflow by hand with the published version; it uses the formula from the branch it runs on,
-and replaces the release's bottle. To build and test without publishing, add
+workflow by hand with the published version; it uses the formula from the branch it runs on.
+If the tap already serves that version, the bottle is a rebuild (`.bottle.1.tar.gz`), which
+`brew upgrade` installs. To build and test without publishing, add
 `-f publish=false`; that run needs no environment change.
 The `homebrew-tap` environment deploys only from `agent-bridge-v*` tags, so allow `main` for
 the run and remove it afterwards:
