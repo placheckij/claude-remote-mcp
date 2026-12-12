@@ -1,7 +1,6 @@
 """start_agent: a new agent in a project folder on an agent host."""
 
 import posixpath
-import re
 from pathlib import PureWindowsPath
 from typing import Annotated
 
@@ -47,7 +46,9 @@ class StartAgent(Operation):
         name: Annotated[
             str | None,
             Field(
-                description='Short agent name, any words; turned into a slug like "my-agent". Defaults to the folder name.'
+                min_length=1,
+                max_length=200,
+                description='Short agent name, as the user said or typed it. The workspace and the Claude Code session (what the Claude app shows) keep it as given, case, "|", "/" and ":" too; herdr\'s agent name becomes a slug like "my-agent". Defaults to the folder name, with the session left unnamed.',
             ),
         ] = None,
         account: Annotated[
@@ -90,13 +91,12 @@ class StartAgent(Operation):
                 return Reply(found)
             target, unasked = found
         await fleet.usable_now(target)
-        # Names come from speech ("my agent"), so they go as a slug; agent-bridge names an
-        # unnamed agent after its folder.
-        agent_name = _safe_name(name) if name else None
+        # As said: agent-bridge makes herdr's slug, and names an unnamed agent after its
+        # folder.
         agent = await self.act(
             target.start_agent(
                 project=project,
-                name=agent_name,
+                name=name,
                 account=account,
                 remote_control=remote_control,
                 timeout=budget.remaining(),
@@ -155,9 +155,3 @@ class StartAgent(Operation):
 def _is_absolute(project: str) -> bool:
     """An absolute path on any host: /srv/app, C:\\work\\app or \\\\server\\share."""
     return posixpath.isabs(project) or PureWindowsPath(project).is_absolute()
-
-
-def _safe_name(value: str) -> str:
-    return (
-        re.sub(r"[^\w.-]+", "-", value.strip()).strip("-.")[:64].strip("-.") or "agent"
-    )

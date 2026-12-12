@@ -18,6 +18,7 @@ from mcp_gateway.bridge.models import (
     Info,
     Output,
     PromptResult,
+    RenamedAgent,
     StartedAgent,
 )
 
@@ -37,6 +38,7 @@ __all__ = [
     "Info",
     "Output",
     "PromptResult",
+    "RenamedAgent",
     "StartedAgent",
     "ask_info",
 ]

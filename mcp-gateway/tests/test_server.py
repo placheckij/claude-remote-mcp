@@ -373,6 +373,17 @@ def test_rename_agent_refuses_empty_and_absurdly_long_names(
     assert is_error and fake.requests == []
 
 
+@pytest.mark.parametrize("name", ["", "x" * 201])
+def test_start_agent_refuses_empty_and_absurdly_long_names(
+    client: GatewayClient, fake: FakeAgentBridge, name: str
+) -> None:
+    # As agent-bridge would: it takes 1 to 200 characters.
+    is_error, _ = call_tool(
+        client, "start_agent", project="webapp", name=name, sender="owner"
+    )
+    assert is_error and fake.requests == []
+
+
 def test_send_prompt_says_a_blocked_agent_needs_an_answer_first(
     client: GatewayClient,
 ) -> None:

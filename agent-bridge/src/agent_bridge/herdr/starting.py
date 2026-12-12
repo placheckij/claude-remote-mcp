@@ -24,10 +24,12 @@ async def start_agent(
     *,
     timeout_ms: int = 60_000,
     notice: str | None = None,
+    label: str | None = None,
 ) -> Started:
-    """Create a workspace in `cwd` and start Claude Code in its root pane. With `notice`,
-    also say whether Claude Code showed that text while the trust dialog was looked for."""
-    created = await herdr.create_workspace(cwd, name, env)
+    """Create a workspace in `cwd`, labelled `label` (by default `name`), and start Claude
+    Code in its root pane. With `notice`, also say whether Claude Code showed that text
+    while the trust dialog was looked for."""
+    created = await herdr.create_workspace(cwd, label or name, env)
     workspace_id = created.workspace.workspace_id
     pane_id = created.root_pane.pane_id
     untrusted = HerdrError(

@@ -55,6 +55,15 @@ class StartedAgent(AgentSummary):
     remote_control: Literal["on", "off", "blocked"]
 
 
+class RenamedAgent(AgentSummary):
+    # The name as given (names.display_name): the workspace's label, and the session's when
+    # session_renamed.
+    label: str
+    # Whether `/rename` was typed into its Claude Code; not while it works or waits for an
+    # approval, where the text would be queued or the Enter would answer the approval.
+    session_renamed: bool
+
+
 class Output(BaseModel):
     text: str
     truncated: bool

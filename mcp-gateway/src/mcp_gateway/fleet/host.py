@@ -13,6 +13,7 @@ from mcp_gateway.bridge import (
     Info,
     Output,
     PromptResult,
+    RenamedAgent,
     StartedAgent,
 )
 from mcp_gateway.fleet import ids
@@ -162,7 +163,7 @@ class AgentHandle:
     async def details(self) -> AgentDetails:
         return _shown(self.host, await self._bridge.get_agent(self.bare))
 
-    async def rename(self, name: str) -> Agent:
+    async def rename(self, name: str) -> RenamedAgent:
         return _shown(self.host, await self._bridge.rename_agent(self.bare, name))
 
     async def stop(self) -> None:

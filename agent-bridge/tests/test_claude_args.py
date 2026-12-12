@@ -114,7 +114,15 @@ def test_a_short_flag_with_its_value_attached():
     assert clean_args([f"-r{UUID}", "--model", "haiku"]) == ["--model", "haiku"]
     assert session_id_in([f"-r{UUID}"]) == UUID
     assert picks_session([f"-r{UUID}"]) is True
-    assert clean_args(["-nwebapp", "-c"]) == ["-nwebapp"]
+    assert clean_args(["-dapi", "-nwebapp", "-c"]) == ["-dapi"]
+
+
+def test_drops_the_session_name_a_resume_would_reset():
+    # A resumed conversation keeps the name a later /rename gave it; --name would undo that.
+    assert clean_args(["--name", "N|x", "-n", "y", "--name=z", "--model", "haiku"]) == [
+        "--model",
+        "haiku",
+    ]
 
 
 def test_a_forked_session_has_no_known_id():

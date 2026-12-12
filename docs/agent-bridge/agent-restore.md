@@ -15,9 +15,10 @@ Restoring needs the herdr version named in
   workspace of its own.
 - Its account: the `CLAUDE_CONFIG_DIR` it ran with. If that couldn't be read, the account
   its folder would get now (see [Claude config](claude-config.md)).
-- Its arguments, without the session flags, `--print`, `--worktree`, `--from-pr`,
+- Its arguments, without the session flags, `--name`, `--print`, `--worktree`, `--from-pr`,
   `--teleport`, `--cloud`, a prompt typed on the command line, or an unknown flag followed
-  by a word (it may be a prompt).
+  by a word (it may be a prompt). The resumed conversation keeps its session name, also
+  one a later `/rename` gave it.
 - Its conversation: `--resume <session id>`. An agent never prompted has no conversation
   yet, so it starts fresh under the same `--session-id`. An agent with no known session id
   gets `--continue`, unless another saved agent shares its folder and account; then it

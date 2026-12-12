@@ -35,6 +35,16 @@ def project_of(cwd: str | None, roots: Sequence[PurePath]) -> str | None:
     return "/".join(closest)
 
 
+def display_name(spoken: str) -> str:
+    """`spoken` as the workspace label and the Claude Code session name show it, case,
+    "|", "/" and ":" kept: on one line (a newline would end a typed `/rename` early), runs
+    of whitespace and control characters made one space, and without leading "-" (herdr
+    and Claude Code would read it as an option). Empty when nothing is left."""
+    spaced = "".join(" " if unicodedata.category(c) == "Cc" else c for c in spoken)
+    one_line = " ".join(spaced.split())
+    return one_line.lstrip("- ")
+
+
 # herdr's rule for agent names: lower-case ASCII, starting with a letter, at most 32 long.
 HERDR_NAME_MAX = 32
 

@@ -40,7 +40,7 @@ output, questions and approvals is in [agent-bridge/http-api.md](agent-bridge/ht
 | `wait_for_agent` | keeps waiting for an agent still working | read-only |
 | `answer_agent` | answers a blocked agent's question with key presses | destructive |
 | `start_agent` | starts a new agent in a project folder | action |
-| `rename_agent` | renames an agent and its herdr workspace | action, idempotent |
+| `rename_agent` | renames an agent, its herdr workspace and its Claude Code session | action, idempotent |
 | `stop_agent` | stops an agent and closes its pane | destructive, idempotent |
 
 Every tool sets all four MCP hints (read-only, destructive, idempotent, open-world; none is
@@ -272,7 +272,7 @@ to check with `agent_details` before answering again.
 |---|---|
 | `project` | required; one folder name in agent-bridge's allowed roots (`webapp`), or an absolute path on the host |
 | `host` | the host to start on; needed for an absolute path when there are several hosts |
-| `name` | any words, made into a slug; defaults to the folder's name |
+| `name` | 1 to 200 characters, as said or typed; defaults to the folder's name |
 | `account` | the Claude account, e.g. `work`; by default the one set up for the folder |
 | `remote_control` | start with Claude Code's Remote Control; default `true` |
 
@@ -281,17 +281,23 @@ The gateway passes `project` on as it is; agent-bridge resolves and checks it. W
 starts on the one that does. When several do, the reply names them and asks which; when one
 or none does, it also names the hosts it couldn't ask.
 
+The gateway passes `name` on as it is. herdr's agent name becomes a slug; the workspace, the
+Claude Code session and Remote Control keep the name as given, case, `|`, `/` and `:` too
+(see [http-api.md](agent-bridge/http-api.md)). Without `name` the session is left unnamed.
+
 The reply starts `Started`, or `Started on the <account> account:` when agent-bridge names
-the account, then gives the agent line. Remote Control that agent-bridge turns on is named
-like the agent at start; a later rename doesn't reach it. The reply says when Remote Control
+the account, then gives the agent line. The reply says when Remote Control
 ended up off (the organization doesn't allow it) or on though not asked (the host turns it
 on for every agent). agent-bridge refuses a start, for example when too many agents already
 run, the folder is not allowed or the account is unknown.
 
 ### rename_agent
 
-Takes `agent_id` and `name`, any words. agent-bridge turns the name into a slug (see
-[http-api.md](agent-bridge/http-api.md)), and the reply gives the name it got. During a slow
+Takes `agent_id` and `name`, as said or typed. Names go as with `start_agent`; the Claude
+Code session is renamed with `/rename`, but not while the agent works or waits for an
+approval (see [http-api.md](agent-bridge/http-api.md)). The reply gives the name and
+herdr's slug, `Renamed w1:p1 to "N|Webapp:p1" (herdr name n-webapp-p1).`, and says when the
+session kept its old name. During a slow
 start or a restore, the call can fail because the host didn't answer in time though the
 rename still happens. Check with `list_agents` before renaming again.
 

@@ -13,6 +13,7 @@ from agent_bridge.agents.models import (
     MessageType,
     Output,
     Prompted,
+    RenamedAgent,
     StartedAgent,
 )
 from agent_bridge.screen import ApprovalPrompt
@@ -32,6 +33,7 @@ __all__ = [
     "PromptRequest",
     "PromptResult",
     "RenameRequest",
+    "RenamedAgent",
     "StartRequest",
     "StartedAgent",
     "WaitRequest",
@@ -143,12 +145,13 @@ class KeysRequest(BaseModel):
 class StartRequest(BaseModel):
     # A folder name under an allowed root, or an absolute path.
     project: ArgvText = Field(min_length=1)
-    # Any spoken name; it's turned into one herdr accepts (names.herdr_name). By default
-    # the folder's name.
+    # Any spoken name; herdr gets a slug of it (names.herdr_name), the workspace and the
+    # Claude Code session the name as given (names.display_name). By default the folder's
+    # name, and the session is left unnamed.
     name: str | None = Field(default=None, min_length=1, max_length=200)
     # One of AGENT_BRIDGE_ACCOUNTS, any case; by default the one for the folder.
     account: str | None = Field(default=None, min_length=1, max_length=64)
-    # Start with Claude Code's Remote Control, named like the agent. Off when left out, as
+    # Start with Claude Code's Remote Control, named like the session. Off when left out, as
     # gateways from before it expect.
     remote_control: bool = False
 

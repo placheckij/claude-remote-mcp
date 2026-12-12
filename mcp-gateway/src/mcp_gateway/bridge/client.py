@@ -15,6 +15,7 @@ from mcp_gateway.bridge.models import (
     Info,
     Output,
     PromptResult,
+    RenamedAgent,
     StartedAgent,
 )
 from mcp_gateway.infra.time_budget import START_TIMEOUT_S, WAIT_MARGIN_S
@@ -196,9 +197,9 @@ class AgentBridge:
         agent = await self._request("POST", "/agents", json=body, timeout=timeout)
         return _parsed(StartedAgent, agent)
 
-    async def rename_agent(self, agent_id: str, name: str) -> Agent:
+    async def rename_agent(self, agent_id: str, name: str) -> RenamedAgent:
         agent = await self._request("PATCH", f"/agents/{agent_id}", json={"name": name})
-        return _parsed(Agent, agent)
+        return _parsed(RenamedAgent, agent)
 
     async def stop_agent(self, agent_id: str) -> None:
         await self._request("DELETE", f"/agents/{agent_id}")
