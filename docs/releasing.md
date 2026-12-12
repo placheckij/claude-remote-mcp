@@ -84,10 +84,16 @@ publishing, the release workflow calls [homebrew.yml](../.github/workflows/homeb
    environment). If the tap already has that formula, nothing is pushed.
 
 If these jobs fail after the package is on PyPI, fix the formula on `main`, then run the
-workflow by hand with the published version; it uses the formula from the branch it runs on:
+workflow by hand with the published version; it uses the formula from the branch it runs on.
+The `homebrew-tap` environment deploys only from `agent-bridge-v*` tags, so allow `main` for
+the run and remove it afterwards:
 
 ```sh
+gh api -X POST repos/placheckij/claude-remote-mcp/environments/homebrew-tap/deployment-branch-policies \
+  -f name=main -f type=branch --jq .id
 gh workflow run homebrew.yml --ref main -f version=1.2.0
+# once the run has pushed the formula, with the id printed above:
+gh api -X DELETE repos/placheckij/claude-remote-mcp/environments/homebrew-tap/deployment-branch-policies/<id>
 ```
 
 mcp-gateway has no Homebrew formula.
