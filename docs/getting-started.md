@@ -25,8 +25,9 @@ check, and hands-free voice use. How the pieces fit together is in
 - **A Claude account** with custom connectors: every plan has them (Free allows one; on
   Team and Enterprise an Owner adds it).
 
-The tested versions of each piece are in the component READMEs:
-[mcp-gateway](../mcp-gateway/README.md) and [agent-bridge](../agent-bridge/README.md).
+The tested versions of each piece are in the install docs:
+[mcp-gateway](mcp-gateway/install.md#before-you-start) and
+[agent-bridge](agent-bridge/install.md#before-you-start).
 
 ## 1. Pick a hostname on Cloudflare
 

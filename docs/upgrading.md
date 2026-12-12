@@ -50,11 +50,16 @@ the service runs, use `sudo mcp-gateway --version`. Setup keeps the following:
 It doesn't keep `PORT` or `TUNNEL_NAME`, so if you changed either one, pass it again.
 Setup rewrites the env file, so it drops any other lines you added to it.
 
+A cloudflared that setup installed updates through apt (`sudo apt upgrade`); one already on
+the `PATH` updates however it was installed. Either way the tunnel service runs with
+`--no-autoupdate`.
+
 On a gateway set up from a checkout with `mcp-gateway/deploy/setup.sh`, install the
 package with `uv tool install claude-remote-mcp-gateway`. Then run
 `~/.local/bin/mcp-gateway setup` with that full path, because `mcp-gateway` may still be
-the old install, which has no `setup`. It keeps the settings, state and tunnel, and the
-checkout isn't used after that. See [mcp-gateway/operations.md](mcp-gateway/operations.md)
+the old install, which has no `setup`. It keeps the settings, state and tunnel, and once
+the gateway answers from `/opt/mcp-gateway`, removes the old install in
+`/opt/claude-remote-mcp`; the checkout isn't used after that. See [mcp-gateway/operations.md](mcp-gateway/operations.md)
 for the gateway's other maintenance tasks.
 
 ## Agent hosts
@@ -104,6 +109,19 @@ config had. It refuses, and starts agent-bridge again, while another program sti
 from the install. If the upgrade fails and the old version is still installed, it sets up
 the old version again. To let an agent upgrade the host, allow it exactly the command
 above.
+
+On a host running agent-bridge 1.1.0 or earlier, that version's `upgrade` doesn't take the
+status line relay out, so with Claude Code sessions open it almost always refuses, naming
+the `agent-bridge-statusline` processes. To upgrade anyway:
+
+1. In each `settings.json` whose `statusLine.command` is
+   `…\.local\bin\agent-bridge-statusline.exe --then <value>`, note that command, then
+   replace it with the one it wraps: `<value>` decoded from URL-safe base64.
+2. Wait until `Get-Process agent-bridge-statusline -ErrorAction SilentlyContinue` shows
+   nothing; Claude Code picks up the change within seconds.
+3. Run the upgrade above.
+4. Put each noted `statusLine.command` back where setup hasn't: setup restores the relay
+   only in the agents' configs it manages, not in `~\.claude`.
 
 To upgrade by hand, stop agent-bridge first. Otherwise `uv tool upgrade` fails and leaves
 the package half removed.

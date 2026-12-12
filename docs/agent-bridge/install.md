@@ -8,6 +8,15 @@ by hand.
 
 ## Before you start
 
+| | |
+|---|---|
+| OS | macOS, Linux or Windows (natively), wherever [herdr](https://github.com/herdrdev/herdr) runs. Tested on macOS 27.2 (Apple silicon), Ubuntu 26.04 LTS (x86_64, systemd 259) and Windows 11 25H2 (Windows PowerShell 5.1). The service needs launchd on macOS, systemd user units on Linux, and Windows 10 version 1809 or later. |
+| herdr | 0.8.0 or newer (tested with 0.8.0 and 0.9.5; [restoring agents](agent-restore.md) only with 0.9.5). Its server must be running for the same user: it is whenever herdr is open, and keeps running after you detach; setup starts it at boot or login. |
+| Claude Code | the `claude` CLI, installed and logged in for that user |
+| Python | 3.11+, via [uv](https://docs.astral.sh/uv/) (uv installs it if needed); on Windows, uv 0.12.4 or newer, as older ones install a windowless agent-bridge that opens a console window |
+| Network | reachable from the gateway host on one TCP port (default 8765), and able to reach the gateway on its port (8766) to enroll and, at every start, to report its address. Nothing is exposed to the internet. |
+| Always on | the agents and agent-bridge only answer while the host is awake and, on macOS and Windows, the user is logged in: see keeping the host available on [macOS](macos.md#keeping-the-mac-available), [Linux](linux.md#keeping-the-host-available) and [Windows](windows.md#keeping-the-host-available) |
+
 - herdr is installed on the agent host.
 - The agent host has a fixed LAN address (a DHCP reservation on the router): agent-bridge
   listens on the address setup records, and won't start once the host has another.
@@ -35,8 +44,8 @@ It asks only for what isn't installed yet, in this order:
 1. The folders agents may start in (`AGENT_BRIDGE_ALLOWED_ROOTS`), default `~/Projects`.
 2. This host's name in agent ids (`AGENT_BRIDGE_NAME`, as in `mac/w1:p1`), default made
    from the hostname.
-3. A port, only when another program holds 8765; it names that program and offers a free
-   port.
+3. A port, only when another program holds 8765 (or, on Windows, Windows keeps it for
+   Hyper-V or WSL); it names that and offers a free port.
 4. Once, folder trust: a separate Claude config for the agents (default
    `~/.claude-agents`), then a trust root (default the first allowed folder). Answer `-`
    at the config question to skip both. If the config has no login yet, setup says at the
