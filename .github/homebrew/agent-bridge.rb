@@ -1,5 +1,6 @@
 # The formula placheckij/homebrew-tap serves. Each release (homebrew.yml) sets its url and
-# sha256, adds the Python dependencies as resources, and pushes the result to the tap.
+# sha256, adds the Python dependencies as resources and the bottle block, and pushes the
+# result to the tap.
 class AgentBridge < Formula
   include Language::Python::Virtualenv
 
@@ -15,7 +16,8 @@ class AgentBridge < Formula
   depends_on "python@3.13"
 
   def install
-    # One install per Mac. HOME is a temporary folder while brew builds.
+    # One install per Mac. HOME is a temporary folder while brew builds. Only a build from
+    # source runs this; after a bottle, agent-bridge setup refuses a second install.
     link = "#{Etc.getpwuid.dir}/.local/bin/agent-bridge"
     if File.exist?(link)
       # uv tool's link, or pipx's: pipx keeps its virtualenvs in a pipx folder.

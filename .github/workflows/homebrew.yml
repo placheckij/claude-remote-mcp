@@ -1,8 +1,9 @@
 name: Homebrew tap
 
-# Builds the agent-bridge formula for a version already on PyPI and pushes it to
-# placheckij/homebrew-tap. release.yml calls it after publishing; run it by hand to put a
-# published version in the tap again, with the formula from the branch it runs on.
+# Builds the agent-bridge formula and its bottle for a version already on PyPI, attaches the
+# bottle to that version's GitHub Release and pushes the formula to placheckij/homebrew-tap.
+# release.yml calls it after publishing; run it by hand to put a published version in the tap
+# again, with the formula from the branch it runs on.
 on:
   workflow_call:
     inputs:
@@ -16,35 +17,50 @@ on:
         description: The agent-bridge version on PyPI, such as 1.2.0.
         required: true
         type: string
+      publish:
+        description: Attach the bottle and push the formula; off builds and tests only.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
-  # Builds the Homebrew formula for the published sdist and installs, tests and audits it.
-  # No secrets here: installing runs the build scripts of every Python dependency.
+  # Builds the Homebrew formula for the published sdist, then its bottle, and installs, tests
+  # and audits both. No secrets here: building runs the build scripts of every Python
+  # dependency. The bottle is arm64 only: Homebrew has no Intel bottles of python@3.13, so an
+  # Intel Mac builds from source either way. It is built on the oldest macOS that python@3.13
+  # has bottles for, and Homebrew pours it on newer ones too.
   homebrew-formula:
-    runs-on: macos-latest
+    runs-on: macos-15
     env:
       TAP: placheckij/tap
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Point the formula at the sdist on PyPI
+      - name: Check the version
+        id: version
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           version="${INPUT_VERSION#agent-bridge-v}"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a version: $INPUT_VERSION"; exit 1; }
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - name: Point the formula at the sdist on PyPI
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
           # PyPI's JSON API can lag the upload for a while.
           for attempt in $(seq 30); do
-            sdist="$(curl -fsS "https://pypi.org/pypi/claude-remote-mcp-agent-bridge/$version/json" \
+            sdist="$(curl -fsS "https://pypi.org/pypi/claude-remote-mcp-agent-bridge/$VERSION/json" \
               | jq -c '.urls[] | select(.packagetype == "sdist")' || true)"
             [ -n "$sdist" ] && break
             sleep 10
           done
-          [ -n "$sdist" ] || { echo "::error::PyPI has no sdist of $version"; exit 1; }
+          [ -n "$sdist" ] || { echo "::error::PyPI has no sdist of $VERSION"; exit 1; }
           url="$(jq -r .url <<<"$sdist")"
           sha256="$(jq -r .digests.sha256 <<<"$sdist")"
           # Only the formula's own url and sha256 are indented by two spaces.
@@ -53,30 +69,56 @@ jobs:
           grep -qF "$url" .github/homebrew/agent-bridge.rb
       - name: Add the Python dependencies as resources
         run: |
-          brew tap-new "$TAP" --no-git
+          # The tap's own clone, so brew bottle --merge can compare with the formula it serves.
+          brew tap "$TAP"
           brew trust --tap "$TAP"
-          formula="$(brew --repository "$TAP")/Formula/agent-bridge.rb"
-          cp .github/homebrew/agent-bridge.rb "$formula"
+          cp .github/homebrew/agent-bridge.rb "$(brew --repository "$TAP")/Formula/agent-bridge.rb"
           # The release is minutes old; its dependencies still wait out Homebrew's cooldown.
           brew update-python-resources --ignore-main-package-cooldown "$TAP/agent-bridge"
-          cp "$formula" agent-bridge.rb
-      - name: Audit, install and test
+      - name: Audit, build and test
         run: |
           brew audit --strict --formula "$TAP/agent-bridge"
-          brew install --build-from-source "$TAP/agent-bridge"
+          brew install --build-bottle "$TAP/agent-bridge"
+          brew test "$TAP/agent-bridge"
+      - name: Bottle
+        env:
+          ROOT_URL: https://github.com/${{ github.repository }}/releases/download/agent-bridge-v${{ steps.version.outputs.version }}
+        run: |
+          mkdir bottle
+          cd bottle
+          brew bottle --json --root-url="$ROOT_URL" "$TAP/agent-bridge"
+          brew bottle --merge --write --no-commit ./*.bottle.json
+          # brew bottle names the file with --; the formula downloads it by its filename.
+          jq -r '.[].bottle.tags[] | [.local_filename, .filename] | @tsv' ./*.bottle.json \
+            | while IFS=$'\t' read -r local name; do mv "$local" "$name"; done
+          rm ./*.bottle.json
+          cp "$(brew --repository "$TAP")/Formula/agent-bridge.rb" ../agent-bridge.rb
+          grep -qF "root_url \"$ROOT_URL\"" ../agent-bridge.rb
+      - name: Audit, install and test the bottle
+        run: |
+          brew audit --strict --formula "$TAP/agent-bridge"
+          brew uninstall "$TAP/agent-bridge"
+          brew install bottle/*.bottle.tar.gz
           brew test "$TAP/agent-bridge"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: formula
-          path: agent-bridge.rb
+          path: |
+            agent-bridge.rb
+            bottle/*.bottle.tar.gz
           if-no-files-found: error
 
   homebrew-tap:
     needs: homebrew-formula
+    if: inputs.publish != false
     runs-on: ubuntu-latest
     # HOMEBREW_TAP_DEPLOY_KEY: the private half of a deploy key that can write to
     # placheckij/homebrew-tap only.
     environment: homebrew-tap
+    permissions:
+      contents: write # the bottle on this repository's release
+    env:
+      VERSION: ${{ needs.homebrew-formula.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,9 +129,14 @@ jobs:
         with:
           name: formula
           path: formula/
-      - name: Push the formula
+      # Before the formula, so the tap never points at a bottle that isn't there.
+      - name: Attach the bottle to the release
         env:
-          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release upload "agent-bridge-v$VERSION" formula/bottle/*.bottle.tar.gz
+          --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Push the formula
         working-directory: tap
         run: |
           mkdir -p Formula
@@ -101,5 +148,5 @@ jobs:
           fi
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "agent-bridge ${INPUT_VERSION#agent-bridge-v}"
+            commit -m "agent-bridge $VERSION"
           git push
