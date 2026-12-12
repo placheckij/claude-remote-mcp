@@ -54,6 +54,16 @@ A cloudflared that setup installed updates through apt (`sudo apt upgrade`); one
 the `PATH` updates however it was installed. Either way the tunnel service runs with
 `--no-autoupdate`.
 
+A gateway installed with uv from git (a branch or a commit) stays on git with
+`uv tool upgrade`, and `uv tool install claude-remote-mcp-gateway@latest` keeps a git
+build whose version matches the release. To switch it to the published package, reinstall
+it, then run setup:
+
+```sh
+uv tool install --reinstall claude-remote-mcp-gateway
+mcp-gateway setup
+```
+
 On a gateway set up from a checkout with `mcp-gateway/deploy/setup.sh`, install the
 package with `uv tool install claude-remote-mcp-gateway`. Then run
 `~/.local/bin/mcp-gateway setup` with that full path, because `mcp-gateway` may still be
