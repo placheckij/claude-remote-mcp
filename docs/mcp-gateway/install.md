@@ -12,6 +12,19 @@ On any other system, see [Installing mcp-gateway by hand](install-by-hand.md).
 
 ## Before you start
 
+mcp-gateway itself runs anywhere Python 3.11+ runs; it is tested on Linux and macOS, and
+Windows should work but is untested.
+
+| | |
+|---|---|
+| Hardware | One small Python process plus cloudflared: a single-board computer, a small home server, a VPS or an agent host is enough. 64-bit recommended. A VPS needs a route to each agent-bridge, e.g. over a VPN; a VPN address can't [enroll](../enrollment.md#who-may-enroll), so add such a host with `bridges add` |
+| Software | [uv](https://docs.astral.sh/uv/) (installs Python 3.11+ itself if needed); [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/), which setup installs if none is on the `PATH` |
+| Network | Outbound HTTPS to Cloudflare and a route to each agent-bridge's URL. No port is opened to the internet |
+| Accounts | A Cloudflare account (below); a Claude plan with custom connectors (all plans have them; Free allows one, and on Team and Enterprise an Owner adds it) |
+| Always on | The connector only works while the gateway host is up |
+
+For `mcp-gateway setup`:
+
 - **A Debian-based Linux with systemd** (e.g. Debian 12+, Ubuntu 22.04+). Elsewhere
   `mcp-gateway setup` refuses to run. It shares the host with other services:
   - mcp-gateway listens on port 8766 on every interface. If another process holds the

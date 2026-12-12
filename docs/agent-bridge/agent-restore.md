@@ -6,8 +6,8 @@ back, starts them again: each in its folder, on its Claude account, with its arg
 resuming its conversation. This page says what comes back, what doesn't, and how to prepare
 for a restart. The exact decision rules close the page.
 
-Restoring needs the herdr version named in the
-[agent-bridge requirements](../../agent-bridge/README.md).
+Restoring needs the herdr version named in
+[Install](install.md#before-you-start).
 
 ## What comes back
 

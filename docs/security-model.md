@@ -38,7 +38,8 @@ In order, from the outside in:
    routes ([03](#03-lan-to-gateway)) to loopback callers only, where cloudflared calls
    from; anyone else gets `404`.
 4. **OAuth access token.** Every `/mcp` request needs `Authorization: Bearer <token>`
-   with an unexpired access token the gateway issued.
+   with an unexpired access token the gateway issued. Each refusal is logged with the
+   request's headers, secrets redacted.
 5. **Host and Origin.** `/mcp` accepts only `MCP_GATEWAY_PUBLIC_HOST` (or `localhost`
    and `127.0.0.1` with a port) as `Host` (`421` otherwise), and only
    `https://claude.ai` or `https://claude.com` as `Origin`, or none (`403` otherwise).

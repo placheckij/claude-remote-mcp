@@ -67,8 +67,15 @@ workspace.
   ASCII letters, digits, `-` and `_`, starting with a letter (else `agent-` goes in front), at
   most 32 characters with a `-2`, `-3`, … suffix when a live agent has it
   (`Webapp fix!` → `webapp-fix`).
-- The reply adds `account` and `remote_control` (`on`, `off`, or `blocked` when the account's
-  organization turns Remote Control off).
+- The agent runs `claude` with `AGENT_BRIDGE_CLAUDE_ARGS`, in a workspace of its own named
+  like it.
+- `remote_control: true` adds `--remote-control <name>`, so the session shows in the Claude
+  app under the agent's name; a later rename doesn't rename the session. When
+  `AGENT_BRIDGE_CLAUDE_ARGS` already has `--remote-control`, it isn't added again and every
+  agent has it.
+- The reply adds `account` and `remote_control` (`on`, `off`, or `blocked` when Claude Code
+  showed "Remote Control is disabled by your organization's policy" within the 5 s the
+  start watches for the trust dialog; the agent then runs without it).
 - Refused with `409 agent_limit_reached` when herdr already runs `AGENT_BRIDGE_MAX_AGENTS`
   agents, in any folder, started by hand too. Folder-trust refusals (`409 folder_not_trusted`,
   `409 trust_refused`) are in [claude-config.md](claude-config.md); `502 agent_not_detected`

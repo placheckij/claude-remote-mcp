@@ -3,8 +3,8 @@
 On Windows, agent-bridge runs as a scheduled task in your own logon session, where herdr's
 server runs. [`agent-bridge setup`](install.md) installs everything on this page; read on
 for what it sets up, where the files are, how to run the tasks yourself and how to keep the
-host available. Requirements and tested versions are in the
-[agent-bridge README](../../agent-bridge/README.md).
+host available. Requirements and tested versions are in
+[Install](install.md#before-you-start).
 
 ## The scheduled tasks
 
@@ -56,7 +56,12 @@ Both agent-bridge folders are per-user, so nothing else restricts who reads the 
 state files. Setup prefers herdr's own `herdr.exe` path over the one on `PATH`: herdr's
 installer links that folder to the current release, while `PATH` names one release's
 folder, so the setting follows `herdr update`. The log holds a line for each start, one per
-request, and `start-herdr`'s lines; [configuration](configuration.md) lists every setting.
+request, and `start-herdr`'s lines. It is moved to `agent-bridge.log.1` also while
+agent-bridge runs; while another program has it open, such as `Get-Content -Wait`, that
+waits until it lets go. [configuration](configuration.md) lists every setting.
+
+Setup stops a running agent-bridge before it registers the task again; a setup that stops
+after that puts the task back as it was.
 
 ## Restart, stop, start
 

@@ -40,7 +40,7 @@ CREDENTIALS="$CF_DIR/$TUNNEL_NAME.json"
 TUNNEL_CONFIG="$CF_DIR/$TUNNEL_NAME.yml"
 TUNNEL_SERVICE="cloudflared-$TUNNEL_NAME"
 # The MCP endpoint and the OAuth sign-in: its metadata, registration, the sign-in page,
-# tokens and revocation. Keep in sync with mcp-gateway/README.md.
+# tokens and revocation. Keep in sync with docs/mcp-gateway/install-by-hand.md.
 INGRESS_PATH='^/(mcp|authorize|login|token|register|revoke|\.well-known/oauth-(authorization-server|protected-resource/mcp))$'
 
 log() { printf '\n==> %s\n' "$*"; }
@@ -61,7 +61,7 @@ env_value() { # env_value KEY: KEY's value in $ENV_FILE, or nothing
 
 [[ $EUID -eq 0 ]] || die "run with sudo"
 if ! command -v apt-get >/dev/null || ! command -v systemctl >/dev/null; then
-  die "this script needs a Debian-based Linux with systemd; see mcp-gateway/README.md to install by hand"
+  die "this script needs a Debian-based Linux with systemd; see docs/mcp-gateway/install-by-hand.md to install by hand"
 fi
 [[ $# -ge 2 && $1 =~ ^3\.[0-9]+$ ]] || die "run it with: mcp-gateway setup (uv tool install claude-remote-mcp-gateway)"
 PYTHON_VERSION=$1
