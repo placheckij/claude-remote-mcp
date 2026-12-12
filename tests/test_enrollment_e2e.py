@@ -323,10 +323,10 @@ def test_the_tunnel_gets_through_with_the_callers_address(
 
 
 def test_the_setup_scripts_start_the_gateway_without_proxy_headers() -> None:
-    root = Path(__file__).parent.parent / "mcp-gateway"
+    repo = Path(__file__).parent.parent
     for path in (
-        root / "src" / "mcp_gateway" / "deploy" / "setup.sh",
-        root / "README.md",
+        repo / "mcp-gateway" / "src" / "mcp_gateway" / "deploy" / "setup.sh",
+        repo / "docs" / "mcp-gateway" / "install-by-hand.md",
     ):
         starts = [
             line

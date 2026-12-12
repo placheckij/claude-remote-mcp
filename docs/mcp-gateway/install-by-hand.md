@@ -64,7 +64,10 @@ Start it in the folder that holds `.env`, if you use one:
   `oauth.json` only at startup, so a second process would refuse the first one's tokens
   and overwrite them. On Linux and macOS the running gateway locks the state
   folder, and a second process there stops at startup with *Another mcp-gateway process
-  is using …*. On Windows nothing stops a second one.
+  is using …*. With `--workers`, uvicorn then stops them all and exits with status 0, so
+  the service manager sees a clean stop, not a failure (systemd's `Restart=on-failure`
+  doesn't restart it); the message is in the log. On Windows nothing stops a second one,
+  and nowhere does the lock catch a second instance on another host.
 
 Keep it running with your system's service manager (systemd, launchd, NSSM, …), and
 restart it on failure. A systemd unit, with `<dir>` = `/opt/mcp-gateway`, the server's
