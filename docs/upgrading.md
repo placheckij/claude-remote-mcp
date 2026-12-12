@@ -48,7 +48,9 @@ the service runs, use `sudo mcp-gateway --version`. Setup keeps the following:
 - the existing tunnel
 
 It doesn't keep `PORT` or `TUNNEL_NAME`, so if you changed either one, pass it again.
-Setup rewrites the env file, so it drops any other lines you added to it.
+Setup rewrites the env file, so it drops any other lines you added to it. As on a first
+install, it also opens a 30-minute [enrollment](enrollment.md) window and prints its
+string; hosts already enrolled don't need it.
 
 A cloudflared that setup installed updates through apt (`sudo apt upgrade`); one already on
 the `PATH` updates however it was installed. Either way the tunnel service runs with
