@@ -32,7 +32,8 @@ First run `sudo mcp-gateway enroll` on the gateway host for an enrollment string
 Then, on the agent host, as the user that runs herdr (not with `sudo`):
 
 ```sh
-brew install placheckij/tap/agent-bridge        # macOS with Homebrew, or:
+brew trust placheckij/tap                        # macOS with Homebrew,
+brew install placheckij/tap/agent-bridge         # or:
 uv tool install claude-remote-mcp-agent-bridge   # any OS
 agent-bridge setup
 ```

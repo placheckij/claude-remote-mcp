@@ -56,6 +56,8 @@ plist at the new install. The service is down in between.
 ```sh
 # uv to Homebrew
 uv tool uninstall claude-remote-mcp-agent-bridge
+brew trust placheckij/tap
+brew update
 brew install placheckij/tap/agent-bridge
 agent-bridge setup
 

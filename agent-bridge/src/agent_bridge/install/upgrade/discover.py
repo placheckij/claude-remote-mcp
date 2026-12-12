@@ -15,8 +15,10 @@ if TYPE_CHECKING:
 
 PACKAGE = "claude-remote-mcp-agent-bridge"
 UVX = f"uvx --from {PACKAGE}@latest agent-bridge upgrade"
-# By full name: brew trusts a formula named so, and refuses an untrusted tap's by its short name.
+# By full name: brew install and upgrade load a formula named so from an untrusted tap, for that
+# command only; elsewhere brew refuses it until `brew trust TAP`.
 FORMULA = "placheckij/tap/agent-bridge"
+TAP = "placheckij/tap"
 # Where a uv tool requirement comes from when not from the package index, as uv-receipt.toml has it.
 SOURCES = ("editable", "path", "directory", "git", "url")
 
@@ -44,6 +46,9 @@ class Install:
     # can't be told).
     source: str = ""
     back: str = ""
+    # What brings the package source up to date before `upgrade` (brew update: brew upgrade skips
+    # its own when it ran lately or HOMEBREW_NO_AUTO_UPDATE is set).
+    refresh: tuple[str, ...] = ()
 
 
 def parse_receipt(text: str, environment: Path, uv: str) -> Install:
@@ -119,7 +124,12 @@ def find_install(system: "System") -> Install:
         if installs == ["Homebrew"] and (command := system.homebrew_command()):
             # <prefix>/opt/agent-bridge/bin/agent-bridge, and brew is <prefix>/bin/brew.
             brew = str(Path(command).parents[3] / "bin" / "brew")
-            return Install(InstallKind.HOMEBREW, command, (brew, "upgrade", FORMULA))
+            return Install(
+                InstallKind.HOMEBREW,
+                command,
+                (brew, "upgrade", FORMULA),
+                refresh=(brew, "update"),
+            )
     uv = system.uv()
     if uv is None:
         raise Refused(
