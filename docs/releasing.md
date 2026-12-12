@@ -74,13 +74,20 @@ breaks publishing until the trusted publisher on pypi.org is changed to match.
 agent-bridge is also served on macOS as `placheckij/tap/agent-bridge` from
 [placheckij/homebrew-tap](https://github.com/placheckij/homebrew-tap). The formula's source
 is [.github/homebrew/agent-bridge.rb](../.github/homebrew/agent-bridge.rb). After
-publishing, the release workflow:
+publishing, the release workflow calls [homebrew.yml](../.github/workflows/homebrew.yml):
 
 1. **homebrew-formula** (macOS runner, no secrets): points the formula's `url` and `sha256`
-   at the sdist just published to PyPI, adds the Python dependencies as resources, then
+   at that version's sdist on PyPI, adds the Python dependencies as resources, then
    audits (`brew audit --strict`), installs from source and tests it.
 2. **homebrew-tap**: pushes the tested formula to the tap with a deploy key that can write
    to that repository only (secret `HOMEBREW_TAP_DEPLOY_KEY` in the `homebrew-tap`
    environment). If the tap already has that formula, nothing is pushed.
+
+If these jobs fail after the package is on PyPI, fix the formula on `main`, then run the
+workflow by hand with the published version; it uses the formula from the branch it runs on:
+
+```sh
+gh workflow run homebrew.yml --ref main -f version=1.2.0
+```
 
 mcp-gateway has no Homebrew formula.

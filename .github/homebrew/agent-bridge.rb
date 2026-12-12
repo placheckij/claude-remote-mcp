@@ -1,4 +1,4 @@
-# The formula placheckij/homebrew-tap serves. Each release (release.yml) sets its url and
+# The formula placheckij/homebrew-tap serves. Each release (homebrew.yml) sets its url and
 # sha256, adds the Python dependencies as resources, and pushes the result to the tap.
 class AgentBridge < Formula
   include Language::Python::Virtualenv
@@ -19,7 +19,11 @@ class AgentBridge < Formula
     link = "#{Etc.getpwuid.dir}/.local/bin/agent-bridge"
     if File.exist?(link)
       # uv tool's link, or pipx's: pipx keeps its virtualenvs in a pipx folder.
-      tool = File.realpath(link).include?("/pipx/") ? "pipx" : "uv tool"
+      tool = if File.realpath(link).include?("/pipx/")
+        "pipx"
+      else
+        "uv tool"
+      end
       odie <<~EOS
         agent-bridge is already installed with #{tool} (#{link}); keep one install. To move
         to Homebrew, run #{tool} uninstall claude-remote-mcp-agent-bridge, then install this
