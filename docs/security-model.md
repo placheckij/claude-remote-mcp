@@ -43,9 +43,6 @@ In order, from the outside in:
    and `127.0.0.1` with a port) as `Host` (`421` otherwise), and only
    `https://claude.ai` or `https://claude.com` as `Origin`, or none (`403` otherwise).
    This is DNS-rebinding protection.
-6. **Optional: Cloudflare Access** with a service token, checked by Cloudflare before a
-   request reaches the gateway host; see
-   [mcp-gateway/install-by-hand.md](mcp-gateway/install-by-hand.md).
 
 ### The sign-in
 

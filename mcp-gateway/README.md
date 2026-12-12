@@ -43,7 +43,6 @@ or with a NUL character) come back the same way as one sentence.
   - [Stop, restart, uninstall](#stop-restart-uninstall)
 - [Install by hand](#install-by-hand)
 - [Cloudflare Tunnel](#cloudflare-tunnel)
-  - [Optional: Cloudflare Access with a service token](#optional-cloudflare-access-with-a-service-token)
 - [Add the connector in claude.ai](#add-the-connector-in-claudeai)
 - [Development](#development)
   - [Releasing mcp-gateway](#releasing-mcp-gateway)
@@ -302,8 +301,6 @@ What stands between the internet and an agent:
    now if that couldn't be read) and the Claude arguments it ran with, not the current
    `AGENT_BRIDGE_CLAUDE_ARGS` (a folder Claude Code doesn't trust already
    isn't restored; see [After a restart](https://github.com/placheckij/claude-remote-mcp/tree/main/agent-bridge#after-a-restart)).
-6. **Optional: Cloudflare Access** with a service token in front of the hostname (see
-   below).
 
 mcp-gateway listens on every interface, so agent hosts can [enroll](#enrollment) and a
 service can register a [webhook](#webhook), but only those routes (`/enroll`, `/bridges/*`,
@@ -558,8 +555,6 @@ Then:
   enroll`, then `agent-bridge enroll '<string>'` on each host.
 - **claude.ai:** remove the custom connector (Customize → Connectors; on Team and
   Enterprise, an Owner removes it in Organization settings → Connectors).
-- **Cloudflare Access**, if you set it up: delete the application and the service token
-  in Zero Trust.
 - **Only if nothing else on the host uses them:** the Cloudflare login cert, the
   `cloudflared` user, cloudflared itself, and uv with root's uv cache. The script reuses
   a `cloudflared` user that already exists, so check first that no other service runs as
@@ -596,8 +591,9 @@ reverse proxy:
    ```
    Keep it running with your system's service manager (systemd, launchd, NSSM, …), as
    [one process](#one-process): no `--workers`. On Windows nothing stops a second one.
-   Keep `--no-proxy-headers`: without it uvicorn takes the caller from the proxy's
-   `X-Forwarded-For`, and the gateway answers 404 to whatever doesn't come from 127.0.0.1.
+   Keep `--no-proxy-headers`: without it uvicorn takes the caller from the
+   `X-Forwarded-For` the tunnel or proxy adds, so every forwarded request seems to come
+   from outside the host, and the gateway answers it with 404.
 3. Publish over HTTPS at `MCP_GATEWAY_PUBLIC_HOST` only `/mcp` and the OAuth paths:
    `/authorize`, `/login`, `/token`, `/register`, `/revoke`,
    `/.well-known/oauth-authorization-server` and
@@ -655,32 +651,6 @@ on the `PATH` is used as it is and updates however it was installed. Either way 
 service runs with `--no-autoupdate`. In the dashboard the tunnel shows up under
 **Networking → Tunnels** (or **Zero Trust → Networks → Connectors**), where its connection
 status is visible.
-
-### Optional: Cloudflare Access with a service token
-
-Access can sit in front of the hostname as a second gate, checked by Cloudflare before
-a request ever reaches the gateway host. claude.ai can't complete an Access login page, so use a
-**service token** and have the connector send it as headers.
-
-This doesn't fit the OAuth sign-in well: `/authorize` and `/login` open in your browser,
-which has no service token, so those two paths need an Access **Bypass** policy, and the
-connector still needs request headers (below) for the rest. With OAuth on, leave Access
-off unless you need it.
-
-1. Zero Trust → **Access controls → Service credentials → Service Tokens → Create
-   Service Token**. Copy the Client ID and Client Secret.
-2. Zero Trust → **Access controls → Applications → Create new application →
-   Self-hosted and private**, public hostname `mcp.example.com`, with one policy: action
-   **Service Auth**, include **Service Token** = the token from step 1.
-3. In the claude.ai connector, add two more request headers:
-   `CF-Access-Client-Id` and `CF-Access-Client-Secret`.
-
-Two catches, both from claude.ai's request headers, a beta only some accounts have:
-custom header names like these are only sent once Anthropic has approved them (ask
-[Claude support](https://support.claude.com/en/articles/9015913-how-to-get-support);
-until then the connector can't be saved with them), and a connector takes at most four
-headers. Without approval, leave Access off; the OAuth token and the ingress rule still
-apply.
 
 ## Add the connector in claude.ai
 
