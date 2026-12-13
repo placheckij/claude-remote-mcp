@@ -18,8 +18,8 @@ invitation**: only the people listed below can open them.
 - Every pull request needs the maintainer's approval, resolved review conversations and
   passing CI (tests on Linux and macOS, plus agent-bridge's on Windows, each on Python
   3.11 and 3.13; `mypy` for Linux, and for Windows on agent-bridge; the commit hooks of
-  `.pre-commit-config.yaml`: ruff, formatting, shellcheck, file hygiene, gitleaks and
-  `uv lock --check`). New commits after an approval need a new one.
+  `.pre-commit-config.yaml`: ruff, formatting, shellcheck, actionlint, file hygiene,
+  gitleaks and `uv lock --check`). New commits after an approval need a new one.
 - Pull requests that touch `agent-bridge/src/`, the gateway's modules that talk to it or
   the check itself (the paths in `.github/workflows/compat.yml`) also run the mixed-versions check in `.github/compat/` against the last releases
   (`.github/compat/check.py` says how to run it locally). GitHub doesn't require it, as

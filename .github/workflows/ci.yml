@@ -136,8 +136,9 @@ jobs:
         env:
           # Empty when changes failed: pytest then runs every folder.
           ROOT_PATHS: ${{ needs.changes.outputs.root_paths }}
-        # Unquoted: one argument per folder.
-        run: uv run --frozen --exact pytest $ROOT_PATHS
+        run: |
+          # shellcheck disable=SC2086 # Unquoted: one argument per folder.
+          uv run --frozen --exact pytest $ROOT_PATHS
 
   # Native Windows, for the agent-bridge only: the gateway runs on Linux.
   windows:
@@ -167,8 +168,8 @@ jobs:
         if: needs.changes.outputs.bridge != 'false'
         run: uv run --frozen --package claude-remote-mcp-agent-bridge pytest agent-bridge
 
-  # The commit-stage hooks of .pre-commit-config.yaml (ruff, format, shellcheck, file
-  # hygiene, gitleaks, uv lock), so each check is defined there only.
+  # The commit-stage hooks of .pre-commit-config.yaml (ruff, format, shellcheck, actionlint,
+  # file hygiene, gitleaks, uv lock), so each check is defined there only.
   lint:
     name: lint
     runs-on: ubuntu-latest
