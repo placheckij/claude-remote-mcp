@@ -61,8 +61,8 @@ helper modules the tests import (`fakes.py`, `fake_bridge.py`, `oauth_seed.py` a
 others) must keep names that don't clash across the two test folders.
 
 The commit hooks in `.pre-commit-config.yaml` are the only definition of the lint checks:
-ruff (check and format), shellcheck, file hygiene, gitleaks, `uv lock --check`, and a
-check that no code imports a private name (`_name`) from another first-party module. The
+ruff (check and format), shellcheck, actionlint (on the workflows), file hygiene, gitleaks,
+`uv lock --check`, and a check that no code imports a private name (`_name`) from another first-party module. The
 push stage adds mypy for both platforms and the full test run.
 
 ## How the tests work
