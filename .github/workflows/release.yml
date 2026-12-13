@@ -94,3 +94,6 @@ jobs:
     uses: ./.github/workflows/homebrew.yml
     with:
       version: ${{ github.ref_name }}
+    # Without it the called workflow gets no secrets, not even the homebrew-tap
+    # environment's deploy key, and the tap push falls back to a token that can't write.
+    secrets: inherit
