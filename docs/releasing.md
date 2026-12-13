@@ -76,15 +76,21 @@ agent-bridge is also served on macOS as `placheckij/tap/agent-bridge` from
 is [.github/homebrew/agent-bridge.rb](../.github/homebrew/agent-bridge.rb). After
 publishing, the release workflow calls [homebrew.yml](../.github/workflows/homebrew.yml):
 
-1. **homebrew-formula** (macOS runner, no secrets): points the formula's `url` and `sha256`
-   at that version's sdist on PyPI, adds the Python dependencies as resources, then
-   audits (`brew audit --strict`), installs from source and tests it.
-2. **homebrew-tap**: pushes the tested formula to the tap with a deploy key that can write
-   to that repository only (secret `HOMEBREW_TAP_DEPLOY_KEY` in the `homebrew-tap`
-   environment). If the tap already has that formula, nothing is pushed.
+1. **homebrew-formula** (macOS 15 arm64 runner, no secrets): points the formula's `url` and
+   `sha256` at that version's sdist on PyPI, adds the Python dependencies as resources,
+   audits it (`brew audit --strict`), builds and tests it, then bottles it and adds the
+   `bottle` block, and installs and tests that bottle. The bottle is arm64 only, and pours
+   on macOS 15 and newer; other Macs build from source.
+2. **homebrew-tap**: attaches the bottle to the version's GitHub Release, then pushes the
+   formula to the tap with a deploy key that can write to that repository only (secret
+   `HOMEBREW_TAP_DEPLOY_KEY` in the `homebrew-tap` environment). If the tap already has that
+   formula, nothing is pushed.
 
 If these jobs fail after the package is on PyPI, fix the formula on `main`, then run the
 workflow by hand with the published version; it uses the formula from the branch it runs on.
+If the tap already serves that version, the bottle is a rebuild (`.bottle.1.tar.gz`), which
+`brew upgrade` installs. To build and test without publishing, add
+`-f publish=false`; that run needs no environment change.
 The `homebrew-tap` environment deploys only from `agent-bridge-v*` tags, so allow `main` for
 the run and remove it afterwards:
 

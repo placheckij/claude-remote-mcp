@@ -87,7 +87,10 @@ jobs:
           --title "agent-bridge ${TAG#agent-bridge-v}"
 
   homebrew:
-    needs: publish
+    # The bottle goes on the GitHub Release.
+    needs: github-release
+    permissions:
+      contents: write
     uses: ./.github/workflows/homebrew.yml
     with:
       version: ${{ github.ref_name }}

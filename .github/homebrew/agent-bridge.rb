@@ -1,5 +1,6 @@
 # The formula placheckij/homebrew-tap serves. Each release (homebrew.yml) sets its url and
-# sha256, adds the Python dependencies as resources, and pushes the result to the tap.
+# sha256, adds the Python dependencies as resources and the bottle block, and pushes the
+# result to the tap.
 class AgentBridge < Formula
   include Language::Python::Virtualenv
 
@@ -15,15 +16,9 @@ class AgentBridge < Formula
   depends_on "python@3.13"
 
   def install
-    # One install per Mac. HOME is a temporary folder while brew builds.
-    link = "#{Etc.getpwuid.dir}/.local/bin/agent-bridge"
-    if File.exist?(link)
-      # uv tool's link, or pipx's: pipx keeps its virtualenvs in a pipx folder.
-      tool = if File.realpath(link).include?("/pipx/")
-        "pipx"
-      else
-        "uv tool"
-      end
+    # A build from source refuses a second install; a bottle never runs this, so caveats
+    # warns too, and agent-bridge setup refuses one.
+    if (tool, link = other_install)
       odie <<~EOS
         agent-bridge is already installed with #{tool} (#{link}); keep one install. To move
         to Homebrew, run #{tool} uninstall claude-remote-mcp-agent-bridge, then install this
@@ -37,8 +32,16 @@ class AgentBridge < Formula
   # No service block: agent-bridge setup writes the launch agent, so brew services would
   # manage the same job twice.
   def caveats
+    warning = if (tool, link = other_install)
+      <<~EOS
+        agent-bridge is also installed with #{tool} (#{link}); keep one install. To keep
+        this one, run #{tool} uninstall claude-remote-mcp-agent-bridge before agent-bridge
+        setup: it keeps the settings, the token and the enrollment.
+
+      EOS
+    end
     <<~EOS
-      To set up the service (its settings, the launch agent, and enrolling this Mac with
+      #{warning}To set up the service (its settings, the launch agent, and enrolling this Mac with
       your gateway), run:
         agent-bridge setup
       After brew upgrade placheckij/tap/agent-bridge, run it again to restart the service
@@ -48,5 +51,20 @@ class AgentBridge < Formula
 
   test do
     assert_equal "agent-bridge #{version}", shell_output("#{bin}/agent-bridge --version").strip
+  end
+
+  # One install per Mac: a uv tool or pipx install's tool and link, or nil. HOME is a
+  # temporary folder while brew builds.
+  def other_install
+    link = "#{Etc.getpwuid.dir}/.local/bin/agent-bridge"
+    return unless File.exist?(link)
+
+    # uv tool's link, or pipx's: pipx keeps its virtualenvs in a pipx folder.
+    tool = if File.realpath(link).include?("/pipx/")
+      "pipx"
+    else
+      "uv tool"
+    end
+    [tool, link]
   end
 end

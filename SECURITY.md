@@ -63,7 +63,7 @@ the gateway first, see [docs/upgrading.md](docs/upgrading.md)).
 - the releases: the tag-triggered workflows (`.github/workflows/release.yml`,
   `release-mcp-gateway.yml`) and the packages they publish to PyPI through Trusted
   Publishing and attach to the GitHub Release, and the agent-bridge formula they push to
-  `placheckij/homebrew-tap`
+  `placheckij/homebrew-tap` with its bottle on the GitHub Release
 
 ## Out of scope
 
