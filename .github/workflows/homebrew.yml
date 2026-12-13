@@ -110,7 +110,7 @@ jobs:
           ln -s /usr/bin/true ~/.local/bin/agent-bridge
           brew install "$TAP/agent-bridge" 2>&1 | tee install.log
           rm ~/.local/bin/agent-bridge
-          grep -qF "already installed with uv tool" install.log \
+          grep -qF "also installed with uv tool" install.log \
             || { echo "::error::pouring the bottle didn't warn about the uv tool install"; exit 1; }
           if brew list --versions rust; then echo "::error::the bottle installed rust"; exit 1; fi
           brew test "$TAP/agent-bridge"
