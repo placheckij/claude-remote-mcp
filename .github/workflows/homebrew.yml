@@ -11,6 +11,10 @@ on:
         description: The agent-bridge version, or its tag (agent-bridge-vX.Y.Z).
         required: true
         type: string
+      publish:
+        description: Attach the bottle and push the formula; off builds and tests only.
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       version:
@@ -101,7 +105,13 @@ jobs:
           brew uninstall "$TAP/agent-bridge"
           # brew installs only by name: from its download cache, checking the bottle's sha256.
           cp bottle/*.bottle*.tar.gz "$(brew --cache "$TAP/agent-bridge")"
-          brew install "$TAP/agent-bridge"
+          # A uv tool install's link: pouring the bottle must warn about it.
+          mkdir -p ~/.local/bin
+          ln -s /usr/bin/true ~/.local/bin/agent-bridge
+          brew install "$TAP/agent-bridge" 2>&1 | tee install.log
+          rm ~/.local/bin/agent-bridge
+          grep -qF "already installed with uv tool" install.log \
+            || { echo "::error::pouring the bottle didn't warn about the uv tool install"; exit 1; }
           if brew list --versions rust; then echo "::error::the bottle installed rust"; exit 1; fi
           brew test "$TAP/agent-bridge"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -114,7 +124,7 @@ jobs:
 
   homebrew-tap:
     needs: homebrew-formula
-    if: inputs.publish != false
+    if: inputs.publish
     runs-on: ubuntu-latest
     # HOMEBREW_TAP_DEPLOY_KEY: the private half of a deploy key that can write to
     # placheckij/homebrew-tap only.

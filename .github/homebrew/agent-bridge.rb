@@ -16,24 +16,15 @@ class AgentBridge < Formula
   depends_on "python@3.13"
 
   def install
-    # One install per Mac. HOME is a temporary folder while brew builds. Only a build from
-    # source runs this; after a bottle, agent-bridge setup refuses a second install.
-    link = "#{Etc.getpwuid.dir}/.local/bin/agent-bridge"
-    if File.exist?(link)
-      # uv tool's link, or pipx's: pipx keeps its virtualenvs in a pipx folder.
-      tool = if File.realpath(link).include?("/pipx/")
-        "pipx"
-      else
-        "uv tool"
-      end
-      odie <<~EOS
-        agent-bridge is already installed with #{tool} (#{link}); keep one install. To move
-        to Homebrew, run #{tool} uninstall claude-remote-mcp-agent-bridge, then install this
-        again and run agent-bridge setup: it keeps the settings, the token and the enrollment.
-      EOS
-    end
+    # A build from source refuses a second install; a bottle never runs this.
+    odie other_install if other_install
 
     virtualenv_install_with_resources
+  end
+
+  # Runs after a bottle too, but can only warn: agent-bridge setup refuses a second install.
+  def post_install
+    opoo other_install if other_install
   end
 
   # No service block: agent-bridge setup writes the launch agent, so brew services would
@@ -50,5 +41,20 @@ class AgentBridge < Formula
 
   test do
     assert_equal "agent-bridge #{version}", shell_output("#{bin}/agent-bridge --version").strip
+  end
+
+  # One install per Mac: what to do about a uv tool or pipx install, or nil. HOME is a
+  # temporary folder while brew builds.
+  def other_install
+    link = "#{Etc.getpwuid.dir}/.local/bin/agent-bridge"
+    return unless File.exist?(link)
+
+    # uv tool's link, or pipx's: pipx keeps its virtualenvs in a pipx folder.
+    tool = File.realpath(link).include?("/pipx/") ? "pipx" : "uv tool"
+    <<~EOS
+      agent-bridge is already installed with #{tool} (#{link}); keep one install. To move
+      to Homebrew, run #{tool} uninstall claude-remote-mcp-agent-bridge, then install this
+      again and run agent-bridge setup: it keeps the settings, the token and the enrollment.
+    EOS
   end
 end
