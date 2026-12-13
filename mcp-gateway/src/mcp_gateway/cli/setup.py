@@ -45,7 +45,7 @@ def setup(run: Callable[[list[str]], int], site_packages: list[str]) -> int:
         raise Refused(
             f"No {PACKAGE} here to install for the service. Install it with: uv tool install {PACKAGE}"
         )
-    requirements = sorted(_requirement(dist) for dist in installed)
+    requirements = sorted(requirement(dist) for dist in installed)
     python = f"{sys.version_info.major}.{sys.version_info.minor}"
     # Exported for something else, e.g. PORT for a dev server, one would move the service.
     if given := [
@@ -71,7 +71,7 @@ def dist_name(dist: Distribution) -> str:
     return re.sub(r"[-_.]+", "-", dist.metadata["Name"]).lower()
 
 
-def _requirement(dist: Distribution) -> str:
+def requirement(dist: Distribution) -> str:
     """What installs `dist` again from where it came from (PEP 610's direct_url.json)."""
     name = dist_name(dist)
     origin = dist.read_text("direct_url.json")

@@ -191,12 +191,12 @@ chmod 0640 "$ENV_FILE"
 # `sudo mcp-gateway bridges …` runs as the service user, so bridges.json stays its own.
 # AGENT_BRIDGE_TOKEN, if set, is passed on for `bridges add` without a terminal;
 # MCP_GATEWAY_PORT is the port `enroll` puts in the string.
-# setup itself is the tool's own, which installs its version: this one is the service's.
+# setup and upgrade are the tool's own, which install its version: this one is the service's.
 cat >/usr/local/bin/mcp-gateway <<EOF
 #!/bin/sh
 # Installed by mcp-gateway setup: mcp-gateway's commands, on the service's state.
-if [ "\$1" = setup ]; then
-  echo 'Run setup as yourself, without sudo, from the mcp-gateway that uv tool installed: ~/.local/bin/mcp-gateway setup' >&2
+if [ "\$1" = setup ] || [ "\$1" = upgrade ]; then
+  echo "Run \$1 as yourself, without sudo, from the mcp-gateway that uv tool installed: ~/.local/bin/mcp-gateway \$1" >&2
   exit 1
 fi
 exec sudo --preserve-env=AGENT_BRIDGE_TOKEN -u $SERVICE_USER /usr/bin/env MCP_GATEWAY_PORT=$PORT $VENV/bin/mcp-gateway --state-dir $STATE_DIR "\$@"

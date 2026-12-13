@@ -35,12 +35,27 @@ version. Upgrade the gateway first, then the agent hosts one at a time.
 ## Gateway host
 
 ```sh
-uv tool upgrade claude-remote-mcp-gateway
-mcp-gateway setup
+mcp-gateway upgrade
 ```
 
-The service moves to the new version only when you run setup again. To print the version
-the service runs, use `sudo mcp-gateway --version`. Setup keeps the following:
+Run it as yourself, without sudo. It finds the uv tool install, upgrades it to the latest
+release and runs `mcp-gateway setup` from it, which moves the service to that version. An install
+from git (a branch or a commit), a checkout or a wheel is replaced with the published
+package, also when its version matches the release; what it came from is left as it is.
+If the release is older than that install, the upgrade prints the command that goes back.
+When the package is already up to date and the service runs it, setup doesn't run.
+
+If the installed `mcp-gateway` has no `upgrade` command, run the latest release with uvx
+instead:
+
+```sh
+uvx --from claude-remote-mcp-gateway@latest mcp-gateway upgrade
+```
+
+To upgrade by hand, run `uv tool upgrade claude-remote-mcp-gateway`, or for an install
+from git or a checkout `uv tool install --reinstall claude-remote-mcp-gateway`, then
+`mcp-gateway setup`. The service moves to the new version only when setup runs. To print
+the version the service runs, use `sudo mcp-gateway --version`. Setup keeps the following:
 
 - `PUBLIC_HOST`, read from `/etc/mcp-gateway/env`
 - `MCP_GATEWAY_REFRESH_TOKEN_DAYS`, if set
@@ -55,16 +70,6 @@ string; hosts already enrolled don't need it.
 A cloudflared that setup installed updates through apt (`sudo apt upgrade`); one already on
 the `PATH` updates however it was installed. Either way the tunnel service runs with
 `--no-autoupdate`.
-
-A gateway installed with uv from git (a branch or a commit) stays on git with
-`uv tool upgrade`, and `uv tool install claude-remote-mcp-gateway@latest` keeps a git
-build whose version matches the release. To switch it to the published package, reinstall
-it, then run setup:
-
-```sh
-uv tool install --reinstall claude-remote-mcp-gateway
-mcp-gateway setup
-```
 
 On a gateway set up from a checkout with `mcp-gateway/deploy/setup.sh`, install the
 package with `uv tool install claude-remote-mcp-gateway`. Then run
