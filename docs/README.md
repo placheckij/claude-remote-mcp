@@ -20,6 +20,8 @@ drives its agents through herdr. These pages are grouped by what you want to do.
 
 ## Use
 
+- [Use cases](use-cases.md): what the connector makes possible beyond voice control, from
+  agents handing work to each other to restarting a host without losing its agents.
 - [MCP tools](tools.md): every tool the Claude app can call, with its parameters,
   limits, replies and voice behaviour.
 

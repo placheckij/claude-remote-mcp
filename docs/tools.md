@@ -4,6 +4,7 @@ mcp-gateway gives the Claude app ten tools. Each tool call goes to the agent-bri
 or more agent hosts, which drives Claude Code agents in herdr panes. This page covers what
 each tool takes and returns, and the rules every tool shares. How agent-bridge derives
 output, questions and approvals is in [agent-bridge/http-api.md](agent-bridge/http-api.md).
+What the tools add up to in practice is in [use cases](use-cases.md).
 
 <!-- toc -->
 **Contents**
