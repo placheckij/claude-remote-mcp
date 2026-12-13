@@ -103,8 +103,12 @@ jobs:
           brew audit --strict --formula "$TAP/agent-bridge"
           # Also removes the build dependencies, which pouring the bottle must not bring back.
           brew uninstall "$TAP/agent-bridge"
-          # brew installs only by name: from its download cache, checking the bottle's sha256.
-          cp bottle/*.bottle*.tar.gz "$(brew --cache "$TAP/agent-bridge")"
+          # brew installs only by name, so the tap's formula downloads this bottle from here,
+          # checking its sha256. Not from the cache: brew fetches the release's bottle again
+          # when one of that name is there already, such as in a manual run.
+          sed -i '' -E "s|^    root_url \".*\"|    root_url \"file://$PWD/bottle\"|" \
+            "$(brew --repository "$TAP")/Formula/agent-bridge.rb"
+          grep -qF "root_url \"file://$PWD/bottle\"" "$(brew --repository "$TAP")/Formula/agent-bridge.rb"
           # A uv tool install's link: pouring the bottle must warn about it.
           mkdir -p ~/.local/bin
           ln -s /usr/bin/true ~/.local/bin/agent-bridge
