@@ -39,7 +39,7 @@ mcp-gateway upgrade
 ```
 
 Run it as yourself, without sudo. It finds the uv tool install, upgrades it to the latest
-release and runs the new `mcp-gateway setup`, which moves the service to it. An install
+release and runs `mcp-gateway setup` from it, which moves the service to that version. An install
 from git (a branch or a commit), a checkout or a wheel is replaced with the published
 package, also when its version matches the release; what it came from is left as it is.
 If the release is older than that install, the upgrade prints the command that goes back.
