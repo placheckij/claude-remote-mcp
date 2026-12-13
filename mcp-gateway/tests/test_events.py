@@ -441,6 +441,21 @@ async def test_closing_lets_posts_finish_then_cancels_the_rest(tmp_path: Path) -
     await asyncio.wait_for(deliverer.drain(), 0.1)  # nothing left in flight
 
 
+@pytest.mark.asyncio
+async def test_drain_returns_while_a_done_post_awaits_its_discard(
+    tmp_path: Path,
+) -> None:
+    # A POST that ends in the loop pass drain() starts in (as one can in aclose()'s) stays in
+    # the set until its discard callback runs; gathering it finishes without yielding, so
+    # drain() must not spin on it.
+    deliverer, posts = make_deliverer(tmp_path, tools={"list_agents": "request"})
+    # Its POST runs in one step, before drain() below.
+    deliverer.request("list_agents", {})
+    await asyncio.wait_for(asyncio.create_task(deliverer.drain()), 0.1)
+    assert len(posts) == 1
+    await deliverer.aclose()
+
+
 def test_events_build_on_infra_only() -> None:
     package = Path(mcp_gateway.__file__).parent / "events"
     for source in package.glob("*.py"):

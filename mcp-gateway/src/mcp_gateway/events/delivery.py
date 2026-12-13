@@ -108,8 +108,10 @@ class Deliverer:
 
     async def drain(self) -> None:
         """Waits for the POSTs in flight."""
-        while self._tasks:
-            await asyncio.gather(*self._tasks)
+        # Only the unfinished ones: a done task stays in the set until its discard callback
+        # runs, and gathering done tasks finishes without yielding, so it would spin forever.
+        while pending := [task for task in self._tasks if not task.done()]:
+            await asyncio.wait(pending)
 
     async def aclose(self) -> None:
         """Gives the POSTs in flight up to the timeout to finish, cancels the rest, and
