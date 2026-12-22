@@ -18,7 +18,7 @@ dev = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
     "pytest-cov>=7.1.0",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     "types-psutil>=7.2.2.20261122",
 ]
 # Not a default group, so `uv export` leaves it out of what audit.yml audits.
